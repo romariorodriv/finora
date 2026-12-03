@@ -697,7 +697,7 @@ app-landing .landing-learn-heading{display:flex;justify-content:space-between;al
 app-landing .landing-learn-heading h2{max-width:650px}
 app-landing .landing-learn-heading .landing-section-lead{margin:16px 0 0}
 app-landing .landing-learn-heading .landing-inline-link{white-space:nowrap;margin-bottom:10px}
-app-landing .landing-learn-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+app-landing .landing-learn-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px}
 app-landing .landing-learn-card{display:block;overflow:hidden;background:#fff;border:1px solid #e1e4da;border-radius:25px;padding:14px 14px 22px;color:#10110f;text-decoration:none;transition:box-shadow .15s ease}
 app-landing .landing-learn-card:hover{box-shadow:0 8px 25px #233a1a16}
 app-landing .landing-learn-card>img{display:block;width:100%;height:190px;object-fit:cover;border-radius:16px}
