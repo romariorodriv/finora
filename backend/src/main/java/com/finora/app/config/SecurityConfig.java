@@ -28,6 +28,7 @@ public class SecurityConfig {
         }))
         .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .authorizeHttpRequests(a -> {
+          a.requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/public/chat").permitAll();
           a.requestMatchers("/api/admin/**", "/api/v1/admin/**").hasRole("ADMIN");
           a.requestMatchers("/api/auth/**", "/api/v1/auth/**", "/api/health", "/api/v1/health").permitAll();
           a.requestMatchers("/api/integrations/gmail/callback", "/api/v1/integrations/gmail/callback").permitAll();
