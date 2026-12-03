@@ -27,7 +27,7 @@ public class DebtAgentController {
       RestClient.Builder builder) {
     this.workerUrl = workerUrl;
     this.workerKey = workerKey;
-    this.client = builder.build();
+    this.client = builder.requestFactory(new org.springframework.http.client.JdkClientHttpRequestFactory(java.net.http.HttpClient.newBuilder().version(java.net.http.HttpClient.Version.HTTP_1_1).build())).build();
   }
 
   public record DebtRequest(

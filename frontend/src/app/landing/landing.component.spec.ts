@@ -1,3 +1,4 @@
+import { provideHttpClient } from '@angular/common/http';
 import { provideRouter } from '@angular/router';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { of, EMPTY, throwError } from 'rxjs';
@@ -18,12 +19,12 @@ describe('Public Sarela landing and access flow', () => {
     history.replaceState({},'',location.pathname+location.search);
     services=premiumTestServices();(services.auth.googleStart as jasmine.Spy).and.returnValue(EMPTY);signedInUser=services.auth.user;
     (services.auth as unknown as {user:AuthService['user']}).user=null;
-    TestBed.configureTestingModule({imports:[AppComponent],providers:[provideRouter([]),{provide:ApiService,useValue:services.api},{provide:AuthService,useValue:services.auth}]});
+    TestBed.configureTestingModule({imports:[AppComponent],providers:[provideHttpClient(),provideRouter([]),{provide:ApiService,useValue:services.api},{provide:AuthService,useValue:services.auth}]});
     fixture=TestBed.createComponent(AppComponent);fixture.detectChanges();
   });
   afterEach(()=>history.replaceState({},'',previousUrl));
   it('shows the landing before access and does not request private data',()=>{
-    expect(root().querySelector('app-landing')).not.toBeNull();expect(root().querySelector('.auth')).toBeNull();
+    expect(root().querySelector('app-landing')).not.toBeNull();expect(root().querySelector('app-public-chat')).not.toBeNull();expect(root().querySelector('.auth')).toBeNull();
     expect(root().querySelector('h1')?.textContent).toContain('Mejora tus finanzas');
     expect(services.api.dashboard).not.toHaveBeenCalled();
     expect(root().querySelector('app-landing')?.textContent).not.toContain('S/ 3,240');
@@ -90,7 +91,7 @@ describe('Public Sarela landing and access flow', () => {
     expect(root().querySelector('.permission-card')?.textContent).toContain('No todos tus gastos llegan por correo');
     expect(root().querySelector('a[href="/privacidad.html"]')).not.toBeNull();
     expect(root().querySelector('a[href="/terminos.html"]')).not.toBeNull();
-    expect(root().querySelectorAll('figcaption').length).toBe(2);
+    expect(root().querySelectorAll('figcaption').length).toBe(1);
     for(const caption of Array.from(root().querySelectorAll('figcaption'))) expect(caption.textContent).toContain('Datos de ejemplo');
   });
   it('shows the debt agent and disabled Gmail without calculator navigation',()=>{const landing=root().querySelector('app-landing')!;expect(landing.querySelector('#productos')?.textContent).toContain('Agente de deudas');expect(landing.querySelector('#productos button[disabled]')?.textContent).toContain('Próximamente');expect(landing.querySelector('a[href="/calculadoras.html"]')).toBeNull();});
@@ -104,7 +105,7 @@ describe('Public Sarela landing and access flow', () => {
     await Promise.all(googleMarks.map(image=>image.decode()));
     for(const image of googleMarks) expect(image.naturalWidth).toBeGreaterThan(0);
     for(const image of learnImages) expect(image.getAttribute('loading')).toBe('lazy');
-    expect(root().querySelectorAll('app-landing-preview').length).toBe(3);
+    expect(root().querySelectorAll('app-landing-preview').length).toBe(1);
   });
   it('starts Google from each conversion action without requesting Gmail consent',()=>{
     for(const selector of ['.nav-google','.hero-actions .primary','.discover-button','.final-cta .primary']) {

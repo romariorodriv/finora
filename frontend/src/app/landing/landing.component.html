@@ -16,21 +16,14 @@
         <div class="hero-copy">
             <p class="eyebrow-pill">TU COACH FINANCIERO PERSONAL</p>
             <h1 id="hero-title">Mejora tus finanzas<span>con inteligencia artificial.</span></h1>
-            <p class="hero-description">Conoce Sarela, tu coach financiero. Empieza con un agente que te ayuda a analizar tus deudas y explorar alternativas para reducir su costo.</p>
+            <p class="hero-description">Pregunta sobre deudas, créditos y finanzas en Perú. Conversa gratis, sin crear una cuenta.</p>
             <div class="hero-actions"><button class="google-button primary" type="button"
                     (click)="accessRequested.emit('register')"><img src="images/google-mark.svg" width="24" height="24"
                         alt="">Continuar con Google</button><a class="secondary-button" href="#como-funciona">Ver cómo
                     funciona</a></div>
             <p class="consent-note"><app-icon name="lock" [size]="18" />No necesitas conectar Gmail.</p>
         </div>
-        <!-- Product illustration built in code; decorative assets can be replaced independently. -->
-        <figure class="hero-art" aria-labelledby="hero-preview-caption">
-            <div class="art-blob" aria-hidden="true"></div>
-            <div class="glass-ring hero-ring" aria-hidden="true"></div>
-            <div class="desktop-preview"><app-landing-preview /></div>
-            <div class="phone-preview"><app-landing-preview /></div>
-            <figcaption id="hero-preview-caption">Vista ilustrativa · Datos de ejemplo</figcaption>
-        </figure>
+        <app-public-chat (registerRequested)="accessRequested.emit('register')" />
     </section>
     <div class="clarity-divider section-wrap"><span></span>
         <p>Un objetivo: ayudarte a salir de deudas.</p><span></span>
@@ -47,7 +40,7 @@
         <div class="landing-process-heading">
             <p class="landing-section-eyebrow">SIN COMPLICACIONES</p>
             <h2 id="process-title">Cómo funciona Sarela</h2>
-            <p class="landing-section-lead">Inicia sesión para acceder al agente. Gmail estará disponible próximamente.</p>
+            <p class="landing-section-lead">Empieza conversando gratis. Crea una cuenta cuando quieras acceder al agente. Gmail estará disponible próximamente.</p>
         </div>
         <div class="landing-process-grid">
             <div><span>01</span><h3>Entra con Google</h3><p>Crea tu espacio financiero personal.</p></div>

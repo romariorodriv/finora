@@ -23,3 +23,12 @@ def analyze(body: DebtRequest, x_sarela_agent_key: str | None = Header(default=N
     if not key or not x_sarela_agent_key or not secrets.compare_digest(key, x_sarela_agent_key):
         raise HTTPException(status_code=401, detail="Unauthorized")
     return {**debt_cost(body.balance, body.tea, body.months), "search":search_debt_options()}
+
+from .public_chat import ChatRequest, answer_chat
+
+@app.post("/internal/v1/public/chat")
+def public_chat(body: ChatRequest, x_sarela_agent_key: str | None = Header(default=None)):
+    key = os.getenv("SARELA_AGENT_INTERNAL_KEY", "")
+    if not key or not x_sarela_agent_key or not secrets.compare_digest(key, x_sarela_agent_key):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    return {"answer": answer_chat(body)}
