@@ -8,7 +8,7 @@ const slugs = [
   'como-funciona','seguridad','guia-control-de-gastos',
   'calculadora-gastos-hormiga','calculadora-presupuesto',
   'calculadora-suscripciones',
-  'acerca-de-sarela', 'guia-donde-se-va-mi-dinero', 'guia-presupuesto-sueldo', 'guia-gastos-hormiga', 'guia-revisar-suscripciones', 'guia-fecha-corte-pago', 'guia-fin-de-mes'
+  'acerca-de-sarela', 'guia-donde-se-va-mi-dinero', 'guia-presupuesto-sueldo', 'guia-gastos-hormiga', 'guia-revisar-suscripciones', 'guia-fecha-corte-pago', 'guia-fin-de-mes', 'guia-salir-de-deudas-peru'
 ];
 const sitemap = readFileSync(resolve(root, 'public/sitemap.xml'),'utf8');
 const landing = readFileSync(resolve(root, 'src/app/landing/landing.component.html'),'utf8');
@@ -27,26 +27,13 @@ for(const slug of slugs){
   if(!sitemap.includes('<loc>'+canonical+'</loc>'))problems.push('Sitemap missing '+name);
   if(!deploy.includes(name))problems.push('Deployment script missing '+name);
 }
-for(const slug of ['mis-finanzas','suscripciones','calculadoras','aprende']){
-  if(!landing.includes('/'+slug+'.html'))problems.push('Landing navigation missing '+slug);
-}
-
-const publicLandingLinks = [
-  '/mis-finanzas.html','/suscripciones.html','/calculadoras.html','/aprende.html',
-  '/como-funciona.html','/guia-donde-se-va-mi-dinero.html','/calculadora-gastos-hormiga.html'
-];
-for (const target of publicLandingLinks) {
+for (const target of ['#public-chat', '#como-funciona', '/aprende.html', '/guia-salir-de-deudas-peru.html']) {
   if (!landing.includes('href="'+target+'"')) problems.push('Landing link missing '+target);
 }
-for (const id of ['productos','como-funciona','aprende']) {
+for (const id of ['inicio','productos','como-funciona','aprende']) {
   if (!landing.includes('id="'+id+'"')) problems.push('Landing anchor missing #'+id);
 }
-for (const marker of ['landing-process-grid','landing-learn-grid','landing-learn-card','landing-card-link']) {
-  if (!landing.includes(marker)) problems.push('Landing content missing '+marker);
-}
-for (const image of ['images/sarela-calm-desk-640.webp','images/sarela-emerald-sculpture-640.webp']) {
-  if (!landing.includes(image) || !existsSync(resolve(root,'public',image))) problems.push('Landing image missing '+image);
-}
+
 const staticInternalLinks = new Set(['/','/#registro']);
 for (const slug of slugs) staticInternalLinks.add('/'+slug+'.html');
 for (const legal of ['privacidad.html','terminos.html','eliminar-datos.html']) staticInternalLinks.add('/'+legal);

@@ -11,6 +11,7 @@ const paths=[
   {path:'/calculadora-gastos-hormiga.html',expect:'260.00'},
   {path:'/calculadora-suscripciones.html',expect:'74.00'},
   {path:'/aprende.html',expect:''},
+  {path:'/guia-salir-de-deudas-peru.html',expect:''},
   {path:'/mis-finanzas.html',expect:''},
   {path:'/guia-donde-se-va-mi-dinero.html',expect:''}
 ];

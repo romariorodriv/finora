@@ -11,7 +11,7 @@ param(
 $ErrorActionPreference='Stop'
 if(-not $BuildDirectory){$BuildDirectory=Join-Path $PSScriptRoot '../dist/frontend/browser'}
 $BuildDirectory=(Resolve-Path -LiteralPath $BuildDirectory).Path
-$sarelaSeoFiles=@('mis-finanzas.html','suscripciones.html','calculadoras.html','aprende.html','como-funciona.html','seguridad.html','guia-control-de-gastos.html','calculadora-gastos-hormiga.html','calculadora-presupuesto.html','calculadora-suscripciones.html','acerca-de-sarela.html','guia-donde-se-va-mi-dinero.html','guia-presupuesto-sueldo.html','guia-gastos-hormiga.html','guia-revisar-suscripciones.html','guia-fecha-corte-pago.html','guia-fin-de-mes.html')
+$sarelaSeoFiles=@('mis-finanzas.html','suscripciones.html','calculadoras.html','aprende.html','como-funciona.html','seguridad.html','guia-control-de-gastos.html','calculadora-gastos-hormiga.html','calculadora-presupuesto.html','calculadora-suscripciones.html','acerca-de-sarela.html','guia-donde-se-va-mi-dinero.html','guia-presupuesto-sueldo.html','guia-gastos-hormiga.html','guia-revisar-suscripciones.html','guia-fecha-corte-pago.html','guia-fin-de-mes.html','guia-salir-de-deudas-peru.html')
 $sarelaLegalFiles=@('privacidad.html','terminos.html','eliminar-datos.html','sarela-legal.css','sarela-icon.svg','robots.txt','sitemap.xml')
 foreach($sarelaPage in (@('index.html','404.html')+$sarelaLegalFiles+$sarelaSeoFiles+@('sarela-seo.css'))){
   if(-not (Test-Path -LiteralPath (Join-Path $BuildDirectory $sarelaPage))){throw "Missing build artifact: $sarelaPage"}
@@ -23,7 +23,7 @@ if(-not $LegalOnly){
   if($sarelaIndex -notmatch 'data-sarela-prerender="anonymous-landing"'){
     throw 'Public index lacks the verified prerendered landing. Run npm run build and npm run qa:prerender. No AWS writes.'
   }
-  foreach($sarelaHref in @('/mis-finanzas.html','/suscripciones.html','/calculadoras.html','/aprende.html')){
+  foreach($sarelaHref in @('#public-chat','#como-funciona','/aprende.html')){
     if(-not $sarelaIndex.Contains('href="'+$sarelaHref+'"')){throw "Prerendered index missing $sarelaHref. No AWS writes."}
   }
 }

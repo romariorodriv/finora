@@ -1,101 +1,76 @@
 <a class="skip-link" href="#landing-content">Ir al contenido</a>
-<header class="landing-header">
-    <div class="nav-inner">
-        <a class="wordmark" href="#inicio" aria-label="Sarela, inicio"><span class="brand-ring"
-                aria-hidden="true"></span>sarela</a>
-        <nav class="section-nav" aria-label="Secciones de Sarela">
-            <a href="#productos">Productos</a>
-            <a href="#como-funciona">Cómo funciona</a>
-        </nav>
-        <button class="google-button nav-google" type="button" (click)="accessRequested.emit('login')"><img
-                src="images/google-mark.svg" width="20" height="20" alt="">Continuar con Google</button>
-    </div>
+<header class="landing-header section-wrap">
+    <a class="wordmark" href="#inicio" aria-label="Sarela, inicio">
+        <span class="brand-ring" aria-hidden="true"></span>sarela
+    </a>
+    <nav class="section-nav" aria-label="Secciones de Sarela">
+        <a href="#como-funciona">Cómo funciona</a>
+        <a href="/aprende.html">Blog</a>
+    </nav>
+    <button class="button nav-google" type="button" (click)="accessRequested.emit('login')">
+        <img src="images/google-mark.svg" width="18" height="18" alt="">Entrar con Google
+    </button>
 </header>
 <main id="landing-content" tabindex="-1">
     <section class="hero section-wrap" id="inicio" aria-labelledby="hero-title">
         <div class="hero-copy">
-            <p class="eyebrow-pill">TU COACH FINANCIERO PERSONAL</p>
-            <h1 id="hero-title">Mejora tus finanzas<span>con inteligencia artificial.</span></h1>
-            <p class="hero-description">Pregunta sobre deudas, créditos y finanzas en Perú. Conversa gratis, sin crear una cuenta.</p>
-            <div class="hero-actions"><button class="google-button primary" type="button"
-                    (click)="accessRequested.emit('register')"><img src="images/google-mark.svg" width="24" height="24"
-                        alt="">Continuar con Google</button><a class="secondary-button" href="#como-funciona">Ver cómo
-                    funciona</a></div>
-            <p class="consent-note"><app-icon name="lock" [size]="18" />No necesitas conectar Gmail.</p>
+            <p class="eyebrow">FINANZAS PERSONALES EN PERÚ</p>
+            <h1 id="hero-title">Tu coach financiero<span>Empieza por ordenar tus deudas.</span></h1>
+            <p class="hero-description">Pregunta qué deuda pagar primero, cómo organizar tu sueldo o qué significan los intereses de tu tarjeta.</p>
+            <div class="hero-actions">
+                <a class="button primary" href="#public-chat">Hablar con Sarela <span aria-hidden="true">→</span></a>
+                <a class="text-link" href="#como-funciona">Cómo funciona</a>
+            </div>
+            <p class="chat-note">Chat gratis, sin crear una cuenta.</p>
         </div>
         <app-public-chat (registerRequested)="accessRequested.emit('register')" />
     </section>
-    <div class="clarity-divider section-wrap"><span></span>
-        <p>Un objetivo: ayudarte a salir de deudas.</p><span></span>
-    </div>
-    <section class="how-section section-wrap" id="productos" aria-labelledby="how-title">
-        <p class="landing-section-eyebrow">EXPLORA SARELA</p>
-        <h2 id="how-title">Agentes y herramientas para cuidar tu dinero.</h2>
-        <p class="landing-section-lead">Empieza con el agente de deudas. Gmail estará disponible próximamente.</p>
-        <div class="steps-grid">
-<article class="step"><span class="step-icon"><app-icon name="spark" [size]="30" /></span><h3>Agente de deudas · Beta</h3><p>Analiza tus deudas y explora alternativas para reducir su costo.</p><button class="google-button" type="button" (click)="accessRequested.emit('register')">Comenzar</button></article>
-<article class="step" aria-disabled="true"><span class="step-icon"><app-icon name="lock" [size]="30" /></span><h3>Mis finanzas con Gmail</h3><p>Organiza tus movimientos financieros automáticamente.</p><button class="google-button" type="button" disabled>Próximamente</button></article>
-</div></section>
-    <section class="landing-how-process section-wrap" id="como-funciona" aria-labelledby="process-title">
-        <div class="landing-process-heading">
-            <p class="landing-section-eyebrow">SIN COMPLICACIONES</p>
-            <h2 id="process-title">Cómo funciona Sarela</h2>
-            <p class="landing-section-lead">Empieza conversando gratis. Crea una cuenta cuando quieras acceder al agente. Gmail estará disponible próximamente.</p>
-        </div>
-        <div class="landing-process-grid">
-            <div><span>01</span><h3>Entra con Google</h3><p>Crea tu espacio financiero personal.</p></div>
-            <div><span>02</span><h3>Elige tu objetivo</h3><p>Abre Mi agente y proporciona las condiciones de tu deuda.</p></div>
-            <div><span>03</span><h3>Explora alternativas</h3><p>Revisa escenarios y fuentes preliminares antes de tomar decisiones.</p></div>
-        </div>
-        <p class="flow-note"><app-icon name="info" [size]="21" /><span>Conectar Gmail será opcional cuando esté disponible. Google concede acceso de lectura al buzón para identificar notificaciones financieras compatibles; no hay conexión bancaria directa ni garantía de que todos los gastos aparezcan.</span></p>
-        
-    </section>
-    <section class="benefit-section section-wrap" id="beneficios" aria-labelledby="benefit-title">
-        <figure class="benefit-art" aria-labelledby="benefit-caption">
-            <div class="benefit-blob" aria-hidden="true"></div>
-            <div class="glass-ring benefit-ring" aria-hidden="true"></div>
-            <div class="detail-phone"><app-landing-preview [detail]="true" /></div>
-            <figcaption id="benefit-caption">Vista ilustrativa · Datos de ejemplo</figcaption>
-        </figure>
-        <div class="benefit-copy">
-            <h2 id="benefit-title">Gmail: próximamente</h2>
-            <p>Una herramienta adicional para organizar tus movimientos cuando esté disponible.</p>
-            <ul class="benefit-categories">
-                <li><app-icon name="utensils" [size]="25" /><span>Alimentación</span></li>
-                <li><app-icon name="car" [size]="25" /><span>Transporte</span></li>
-                <li><app-icon name="bag" [size]="25" /><span>Compras</span></li>
-            </ul>
+
+    <section class="coach-section section-wrap" id="como-funciona" aria-labelledby="process-title">
+        <h2 id="process-title">De una pregunta a un siguiente paso</h2>
+        <ol class="coach-steps">
+            <li>
+                <span class="step-number" aria-hidden="true">1</span>
+                <h3>Cuéntanos tu duda</h3>
+                <p>Elige una pregunta del chat o escribe la tuya con tus propias palabras.</p>
+            </li>
+            <li>
+                <span class="step-number" aria-hidden="true">2</span>
+                <h3>Entiende tus opciones</h3>
+                <p>Recibe orientación para ordenar pagos, entender intereses o ajustar tu presupuesto.</p>
+            </li>
+            <li>
+                <span class="step-number" aria-hidden="true">3</span>
+                <h3>Revisa una deuda con tus cifras</h3>
+                <p>Entra con Google e indica el saldo, la tasa anual y los meses que faltan. Sarela te estima la cuota y el costo total.</p>
+            </li>
+        </ol>
+        <div class="coach-action" id="productos">
+            <div>
+                <h3>¿Tienes una deuda en mente?</h3>
+                <p>El análisis está en beta y funciona sin conectar Gmail.</p>
+            </div>
+            <button class="button primary" type="button" (click)="accessRequested.emit('register')">Analizar mi deuda</button>
         </div>
     </section>
-    <div class="info-grid section-wrap">
-        <section class="price-card" id="precio" aria-labelledby="price-title">
-            <div class="glass-ring price-ring" aria-hidden="true"></div>
-            <div class="price-heading">
-                <h2 id="price-title">Claro desde el primer día.</h2><span class="eyebrow-pill">EN BETA</span>
-            </div>
-            <p>El precio se anunciará antes de cualquier cobro.</p><button class="discover-button" type="button"
-                (click)="accessRequested.emit('register')">Conocer Sarela<app-icon name="arrow" [size]="23" /></button>
-        </section>
-        <section class="permission-card" aria-labelledby="permission-title">
-            <h2 id="permission-title">El permiso lo tienes tú.</h2>
-            <div class="permission-detail"><span class="permission-icon"><app-icon name="mail" [size]="28" /></span>
-                <p>Google concede lectura de todo tu buzón; Sarela busca notificaciones financieras compatibles.<br>Sin
-                    conexión directa a tu banco.</p>
-            </div>
-            <p class="limits-note"><app-icon name="info" [size]="21" />No todos tus gastos llegan por correo.</p><a
-                class="privacy-link" href="/privacidad.html">Cómo cuidamos tu información<app-icon name="upRight"
-                    [size]="15" /></a>
-        </section>
-    </div>
-    
-    <section class="final-cta section-wrap" aria-labelledby="cta-title">
-        <h2 id="cta-title">Da el primer paso hacia mejores finanzas.</h2><button class="google-button primary" type="button"
-            (click)="accessRequested.emit('register')"><img src="images/google-mark.svg" width="24" height="24"
-                alt="">Continuar con Google</button>
+
+    <section class="resources section-wrap" id="aprende" aria-labelledby="resources-title">
+        <div>
+            <h2 id="resources-title">Guías para entender tu dinero</h2>
+            <p>Empieza por nuestra <a class="text-link" href="/guia-salir-de-deudas-peru.html">guía para salir de deudas en Perú</a>.</p>
+        </div>
+        <a class="text-link" href="/aprende.html">Ver el blog <span aria-hidden="true">→</span></a>
     </section>
 </main>
-<footer class="landing-footer section-wrap"><a class="wordmark" href="#inicio"
-        aria-label="Volver al inicio de Sarela"><span class="brand-ring" aria-hidden="true"></span>sarela</a>
-    <nav aria-label="Enlaces de Sarela"><a href="#como-funciona">Cómo funciona</a><a href="/seguridad.html">Seguridad</a><a href="/acerca-de-sarela.html">Sobre Sarela</a><a href="/privacidad.html">Privacidad</a><a href="/terminos.html">Términos</a>
+<footer class="landing-footer section-wrap">
+    <a class="wordmark" href="#inicio" aria-label="Volver al inicio de Sarela">
+        <span class="brand-ring" aria-hidden="true"></span>sarela
+    </a>
+    <p>Importación de gastos con Gmail · Próximamente</p>
+    <nav aria-label="Información de Sarela">
+        <a href="/acerca-de-sarela.html">Sobre Sarela</a>
+        <a href="/seguridad.html">Seguridad</a>
+        <a href="/privacidad.html">Privacidad</a>
+        <a href="/terminos.html">Términos</a>
     </nav>
 </footer>
