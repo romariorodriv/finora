@@ -92,6 +92,9 @@ describe('Public Sarela landing and access flow', () => {
     }
     expect(root().querySelector('.hero-actions .primary')?.getAttribute('href')).toBe('#public-chat');
     expect(root().querySelector('a[href="/aprende.html"]')).not.toBeNull();
+    expect(root().querySelector('#aprende a[href="/guia-salir-de-deudas-peru.html"]')).not.toBeNull();
+    expect(root().querySelector('.credit-section .eyebrow')?.textContent).toContain('EN PREPARACIÓN');
+    expect(root().querySelector('.credit-section button')).toBeNull();
     expect(root().querySelector('a[href="/privacidad.html"]')).not.toBeNull();
     expect(root().querySelector('a[href="/terminos.html"]')).not.toBeNull();
     expect(root().querySelector('.landing-footer')?.textContent).toContain('Gmail · Próximamente');
@@ -139,7 +142,7 @@ describe('Public Sarela landing and access flow', () => {
       for(const width of [320,390,768,1024,1440]) {
         frame.style.width=width+'px';await new Promise(resolve=>setTimeout(resolve,40));
         expect(doc.documentElement.scrollWidth).withContext('horizontal overflow at '+width).toBeLessThanOrEqual(width+1);
-        const steps=Array.from(doc.querySelectorAll('.coach-steps li')).map(e=>e.getBoundingClientRect());
+        const steps=Array.from(doc.querySelectorAll('.coach-option')).map(e=>e.getBoundingClientRect());
         if(width<=700) expect(steps[1].top).toBeGreaterThan(steps[0].bottom);
         else expect(Math.abs(steps[0].top-steps[1].top)).toBeLessThan(1);
         for(const button of Array.from(doc.querySelectorAll('button'))) expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(40);

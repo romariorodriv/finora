@@ -27,39 +27,55 @@
     </section>
 
     <section class="coach-section section-wrap" id="como-funciona" aria-labelledby="process-title">
-        <h2 id="process-title">De una pregunta a un siguiente paso</h2>
-        <ol class="coach-steps">
-            <li>
-                <span class="step-number" aria-hidden="true">1</span>
-                <h3>Cuéntanos tu duda</h3>
-                <p>Elige una pregunta del chat o escribe la tuya con tus propias palabras.</p>
-            </li>
-            <li>
-                <span class="step-number" aria-hidden="true">2</span>
-                <h3>Entiende tus opciones</h3>
-                <p>Recibe orientación para ordenar pagos, entender intereses o ajustar tu presupuesto.</p>
-            </li>
-            <li>
-                <span class="step-number" aria-hidden="true">3</span>
-                <h3>Revisa una deuda con tus cifras</h3>
-                <p>Entra con Google e indica el saldo, la tasa anual y los meses que faltan. Sarela te estima la cuota y el costo total.</p>
-            </li>
-        </ol>
-        <div class="coach-action" id="productos">
-            <div>
-                <h3>¿Tienes una deuda en mente?</h3>
-                <p>El análisis está en beta y funciona sin conectar Gmail.</p>
-            </div>
-            <button class="button primary" type="button" (click)="accessRequested.emit('register')">Analizar mi deuda</button>
+        <h2 id="process-title">Un siguiente paso para tus finanzas</h2>
+        <div class="coach-options" id="productos">
+            <article class="coach-option">
+                <p class="option-label">CHAT SIN CUENTA</p>
+                <h3>Entiende qué hacer primero</h3>
+                <p>Cuéntale a Sarela qué te preocupa. Puedes empezar por un pago mínimo, varias tarjetas o el dinero que te queda hasta el próximo sueldo.</p>
+                <a class="text-link" href="#public-chat">Hacer una pregunta <span aria-hidden="true">→</span></a>
+            </article>
+            <article class="coach-option coach-action">
+                <p class="option-label">ANÁLISIS CON CUENTA</p>
+                <h3>Revisa cuánto te cuesta una deuda</h3>
+                <p>Entra con Google e ingresa el saldo, la tasa anual y los meses que faltan. Sarela estima la cuota y el costo total.</p>
+                <button class="button primary" type="button" (click)="accessRequested.emit('register')">Analizar mi deuda</button>
+            </article>
         </div>
     </section>
 
-    <section class="resources section-wrap" id="aprende" aria-labelledby="resources-title">
-        <div>
-            <h2 id="resources-title">Guías para entender tu dinero</h2>
-            <p>Empieza por nuestra <a class="text-link" href="/guia-salir-de-deudas-peru.html">guía para salir de deudas en Perú</a>.</p>
+    <section class="credit-section section-wrap" aria-labelledby="credit-title">
+        <div class="credit-intro">
+            <p class="eyebrow">EN PREPARACIÓN</p>
+            <h2 id="credit-title">Buscar crédito, con ayuda de Sarela</h2>
+            <p>Queremos que puedas revisar opciones de crédito ingresando tus datos una sola vez.</p>
         </div>
-        <a class="text-link" href="/aprende.html">Ver el blog <span aria-hidden="true">→</span></a>
+        <ol class="credit-steps">
+            <li>
+                <h3>Cuéntale qué necesitas</h3>
+                <p>Indica cuánto buscas y para qué lo necesitas.</p>
+            </li>
+            <li>
+                <h3>Autoriza la consulta</h3>
+                <p>La idea es que Sarela complete los formularios de consulta por ti en las entidades disponibles.</p>
+            </li>
+            <li>
+                <h3>Revisa las respuestas</h3>
+                <p>Consulta en un solo lugar qué respondió cada entidad y las condiciones que te indicó.</p>
+            </li>
+        </ol>
+        <p class="credit-note">Cada entidad decide si ofrece un crédito y bajo qué condiciones.</p>
+    </section>
+
+    <section class="resources section-wrap" id="aprende" aria-labelledby="resources-title">
+        <div class="resources-heading">
+            <h2 id="resources-title">Guías para tomar tu siguiente decisión</h2>
+            <a class="text-link" href="/aprende.html">Ver el blog <span aria-hidden="true">→</span></a>
+        </div>
+        <ul class="resource-links">
+            <li><a href="/guia-salir-de-deudas-peru.html">Cómo salir de deudas en Perú <span aria-hidden="true">→</span></a></li>
+            <li><a href="/guia-fecha-corte-pago.html">Fecha de corte y fecha de pago <span aria-hidden="true">→</span></a></li>
+        </ul>
     </section>
 </main>
 <footer class="landing-footer section-wrap">
