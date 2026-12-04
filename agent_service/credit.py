@@ -5,7 +5,10 @@ from urllib.parse import urlsplit, urlunsplit
 
 from playwright.async_api import async_playwright, Error, TimeoutError
 
+from .classification import summarize
+
 logger = logging.getLogger(__name__)
+_discovery_lock = asyncio.Lock()
 
 BANKS = {
     "Prestamype": "https://www.prestamype.com/prestamos",
@@ -88,7 +91,7 @@ async def bounded_inspect(browser, bank, url):
                 "error_code": "BROWSER_ERROR", "fields": []}
 
 
-async def discover():
+async def _discover():
     async with async_playwright() as p:
         visible = os.getenv("SARELA_AGENT_VISIBLE", "").lower() in ("1", "true")
         browser = await p.chromium.launch(headless=not visible)
@@ -98,8 +101,19 @@ async def discover():
             ))
         finally:
             await browser.close()
+    requirements = await summarize(results)
     return {
+        "candidate_requirements": requirements,
+        "offers_verified": 0,
         "mode": "discovery",
         "results": results,
         "message": "Inspección de portales y campos públicos. No se enviaron datos ni se evaluaron ofertas."
     }
+
+
+async def discover():
+    if _discovery_lock.locked():
+        return {"mode": "busy", "results": [], "candidate_requirements": [], "offers_verified": 0,
+                "message": "Hay una investigación en curso. Intenta nuevamente."}
+    async with _discovery_lock:
+        return await _discover()

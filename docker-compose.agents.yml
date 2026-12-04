@@ -6,6 +6,8 @@ services:
       dockerfile: agent_service/Dockerfile
     environment:
       SARELA_AGENT_INTERNAL_KEY: ${SARELA_AGENT_INTERNAL_KEY:?Set internal key}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      SARELA_CREDIT_MODEL: ${SARELA_CREDIT_MODEL:-gpt-4.1-mini}
     init: true
     shm_size: 256mb
   app:

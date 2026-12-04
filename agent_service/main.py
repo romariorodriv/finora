@@ -7,8 +7,8 @@ from .credit import discover
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 class Request(BaseModel):
-    name: str = Field(min_length=2, max_length=120)
-    dni: str = Field(pattern=r"^[0-9]{8}$")
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    dni: str | None = Field(default=None, pattern=r"^[0-9]{8}$")
     consent: bool
 
 @app.get("/health")

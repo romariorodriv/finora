@@ -19,11 +19,11 @@ public class CreditAgentController {
       @Value("${SARELA_AGENT_INTERNAL_KEY:}") String key) {
     this.url=url; this.key=key;
     var factory=new SimpleClientHttpRequestFactory();
-    factory.setConnectTimeout(5000); factory.setReadTimeout(30000);
+    factory.setConnectTimeout(5000); factory.setReadTimeout(60000);
     this.client=RestClient.builder().requestFactory(factory).build();
   }
-  public record Request(@NotBlank @Size(min=2,max=120) String name,
-      @NotNull @Pattern(regexp="[0-9]{8}") String dni, @AssertTrue boolean consent) {}
+  public record Request(@Size(min=2,max=120) String name,
+      @Pattern(regexp="[0-9]{8}") String dni, @AssertTrue boolean consent) {}
   @PostMapping("/search")
   public ResponseEntity<?> search(@Valid @RequestBody Request request) {
     if(url.isBlank() || key.isBlank()) return ResponseEntity.status(503).body(Map.of("message","Agente no habilitado"));

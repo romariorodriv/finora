@@ -18,3 +18,7 @@ La inspección es paralela, con límites de tiempo para mantener compatibilidad 
 ## Pendientes
 Validar acceso y permisos de cada entidad, identificar formularios de crédito, revisar requisitos y efectos de envío, proteger datos personales, limitar concurrencia global y ejecutar pruebas de seguridad, integración y regresión Gmail/OAuth.
 No desplegar como buscador de ofertas reales.
+
+## Activación y dashboard piloto
+El usuario activa la investigación sin entregar DNI ni nombre. El endpoint anterior acepta esos campos opcionalmente por compatibilidad, pero no los utiliza. Angular muestra disponibilidad del portal, campos candidatos y cero ofertas verificadas.
+classification.py elimina campos irrelevantes mediante reglas y permite clasificación adicional opcional con OPENAI_API_KEY y SARELA_CREDIT_MODEL. Solo envía metadatos públicos al modelo; no ejecuta herramientas ni inventa ofertas. Sin clave o ante fallo funciona con reglas. No hay todavía conversación dinámica, trabajos persistentes, envío de formularios ni consulta de elegibilidad. El límite de concurrencia es por proceso, no distribuido. No habilitar como producto de ofertas reales.
