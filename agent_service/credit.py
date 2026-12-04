@@ -1,31 +1,105 @@
 import asyncio
-from playwright.async_api import async_playwright, Error
+import logging
+import os
+from urllib.parse import urlsplit, urlunsplit
+
+from playwright.async_api import async_playwright, Error, TimeoutError
+
+logger = logging.getLogger(__name__)
 
 BANKS = {
-    "BCP": "https://www.viabcp.com/",
-    "BBVA": "https://www.bbva.pe/",
-    "Interbank": "https://interbank.pe/",
-    "Scotiabank": "https://www.scotiabank.com.pe/",
+    "Prestamype": "https://www.prestamype.com/prestamos",
+    "Merite": "https://merite.pe/",
+    "Solventa": "https://solventa.pe/",
+    "Scotiabank": (
+        "https://public.scotiabank.com.pe/doctypes/public/draft/"
+        "cad392e8-d469-4663-9e62-b031214e69a5/"
+        "78ed274c-95d5-4262-82dd-3a963596a740"
+    ),
+    "Wandoo": "https://wandoo.pe/",
 }
 
+# Read public field metadata only; never read values or submit forms.
+FIELD_SCRIPT = """() => Array.from(document.querySelectorAll('input, select, textarea'))
+    .filter(el => !['hidden', 'password', 'submit', 'button', 'reset', 'file'].includes(el.type)
+        && el.getClientRects().length > 0)
+    .slice(0, 30)
+    .map(el => ({
+        tag: el.tagName.toLowerCase(),
+        type: el.type || '',
+        name: (el.name || '').slice(0, 120),
+        label: (Array.from(el.labels || []).map(l => l.innerText).join(' ')
+            || el.getAttribute('aria-label') || el.placeholder || '').trim().slice(0, 160),
+        required: el.required || el.getAttribute('aria-required') === 'true'
+    }))"""
+
+def safe_url(url):
+    parts = urlsplit(url)
+    return urlunsplit((parts.scheme, parts.hostname or "", parts.path, "", ""))
+
+
 async def inspect(browser, bank, url):
+    result = {"bank": bank, "status": "ERROR", "url": url,
+              "http_status": None, "fields": []}
     context = await browser.new_context(accept_downloads=False)
     try:
         page = await context.new_page()
-        response = await page.goto(url, wait_until="domcontentloaded", timeout=15000)
+        response = await page.goto(url, wait_until="domcontentloaded", timeout=18000)
+        result["http_status"] = response.status if response else None
+        result["final_url"] = safe_url(page.url)
         if not response or response.status >= 400:
-            return {"bank": bank, "status": "ERROR", "url": url}
-        return {"bank": bank, "status": "CHANNEL_REVIEW_REQUIRED", "url": url}
-    except Error:
-        return {"bank": bank, "status": "ERROR", "url": url}
+            result["error_code"] = "HTTP_ERROR" if response else "NO_RESPONSE"
+            return result
+        result["title"] = (await page.title())[:160]
+        # Give dynamically embedded public forms a short opportunity to render.
+        await page.wait_for_timeout(1500)
+        result["status"] = "CHANNEL_REVIEW_REQUIRED"
+        for index, frame in enumerate(page.frames[:8]):
+            try:
+                fields = await asyncio.wait_for(frame.evaluate(FIELD_SCRIPT), timeout=1.5)
+                result["fields"].extend(
+                    dict(field, frame_index=index) for field in fields
+                )
+            except (Error, asyncio.TimeoutError):
+                result["inspection_partial"] = True
+        result["fields"] = result["fields"][:60]
+    except TimeoutError:
+        result["error_code"] = "NAVIGATION_TIMEOUT"
+    except Error as error:
+        # Keep raw browser exceptions out of API responses and logs.
+        result["error_code"] = "BROWSER_ERROR"
+        result["error_type"] = type(error).__name__
     finally:
         await context.close()
+        logger.info("credit discovery: %s status=%s http=%s fields=%s error=%s",
+                    bank, result["status"], result["http_status"],
+                    len(result["fields"]), result.get("error_code"))
+    return result
+
+
+async def bounded_inspect(browser, bank, url):
+    try:
+        return await asyncio.wait_for(inspect(browser, bank, url), timeout=24)
+    except asyncio.TimeoutError:
+        return {"bank": bank, "status": "ERROR", "url": url,
+                "error_code": "INSPECTION_TIMEOUT", "fields": []}
+    except Error:
+        return {"bank": bank, "status": "ERROR", "url": url,
+                "error_code": "BROWSER_ERROR", "fields": []}
+
 
 async def discover():
     async with async_playwright() as p:
-        browser = await p.chromium.launch()
+        visible = os.getenv("SARELA_AGENT_VISIBLE", "").lower() in ("1", "true")
+        browser = await p.chromium.launch(headless=not visible)
         try:
-            results = await asyncio.gather(*(inspect(browser, bank, url) for bank, url in BANKS.items()))
+            results = await asyncio.gather(*(
+                bounded_inspect(browser, bank, url) for bank, url in BANKS.items()
+            ))
         finally:
             await browser.close()
-    return {"mode": "discovery", "results": results, "message": "Solo se comprobó acceso a portales públicos. No se enviaron datos ni se evaluaron ofertas."}
+    return {
+        "mode": "discovery",
+        "results": results,
+        "message": "Inspección de portales y campos públicos. No se enviaron datos ni se evaluaron ofertas."
+    }
