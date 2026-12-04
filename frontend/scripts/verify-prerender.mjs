@@ -10,6 +10,12 @@ const checks = [
   ['prerender marker', index.includes('data-sarela-prerender="anonymous-landing"')],
   ['landing rendered inside root', /<app-landing\b/i.test(root)],
   ['hero heading rendered', /<h1\b[^>]*id="hero-title"/i.test(root)],
+  ['single public H1', (root.match(/<h1\b/gi) || []).length === 1],
+  ['indexable home', !/<meta\b[^>]*\bnoindex\b/i.test(index)],
+  ['home canonical', /<link rel="canonical" href="https:\/\/sarelaapp\.com\/"\s*\/?>/i.test(index)],
+  ['product illustrations', ['sarela-chat-finanzas.webp', 'sarela-buscador-creditos.webp'].every(
+    image => root.includes('/images/' + image) && readFileSync(resolve(build, 'images', image)).length > 0
+  )],
   ['products section', /id="productos"/i.test(root)],
   ['how it works section', /id="como-funciona"/i.test(root)],
   ['learning section', /id="aprende"/i.test(root)],

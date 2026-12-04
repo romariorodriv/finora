@@ -29,13 +29,13 @@ describe('Public Sarela landing and access flow', () => {
   });
   it('shows the landing before access and does not request private data',()=>{
     expect(root().querySelector('app-landing')).not.toBeNull();expect(root().querySelector('app-public-chat')).not.toBeNull();expect(root().querySelector('.auth')).toBeNull();
-    expect(root().querySelector('h1')?.textContent).toContain('Tu coach financiero');
+    expect(root().querySelector('h1')?.textContent).toContain('Tus finanzas bajo control, sin esfuerzo.');
     expect(services.api.dashboard).not.toHaveBeenCalled();
     expect(root().querySelector('app-landing')?.textContent).not.toContain('S/ 3,240');
   });
   it('shows Sarela branding in landing and sign-in without changing the layout',()=>{
     const landing=root().querySelector('app-landing') as HTMLElement;
-    expect(landing.querySelector('.wordmark')?.textContent?.trim()).toBe('sarela');
+    expect(landing.querySelector('.brand')?.textContent?.trim()).toBe('sarela');
     expect(landing.textContent).not.toMatch(/finora/i);
     click('.coach-action button');
     expect(root().querySelector('.auth-wordmark')?.textContent?.trim()).toBe('sarela');
@@ -93,11 +93,17 @@ describe('Public Sarela landing and access flow', () => {
     expect(root().querySelector('.hero-actions .primary')?.getAttribute('href')).toBe('#public-chat');
     expect(root().querySelector('a[href="/aprende.html"]')).not.toBeNull();
     expect(root().querySelector('#aprende a[href="/guia-salir-de-deudas-peru.html"]')).not.toBeNull();
-    expect(root().querySelector('.credit-section .eyebrow')?.textContent).toContain('EN PREPARACIÓN');
+    expect(root().querySelector('.credit-section .status')?.textContent).toContain('Próximamente');
     expect(root().querySelector('.credit-section button')).toBeNull();
     expect(root().querySelector('a[href="/privacidad.html"]')).not.toBeNull();
     expect(root().querySelector('a[href="/terminos.html"]')).not.toBeNull();
-    expect(root().querySelector('.landing-footer')?.textContent).toContain('Gmail · Próximamente');
+    expect(root().querySelector('#gmail')?.textContent).toContain('Gmail · Próximamente');
+  });
+  it('renders both product illustrations and updates the example without calling the chat API',()=>{
+    expect(root().querySelectorAll('#productos .product-image').length).toBe(2);
+    click('.chat-options button:nth-child(2)');
+    expect(root().querySelector('.chat-row')?.textContent).toContain('¿Cuánto gasté este mes?');
+    expect(root().querySelector('.chat-options button:nth-child(2)')?.getAttribute('aria-pressed')).toBe('true');
   });
   it('answers a suggested question without starting Google sign-in',()=>{
     click('.suggestions button');
