@@ -1,7 +1,7 @@
 <section id="public-chat" tabindex="-1" aria-labelledby="chat-title">
     <header>
         <div class="chat-mark" aria-hidden="true">S</div>
-        <h2 id="chat-title">Conversa con Sarela</h2>
+        <h2 id="chat-title">Chat financiero</h2>
         <span class="beta">Beta</span>
     </header>
     <div class="conversation" role="log" aria-live="polite">
@@ -15,9 +15,9 @@
     </div>
     @if (!messages().length) {
         <div class="suggestions" aria-label="Preguntas sugeridas">
-            <button type="button" (click)="send('¿Cómo puedo salir de mis deudas?')" [disabled]="busy() || limited()">Salir de deudas</button>
-            <button type="button" (click)="send('¿Qué diferencia hay entre TEA y TCEA?')" [disabled]="busy() || limited()">Entender mis intereses</button>
-            <button type="button" (click)="send('¿Cómo organizo mi presupuesto?')" [disabled]="busy() || limited()">Organizar mi presupuesto</button>
+            <button type="button" (click)="send('¿Cómo puedo salir de mis deudas?')" [disabled]="busy() || limited()">¿Cómo puedo salir de mis deudas?</button>
+            <button type="button" (click)="send('¿Qué diferencia hay entre TEA y TCEA?')" [disabled]="busy() || limited()">¿Qué diferencia hay entre TEA y TCEA?</button>
+            <button type="button" (click)="send('¿Cómo organizo mi presupuesto?')" [disabled]="busy() || limited()">¿Cómo organizo mi presupuesto?</button>
         </div>
     }
     <form method="post" (ngSubmit)="send()">

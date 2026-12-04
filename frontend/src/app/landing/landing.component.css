@@ -545,20 +545,26 @@ footer {
 }
 .live-chat {
   display: grid;
-  grid-template-columns: minmax(0, 0.86fr) minmax(0, 1.14fr);
-  gap: clamp(22px, 5vw, 60px);
-  align-items: start;
+  justify-items: center;
+  gap: 22px;
+  padding-block: clamp(36px, 5.5vw, 70px);
   border-top: 1px solid var(--line);
 }
+.live-chat-heading {
+  text-align: center;
+}
+.live-chat-heading h2 {
+  font-size: clamp(2rem, 4vw, 3.25rem);
+  line-height: 1.08;
+  letter-spacing: -.055em;
+}
+.live-chat-heading p {
+  margin-top: 8px;
+  color: var(--muted);
+}
 .live-chat app-public-chat {
-  display: block;
+  width: min(100%, 740px);
   min-width: 0;
-}
-.live-chat .section-lead {
-  margin: 14px 0 18px;
-}
-.live-chat .coach-action {
-  margin-top: 21px;
 }
 .resource-links {
   padding: 0;
@@ -580,7 +586,6 @@ footer {
   min-height: 44px;
 }
 @media (max-width: 700px) {
-  .live-chat,
   .grid {
     grid-template-columns: minmax(0, 1fr);
   }

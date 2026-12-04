@@ -195,23 +195,9 @@
     id="como-funciona"
     aria-labelledby="live-chat-title"
   >
-    <div>
-      <h2 class="section-title" id="live-chat-title">
-        ¿Por dónde empiezo con mis deudas?
-      </h2>
-      <p class="section-lead">
-        Pregunta gratis y sin crear una cuenta. Puedes empezar con tus
-        vencimientos, cuotas o intereses.
-      </p>
-      <div class="coach-action">
-        <button
-          class="pill outline"
-          type="button"
-          (click)="accessRequested.emit('register')"
-        >
-          Analizar mi deuda con una cuenta
-        </button>
-      </div>
+    <div class="live-chat-heading">
+      <h2 id="live-chat-title">Habla con Sarela</h2>
+      <p>Resuelve una duda sobre tu dinero. Gratis y sin crear una cuenta.</p>
     </div>
     <app-public-chat (registerRequested)="accessRequested.emit('register')" />
   </section>
@@ -270,7 +256,16 @@
         </p>
       </div>
     </div>
-    <a href="#public-chat" class="pill">Hablar con Sarela</a>
+    <div class="actions coach-action">
+      <a href="#public-chat" class="pill">Hablar con Sarela</a>
+      <button
+        class="pill outline"
+        type="button"
+        (click)="accessRequested.emit('register')"
+      >
+        Analizar mi deuda con una cuenta
+      </button>
+    </div>
     <ul class="resource-links">
       <li>
         <a href="/guia-salir-de-deudas-peru.html">
