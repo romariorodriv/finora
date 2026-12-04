@@ -1,4 +1,5 @@
 import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { of, EMPTY, throwError } from 'rxjs';
@@ -19,21 +20,24 @@ describe('Public Sarela landing and access flow', () => {
     history.replaceState({},'',location.pathname+location.search);
     services=premiumTestServices();(services.auth.googleStart as jasmine.Spy).and.returnValue(EMPTY);signedInUser=services.auth.user;
     (services.auth as unknown as {user:AuthService['user']}).user=null;
-    TestBed.configureTestingModule({imports:[AppComponent],providers:[provideHttpClient(),provideRouter([]),{provide:ApiService,useValue:services.api},{provide:AuthService,useValue:services.auth}]});
+    TestBed.configureTestingModule({imports:[AppComponent],providers:[provideHttpClient(),provideHttpClientTesting(),provideRouter([]),{provide:ApiService,useValue:services.api},{provide:AuthService,useValue:services.auth}]});
     fixture=TestBed.createComponent(AppComponent);fixture.detectChanges();
   });
-  afterEach(()=>history.replaceState({},'',previousUrl));
+  afterEach(()=>{
+    TestBed.inject(HttpTestingController).verify();
+    history.replaceState({},'',previousUrl);
+  });
   it('shows the landing before access and does not request private data',()=>{
     expect(root().querySelector('app-landing')).not.toBeNull();expect(root().querySelector('app-public-chat')).not.toBeNull();expect(root().querySelector('.auth')).toBeNull();
-    expect(root().querySelector('h1')?.textContent).toContain('Mejora tus finanzas');
+    expect(root().querySelector('h1')?.textContent).toContain('Tus finanzas bajo control, sin esfuerzo.');
     expect(services.api.dashboard).not.toHaveBeenCalled();
     expect(root().querySelector('app-landing')?.textContent).not.toContain('S/ 3,240');
   });
   it('shows Sarela branding in landing and sign-in without changing the layout',()=>{
     const landing=root().querySelector('app-landing') as HTMLElement;
-    expect(landing.querySelector('.wordmark')?.textContent?.trim()).toBe('sarela');
+    expect(landing.querySelector('.brand')?.textContent?.trim()).toBe('sarela');
     expect(landing.textContent).not.toMatch(/finora/i);
-    click('.hero-actions .primary');
+    click('.coach-action button');
     expect(root().querySelector('.auth-wordmark')?.textContent?.trim()).toBe('sarela');
     expect(root().querySelector('.login-card h2')?.textContent).toContain('Sarela');
     expect(root().textContent).not.toMatch(/Finora/);
@@ -56,8 +60,8 @@ describe('Public Sarela landing and access flow', () => {
     expect(root().querySelector('.google-access')).not.toBeNull();
     expect(fixture.componentInstance.error).toContain('No pudimos comprobar');
   });
-  it('opens Google access from the main CTA and returns to the landing',()=>{
-    click('.hero-actions .primary');expect(root().querySelector('app-landing')).toBeNull();
+  it('opens Google access to analyze a debt and returns to the landing',()=>{
+    click('.coach-action button');expect(root().querySelector('app-landing')).toBeNull();
     expect(fixture.componentInstance.authMode).toBe('register');expect(location.hash).toBe('#registro');
     expect(root().querySelector('.google-access')?.textContent).toContain('Continuar con Google');
     expect(root().querySelector('input[type="password"]')).toBeNull();
@@ -82,43 +86,47 @@ describe('Public Sarela landing and access flow', () => {
     expect(root().querySelector('app-debt-agent')).not.toBeNull();
     fixture.componentInstance.logout();fixture.detectChanges();expect(root().querySelector('app-landing')).not.toBeNull();
   });
-  it('provides working section anchors, legal links and honest Gmail and pricing copy',()=>{
+  it('links directly to the public chat, the blog and the legal pages',()=>{
     for(const link of Array.from(root().querySelectorAll<HTMLAnchorElement>('app-landing a[href^="#"]'))) {
       expect(root().querySelector(link.getAttribute('href')!)).withContext(link.textContent||'anchor').not.toBeNull();
     }
-    expect(root().querySelector('#precio')?.textContent).toContain('El precio se anunciará antes de cualquier cobro');
-    expect(root().querySelector('.flow-note')?.textContent).toContain('Conectar Gmail será opcional');
-    expect(root().querySelector('.permission-card')?.textContent).toContain('No todos tus gastos llegan por correo');
+    expect(root().querySelector('.hero-actions .primary')?.getAttribute('href')).toBe('#public-chat');
+    expect(root().querySelector('a[href="/aprende.html"]')).not.toBeNull();
+    expect(root().querySelector('#aprende a[href="/guia-salir-de-deudas-peru.html"]')).not.toBeNull();
+    expect(root().querySelector('.credit-section .status')?.textContent).toContain('Próximamente');
+    expect(root().querySelector('.credit-section button')).toBeNull();
     expect(root().querySelector('a[href="/privacidad.html"]')).not.toBeNull();
     expect(root().querySelector('a[href="/terminos.html"]')).not.toBeNull();
-    expect(root().querySelectorAll('figcaption').length).toBe(1);
-    for(const caption of Array.from(root().querySelectorAll('figcaption'))) expect(caption.textContent).toContain('Datos de ejemplo');
+    expect(root().querySelector('#gmail')?.textContent).toContain('Gmail · Próximamente');
   });
-  it('shows the debt agent and disabled Gmail without calculator navigation',()=>{const landing=root().querySelector('app-landing')!;expect(landing.querySelector('#productos')?.textContent).toContain('Agente de deudas');expect(landing.querySelector('#productos button[disabled]')?.textContent).toContain('Próximamente');expect(landing.querySelector('a[href="/calculadoras.html"]')).toBeNull();});
-  it('loads local Google marks without depending on decorative images',async()=>{
-    const images=Array.from(root().querySelectorAll<HTMLImageElement>('app-landing img'));
-    const googleMarks=images.filter(image=>image.getAttribute('src')?.includes('google-mark.svg'));
-    const learnImages=images.filter(image=>image.closest('.landing-learn-card'));
-    expect(googleMarks.length).toBe(3);
-    expect(learnImages.length).toBe(0);
-    // Browser defers off-screen loading=lazy images; decode only eagerly loaded Google icons.
-    await Promise.all(googleMarks.map(image=>image.decode()));
-    for(const image of googleMarks) expect(image.naturalWidth).toBeGreaterThan(0);
-    for(const image of learnImages) expect(image.getAttribute('loading')).toBe('lazy');
-    expect(root().querySelectorAll('app-landing-preview').length).toBe(1);
+  it('renders both product illustrations and updates the example without calling the chat API',()=>{
+    expect(root().querySelectorAll('#productos .product-image').length).toBe(2);
+    click('.chat-options button:nth-child(2)');
+    expect(root().querySelector('.chat-row')?.textContent).toContain('¿Cuánto gasté este mes?');
+    expect(root().querySelector('.chat-options button:nth-child(2)')?.getAttribute('aria-pressed')).toBe('true');
   });
-  it('starts Google from each conversion action without requesting Gmail consent',()=>{
-    for(const selector of ['.nav-google','.hero-actions .primary','.discover-button','.final-cta .primary']) {
+  it('answers a suggested question without starting Google sign-in',()=>{
+    click('.suggestions button');
+    const http = TestBed.inject(HttpTestingController);
+    const request = http.expectOne(req => req.method === 'POST' && req.url.endsWith('/public/chat'));
+    expect(request.request.body.messages).toEqual([{role:'user', content:'¿Cómo puedo salir de mis deudas?'}]);
+    request.flush({answer:'Empieza por ordenar tus saldos y vencimientos.'});
+    fixture.detectChanges();
+    expect(root().querySelector('.conversation')?.textContent).toContain('Empieza por ordenar tus saldos y vencimientos.');
+    expect(services.auth.googleStart).not.toHaveBeenCalled();
+  });
+  it('starts Google from the account actions without requesting Gmail consent',()=>{
+    for(const selector of ['.nav-google','.coach-action button']) {
       click(selector);
       expect(services.auth.googleStart).toHaveBeenCalled();
       expect(services.api.gmailAuthorizationUrl).not.toHaveBeenCalled();
       click('.auth-back');
     }
-    expect(services.auth.googleStart).toHaveBeenCalledTimes(4);
+    expect(services.auth.googleStart).toHaveBeenCalledTimes(2);
   });
   it('shows a retryable access error when Google start is unavailable',()=>{
     (services.auth.googleStart as jasmine.Spy).and.returnValue(throwError(()=>new Error('Sin conexión')));
-    click('.hero-actions .primary');
+    click('.coach-action button');
     expect(root().querySelector('.google-access')).not.toBeNull();
     expect(fixture.componentInstance.authSubmitting).toBeFalse();
     expect(fixture.componentInstance.error).not.toBe('');
@@ -140,8 +148,8 @@ describe('Public Sarela landing and access flow', () => {
       for(const width of [320,390,768,1024,1440]) {
         frame.style.width=width+'px';await new Promise(resolve=>setTimeout(resolve,40));
         expect(doc.documentElement.scrollWidth).withContext('horizontal overflow at '+width).toBeLessThanOrEqual(width+1);
-        const steps=Array.from(doc.querySelectorAll('.step')).map(e=>e.getBoundingClientRect());
-        if(width<=600) expect(steps[1].top).toBeGreaterThan(steps[0].bottom);
+        const steps=Array.from(doc.querySelectorAll('.coach-option')).map(e=>e.getBoundingClientRect());
+        if(width<=700) expect(steps[1].top).toBeGreaterThan(steps[0].bottom);
         else expect(Math.abs(steps[0].top-steps[1].top)).toBeLessThan(1);
         for(const button of Array.from(doc.querySelectorAll('button'))) expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(40);
       }

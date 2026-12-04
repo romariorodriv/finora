@@ -119,7 +119,7 @@ try {
   const rootMatch = rendered.match(/<app-root\b[^>]*>([\s\S]*?)<\/app-root>/i);
   if (!rootMatch) throw new Error('Chrome did not render an Angular app-root. Initial DOM: ' + rendered.slice(0, 1500));
   const root = rootMatch[1];
-  const required = [/<app-landing\b/i, /id="hero-title"/, /id="productos"/, /id="como-funciona"/, /id="public-chat"/];
+  const required = [/<app-landing\b/i, /id="hero-title"/, /id="productos"/, /id="como-funciona"/, /id="public-chat"/, /href="#public-chat"/, /href="\/aprende\.html"/];
   for (const r of required) if (!r.test(root)) throw new Error('Anonymous landing missing expected render: ' + r);
 
   // The build must be anonymous. A private account, Gmail view, admin view,
@@ -170,7 +170,7 @@ try {
   if ((withJs.match(/<app-landing(?=[\s>])/gi) || []).length !== 1 ||
       (withJs.match(/id="hero-title"/gi) || []).length !== 1 ||
       !/id="public-chat"/i.test(withJs)) {
-    throw new Error('Client bootstrap did not preserve one landing: ' + JSON.stringify({landingCount:(withJs.match(/<app-landing(?=[\s>])/gi)||[]).length,heroCount:(withJs.match(/id="hero-title"/gi)||[]).length,financesLink:withJs.includes('href="/mis-finanzas.html"'),learnLink:withJs.includes('href="/aprende.html"'),rootExcerpt:withJs.slice(withJs.indexOf('<app-root'),withJs.indexOf('<app-root')+500)}));
+    throw new Error('Client bootstrap did not preserve one landing: ' + JSON.stringify({landingCount:(withJs.match(/<app-landing(?=[\s>])/gi)||[]).length,heroCount:(withJs.match(/id="hero-title"/gi)||[]).length,chatLink:withJs.includes('href="#public-chat"'),learnLink:withJs.includes('href="/aprende.html"'),rootExcerpt:withJs.slice(withJs.indexOf('<app-root'),withJs.indexOf('<app-root')+500)}));
   }
   console.log('PASS: Angular client bootstrap retains a single public landing without duplication.');
 

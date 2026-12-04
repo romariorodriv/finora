@@ -1,26 +1,39 @@
-<section id="public-chat" aria-labelledby="chat-title">
-  <header><span class="dot"></span><strong id="chat-title">Sarela Chat</strong><span class="free">Gratis · Beta</span></header>
-  <div class="conversation" role="log" aria-live="polite">
-    <p class="assistant">Hola, soy Sarela. ¿Qué quieres mejorar de tus finanzas?</p>
-    @for (message of messages(); track $index) {
-      <p [class.user]="message.role==='user'" [class.assistant]="message.role==='assistant'">{{message.content}}</p>
-    }
-    @if (busy()) { <p class="assistant">Preparando tu respuesta…</p> }
-  </div>
-  @if (!messages().length) {
-    <div class="suggestions">
-      <button type="button" (click)="send('¿Cómo puedo salir de mis deudas?')" [disabled]="busy() || limited()">Salir de deudas</button>
-      <button type="button" (click)="send('¿Qué diferencia hay entre TEA y TCEA?')" [disabled]="busy() || limited()">Entender mis intereses</button>
-      <button type="button" (click)="send('¿Cómo organizo mi presupuesto?')" [disabled]="busy() || limited()">Organizar mi dinero</button>
+<section id="public-chat" tabindex="-1" aria-labelledby="chat-title">
+    <header>
+        <div class="chat-mark" aria-hidden="true">S</div>
+        <h2 id="chat-title">Chat financiero</h2>
+        <span class="beta">Beta</span>
+    </header>
+    <div class="conversation" role="log" aria-live="polite">
+        <p class="assistant">Hola, soy Sarela. ¿Qué te gustaría resolver hoy?</p>
+        @for (message of messages(); track $index) {
+            <p [class.user]="message.role === 'user'" [class.assistant]="message.role === 'assistant'">{{ message.content }}</p>
+        }
+        @if (busy()) {
+            <p class="assistant">Preparando tu respuesta…</p>
+        }
     </div>
-  }
-  <form (ngSubmit)="send()">
-    <label for="chat-question">Tu consulta financiera</label>
-    <textarea id="chat-question" name="question" [(ngModel)]="draft" maxlength="2000" rows="2" placeholder="Escribe tu pregunta…" [disabled]="busy() || limited()"></textarea>
-    <button class="send" type="submit" [disabled]="busy() || limited() || !draft.trim()">Enviar</button>
-  </form>
-  @if (error()) { <p role="alert">{{error()}}</p> }
-  <small>Orientación educativa. No compartas claves ni datos identificativos. Las consultas se procesan mediante un proveedor de IA. <a href="/privacidad.html">Privacidad</a>.</small>
-  <button class="coach" type="button" (click)="registerRequested.emit()">Conocer mi coach de deudas</button>
-  <small>El chat de esta sesión no se guarda al registrarte en esta beta.</small>
+    @if (!messages().length) {
+        <div class="suggestions" aria-label="Preguntas sugeridas">
+            <button type="button" (click)="send('¿Cómo puedo salir de mis deudas?')" [disabled]="busy() || limited()">¿Cómo puedo salir de mis deudas?</button>
+            <button type="button" (click)="send('¿Qué diferencia hay entre TEA y TCEA?')" [disabled]="busy() || limited()">¿Qué diferencia hay entre TEA y TCEA?</button>
+            <button type="button" (click)="send('¿Cómo organizo mi presupuesto?')" [disabled]="busy() || limited()">¿Cómo organizo mi presupuesto?</button>
+        </div>
+    }
+    <form method="post" (ngSubmit)="send()">
+        <label for="chat-question">Tu pregunta</label>
+        <div class="composer">
+            <textarea id="chat-question" name="question" [(ngModel)]="draft" maxlength="2000" rows="2"
+                placeholder="Escribe tu pregunta…" [disabled]="busy() || limited()"></textarea>
+            <button class="send" type="submit" [disabled]="busy() || limited() || !draft.trim()">Enviar</button>
+        </div>
+    </form>
+    @if (error()) {
+        <p class="error" role="alert">{{ error() }}</p>
+    }
+    <small>Orientación educativa. Un proveedor de IA procesa tus consultas. Evita compartir claves o datos personales. <a href="/privacidad.html">Privacidad</a>.</small>
+    @if (messages().length || limited()) {
+        <button class="coach" type="button" (click)="registerRequested.emit()">Analizar una deuda en mi cuenta</button>
+        <small>Tu conversación no se transfiere al registrarte.</small>
+    }
 </section>
