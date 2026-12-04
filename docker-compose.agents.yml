@@ -1,0 +1,14 @@
+# Local/staging overlay only
+services:
+  agent:
+    build:
+      context: .
+      dockerfile: agent_service/Dockerfile
+    environment:
+      SARELA_AGENT_INTERNAL_KEY: ${SARELA_AGENT_INTERNAL_KEY:?Set internal key}
+    init: true
+    shm_size: 256mb
+  app:
+    environment:
+      SARELA_AGENT_URL: http://agent:8001
+      SARELA_AGENT_INTERNAL_KEY: ${SARELA_AGENT_INTERNAL_KEY:?Set internal key}
