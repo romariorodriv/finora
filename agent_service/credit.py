@@ -6,6 +6,7 @@ from urllib.parse import urlsplit, urlunsplit
 from playwright.async_api import async_playwright, Error, TimeoutError
 
 from .classification import summarize
+from .agent_loop import explore
 
 logger = logging.getLogger(__name__)
 _discovery_lock = asyncio.Lock()
@@ -66,6 +67,12 @@ async def inspect(browser, bank, url):
             except (Error, asyncio.TimeoutError):
                 result["inspection_partial"] = True
         result["fields"] = result["fields"][:60]
+        async def read_fields(target):
+            return await target.evaluate(FIELD_SCRIPT)
+        if not result["fields"] or all(f["type"] in ("checkbox","search","range") for f in result["fields"]):
+            extra, state = await explore(page, url, read_fields)
+            result["fields"] = (result["fields"] + extra)[:60]
+            result["tool_status"] = state
     except TimeoutError:
         result["error_code"] = "NAVIGATION_TIMEOUT"
     except Error as error:
@@ -82,7 +89,7 @@ async def inspect(browser, bank, url):
 
 async def bounded_inspect(browser, bank, url):
     try:
-        return await asyncio.wait_for(inspect(browser, bank, url), timeout=24)
+        return await asyncio.wait_for(inspect(browser, bank, url), timeout=26)
     except asyncio.TimeoutError:
         return {"bank": bank, "status": "ERROR", "url": url,
                 "error_code": "INSPECTION_TIMEOUT", "fields": []}
@@ -96,9 +103,12 @@ async def _discover():
         visible = os.getenv("SARELA_AGENT_VISIBLE", "").lower() in ("1", "true")
         browser = await p.chromium.launch(headless=not visible)
         try:
-            results = await asyncio.gather(*(
-                bounded_inspect(browser, bank, url) for bank, url in BANKS.items()
-            ))
+            # Two concurrent contexts maximum on the small Lightsail host.
+            results = []
+            entries = list(BANKS.items())
+            for offset in range(0, len(entries), 2):
+                results.extend(await asyncio.gather(*(bounded_inspect(browser, bank, url)
+                    for bank, url in entries[offset:offset+2])))
         finally:
             await browser.close()
     requirements = await summarize(results)

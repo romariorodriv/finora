@@ -24,3 +24,42 @@ async def search(body: Request, x_sarela_agent_key: str = Header(default="")):
         raise HTTPException(400, "Consent required")
     # Personal data is deliberately not forwarded during discovery.
     return await discover()
+
+from . import workflow
+
+def authorized(key):
+    expected=os.getenv("SARELA_AGENT_INTERNAL_KEY","")
+    if not expected or not secrets.compare_digest(expected,key):
+        raise HTTPException(401,"Unauthorized")
+
+class Finish(BaseModel):
+    amount: float = Field(gt=0, le=1000000, allow_inf_nan=False)
+    consent: bool
+
+@app.post("/internal/v1/credit/jobs")
+async def start_job(x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
+    authorized(x_sarela_agent_key)
+    if not x_sarela_owner:
+        raise HTTPException(400,"Owner required")
+    try:
+        return workflow.start(x_sarela_owner)
+    except ValueError:
+        raise HTTPException(429,"Agent busy")
+
+@app.get("/internal/v1/credit/jobs/{job_id}")
+async def get_job(job_id: str, x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
+    authorized(x_sarela_agent_key)
+    try:
+        return workflow.view(workflow.lookup(x_sarela_owner,job_id))
+    except KeyError:
+        raise HTTPException(404,"Job not found")
+
+@app.post("/internal/v1/credit/jobs/{job_id}/finish")
+async def finish_job(job_id: str, body: Finish, x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
+    authorized(x_sarela_agent_key)
+    try:
+        return workflow.finish(workflow.lookup(x_sarela_owner,job_id),body.amount,body.consent)
+    except KeyError:
+        raise HTTPException(404,"Job not found")
+    except ValueError:
+        raise HTTPException(400,"Invalid state or consent")
