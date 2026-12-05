@@ -11,10 +11,10 @@ interface Job {id:string;state:string;result?:{results:EntityResult[];candidate_
 @Component({
  selector:'app-credit-agent', standalone:true, imports:[CommonModule,FormsModule],
  template:`
- <section class="panel credit"><p>AGENTES DE SARELA · PILOTO</p><h1>Tu agente de créditos</h1>
+ <section class="credit"><header class="credit-header"><p class="credit-kicker">SARELA CREDIT · PILOTO</p><h1>Tu agente de créditos</h1></header>
  <p>Investigo canales públicos de préstamos por ti. No solicito ni contrato créditos.</p>
- <button class="primary" (click)="start()" [disabled]="busy">{{job?'Nueva búsqueda':'Activar agente'}}</button>
- <p *ngIf="busy" role="status">Investigando entidades. Puedes permanecer en esta pantalla mientras llegan los resultados.</p>
+ <button class="primary" (click)="start()" [disabled]="busy || finishing">{{job?'Nueva búsqueda':'Activar agente'}}</button>
+ <p class="credit-progress" *ngIf="busy" role="status">Investigando entidades. Puedes permanecer en esta pantalla mientras llegan los resultados.</p>
  <p *ngIf="error" role="alert">{{error}}</p>
  <ng-container *ngIf="job as current">
  <p *ngIf="current.state==='FAILED'">La investigación no pudo completarse. Intenta nuevamente.</p>
@@ -23,13 +23,13 @@ interface Job {id:string;state:string;result?:{results:EntityResult[];candidate_
  <p>Posibles requisitos: {{labels(result.candidate_requirements || []) || 'No identificados'}}</p>
  <form *ngIf="current.state==='WAITING_DATA'" #form="ngForm" (ngSubmit)="finish()">
  <h2>¿Cuánto dinero necesitas?</h2><label>Monto en soles <input type="number" name="amount" [(ngModel)]="amount" min="0.01" max="1000000" required></label>
- <label><input type="checkbox" name="consent" [(ngModel)]="consent"> Autorizo preparar mi comparación sin enviar datos a financieras.</label>
+ <label class="credit-consent"><input type="checkbox" name="consent" [(ngModel)]="consent"> Autorizo preparar mi comparación sin enviar datos a financieras.</label>
  <button class="primary" [disabled]="form.invalid || !consent || finishing">Preparar comparación</button></form>
  <h2 *ngIf="current.state==='COMPLETED'">Tu comparación — S/ {{result.requested_amount | number:'1.2-2'}}</h2>
  <p>Ofertas personalizadas verificadas: {{result.offers_verified}}. Ninguna entidad ha evaluado tu solicitud.</p>
- <article *ngFor="let item of result.results"><strong>{{item.bank}}</strong><p>{{item.status==='ERROR'?'Portal no disponible':'Portal investigado'}} · Oferta no evaluada</p><p>{{item.evaluation_reason || 'Canal pendiente de validación'}}</p><p *ngIf="item.candidate_fields?.length">Campos candidatos: {{labels(item.candidate_fields || [])}}</p><a [href]="item.url" target="_blank" rel="noopener noreferrer">Consultar portal oficial</a></article>
+ <article class="credit-entity" *ngFor="let item of result.results"><strong>{{item.bank}}</strong><p>{{item.status==='ERROR'?'Portal no disponible':'Portal investigado'}} · Oferta no evaluada</p><p>{{item.evaluation_reason || 'Canal pendiente de validación'}}</p><p *ngIf="item.candidate_fields?.length">Campos candidatos: {{labels(item.candidate_fields || [])}}</p><a [href]="item.url" target="_blank" rel="noopener noreferrer">Consultar portal oficial</a></article>
  </ng-container></ng-container></section>`,
- styles:[`.credit{max-width:900px;margin:auto;padding:24px}.credit form{display:grid;gap:12px;margin:20px 0}.credit input[type=number]{display:block;width:100%;padding:10px}.credit article{border-bottom:1px solid #ddd;padding:14px 0}.credit h2{margin-top:24px}`]
+ styles:[`.credit{max-width:900px;margin:auto;padding:clamp(16px,3vw,30px);border:1px solid #e0e7e2;border-radius:22px;background:white;color:#0c1a30}.credit-header h1{font-size:clamp(28px,4vw,40px);letter-spacing:-.04em;margin:0 0 12px}.credit-kicker{font-size:11px;font-weight:700;letter-spacing:.12em;color:#397259}.credit p{line-height:1.55;color:#52635b}.credit form{display:grid;gap:14px;margin:24px 0;background:#f5f8f6;padding:20px;border-radius:16px}.credit input[type=number]{display:block;width:100%;max-width:320px;padding:10px}.credit .credit-consent{display:flex;align-items:flex-start;gap:10px;font-size:13px;line-height:1.5}.credit .credit-consent input{appearance:auto;flex:0 0 18px;width:18px!important;height:18px!important;min-height:0!important;margin:2px 0 0;accent-color:#17623f}.credit .credit-entity{border:1px solid #e0e7e2;border-radius:14px;padding:16px;margin:12px 0}.credit h2{font-size:22px;margin:24px 0 10px}.credit form h2{margin:0}.credit a{color:#17623f;font-weight:600}.credit-progress{padding:12px;border-left:3px solid #00a86b;background:#f5f8f6}.credit button{min-height:44px}.credit form button{justify-self:start}@media(max-width:600px){.credit form{padding:14px}.credit form button{width:100%}}`]
 })
 export class CreditAgentComponent implements OnDestroy {
  job?:Job;busy=false;finishing=false;error='';amount:number|null=null;consent=false;

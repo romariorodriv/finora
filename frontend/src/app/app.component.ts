@@ -35,7 +35,13 @@ import {
   styleUrls: ['./dashboard/dashboard.styles.css', './app.component.css']
 })
 export class AppComponent implements OnInit, OnDestroy {
-  view: 'dashboard' | 'movements' | 'import' | 'feedback' | 'admin' | 'credit' = 'dashboard';
+  view: 'dashboard' | 'movements' | 'import' | 'feedback' | 'admin' | 'credit' | 'agents' | 'ai' | 'activity' | 'goals' = 'dashboard';
+  readonly futureAgents: {name:string;icon:import('./shared/icon.component').IconName;description:string}[] = [
+    {name:'Sarela Debt',icon:'wallet',description:'Planifica cómo reducir tus deudas.'},
+    {name:'Sarela Housing',icon:'home',description:'Investiga alternativas de vivienda.'},
+    {name:'Sarela Savings',icon:'calendar',description:'Organiza tus metas de ahorro.'},
+    {name:'Sarela Invest',icon:'trend',description:'Investiga información de inversiones.'}
+  ];
   dashboardLoading = false;
   dashboardError = '';
   transactionsLoading = false;
