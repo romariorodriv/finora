@@ -42,17 +42,16 @@
     </section>
     <section class="landing-how-process section-wrap" id="como-funciona" aria-labelledby="process-title">
         <div class="landing-process-heading">
-            <p class="landing-section-eyebrow">SIN COMPLICACIONES</p>
-            <h2 id="process-title">Cómo funciona Sarela</h2>
-            <p class="landing-section-lead">Investiga alternativas de crédito en tres pasos.</p>
+            <p class="landing-section-eyebrow">ASÍ DE SIMPLE</p>
+            <h2 id="process-title">Tú nos cuentas qué necesitas.<br>Sarela investiga por ti.</h2>
+            <p class="landing-section-lead">Explora alternativas de crédito sin tener que revisar cada portal por tu cuenta.</p>
         </div>
         <div class="landing-process-grid">
-            <div><span>01</span><h3>Entra con Google</h3><p>Crea tu espacio financiero personal.</p></div>
-            <div><span>02</span><h3>Indica monto y plazo</h3><p>Cuéntanos qué crédito necesitas investigar.</p></div>
-            <div><span>03</span><h3>Revisa tus resultados</h3><p>Consulta la información publicada y sus fuentes.</p></div>
+            <div class="process-step"><span class="process-icon"><app-icon name="message" [size]="32" /></span><small>PASO 01</small><h3>Cuéntanos qué necesitas</h3><p>Indica el monto y plazo del crédito que buscas.</p></div>
+            <div class="process-step"><span class="process-icon"><app-icon name="spark" [size]="32" /></span><small>PASO 02</small><h3>Sarela investiga por ti</h3><p>Nuestro agente consulta portales financieros y busca condiciones publicadas.</p></div>
+            <div class="process-step"><span class="process-icon"><app-icon name="rows" [size]="32" /></span><small>PASO 03</small><h3>Explora tus alternativas</h3><p>Revisa la información encontrada y accede a sus fuentes oficiales.</p></div>
         </div>
-        <p class="flow-note"><app-icon name="info" [size]="21" /><span>Credit investiga información pública. No concede préstamos ni evalúa tu elegibilidad.</span></p>
-        <a class="landing-inline-link" href="/sarela-credit.html">Conocer el funcionamiento y los límites <span aria-hidden="true">→</span></a>
+        <div class="process-actions"><button class="primary discover-button process-start" type="button" (click)="accessRequested.emit('register')">Empezar mi búsqueda <app-icon name="arrow" [size]="20" /></button><p class="flow-note"><app-icon name="info" [size]="18" /><span>No concede préstamos ni evalúa tu elegibilidad. Sarela consulta información pública.</span></p><a class="landing-inline-link" href="/sarela-credit.html">Conocer Sarela Credit <span aria-hidden="true">→</span></a></div>
     </section>
 
     <div class="info-grid section-wrap">

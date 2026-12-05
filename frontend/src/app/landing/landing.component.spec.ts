@@ -105,6 +105,11 @@ describe('Public Sarela landing and access flow', () => {
     expect(landing.querySelector('a[href="/mis-finanzas.html"]')).toBeNull();
     expect(landing.querySelector('a[href="/calculadoras.html"]')).toBeNull();
     expect(landing.querySelector('#como-funciona .landing-process-grid')).not.toBeNull();
+    const process=landing.querySelector('#como-funciona')!;
+    expect(process.querySelectorAll('.process-step').length).toBe(3);
+    expect(process.textContent).toContain('Sarela investiga por ti');
+    expect(process.textContent).not.toContain('Entra con Google');
+    expect(process.querySelector('.process-start')).not.toBeNull();
     expect(landing.querySelector('#aprende .landing-learn-grid')).not.toBeNull();
     expect(landing.querySelector('a[href="/guia-donde-se-va-mi-dinero.html"]')).not.toBeNull();
 
@@ -122,13 +127,13 @@ describe('Public Sarela landing and access flow', () => {
     expect(root().querySelectorAll('app-landing-preview').length).toBe(0);
   });
   it('starts Google from each conversion action without requesting Gmail consent',()=>{
-    for(const selector of ['.nav-google','.hero-actions .primary','.discover-button','.final-cta .primary']) {
+    for(const selector of ['.nav-google','.hero-actions .primary','.price-card .discover-button','.process-start','.final-cta .primary']) {
       click(selector);
       expect(services.auth.googleStart).toHaveBeenCalled();
       expect(services.api.gmailAuthorizationUrl).not.toHaveBeenCalled();
       click('.auth-back');
     }
-    expect(services.auth.googleStart).toHaveBeenCalledTimes(4);
+    expect(services.auth.googleStart).toHaveBeenCalledTimes(5);
   });
   it('shows a retryable access error when Google start is unavailable',()=>{
     (services.auth.googleStart as jasmine.Spy).and.returnValue(throwError(()=>new Error('Sin conexión')));
