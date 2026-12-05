@@ -9,7 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import java.time.*;
 import java.util.*;
 @Component @EnableScheduling
-@ConditionalOnProperty(name="app.gmail.jobs.enabled",havingValue="true",matchIfMissing=true)
+@org.springframework.boot.autoconfigure.condition.ConditionalOnExpression("${app.gmail.enabled:false} and ${app.gmail.jobs.enabled:true}")
 public class GmailJobScheduler {
  private final GmailSyncJobRepository jobs;private final GmailImportRunner runner;private final GmailJobStore store;private final GmailConnectionRepository connections;private final int intervalMinutes;
  private static final org.slf4j.Logger log=org.slf4j.LoggerFactory.getLogger(GmailJobScheduler.class);

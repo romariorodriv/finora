@@ -23,7 +23,9 @@ public class GmailJobStore {
   @Value("${app.gmail.stale-minutes:120}")int staleMinutes){
   this.deletions=deletions;this.jobs=jobs;this.items=items;this.connections=connections;this.users=users;this.days=Math.max(1,Math.min(365,days));this.overlapHours=Math.max(1,overlap);this.staleMinutes=Math.max(1,staleMinutes);
  }
+ @Value("${app.gmail.enabled:false}") private boolean enabled=true;
  @Transactional public Status enqueue(Long userId){
+  if(!enabled)throw new ApiException(503,"INTEGRATION_DISABLED","Integración no disponible.");
   // Serializes even the first enqueue, before a per-user job row exists.
   users.locked(userId).orElseThrow(()->new ApiException(401,"ACCOUNT_NOT_FOUND","Sesión no válida."));
   if(deletions.findById(userId).filter(d->"PENDING".equals(d.status)).isPresent())
@@ -45,6 +47,7 @@ public class GmailJobStore {
   jobs.saveAndFlush(j);return view(j);
  }
  @Transactional public Optional<GmailSyncJob> claim(Long userId){
+  if(!enabled)return Optional.empty();
   var optional=jobs.locked(userId);if(optional.isEmpty())return Optional.empty();var j=optional.get();Instant now=Instant.now();
   if(!Set.of("PENDING","IMPORTING").contains(j.status)||(j.nextAttemptAt!=null&&j.nextAttemptAt.isAfter(now))||(j.leaseUntil!=null&&j.leaseUntil.isAfter(now)))return Optional.empty();
   j.status="IMPORTING";j.leaseToken=UUID.randomUUID().toString();j.leaseUntil=now.plusSeconds(120);j.updatedAt=now;if(j.startedAt==null)j.startedAt=now;jobs.saveAndFlush(j);return Optional.of(j);

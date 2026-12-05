@@ -1,0 +1,25 @@
+# Agentes de Sarela
+Motor compartido en agent_service/core; runtime.py registra Credit. main.py utiliza directamente runtime.tasks y agents.credit.discovery. No hay módulos duplicados en la raíz.
+- agent.py: definición de especialistas y registro explícito.
+- engine.py: ciclo modelo/herramienta con límites y resultados observados.
+- llm.py: transporte de OpenAI opcional.
+- tools.py: registro y validación de herramientas.
+- guardrails.py: política de enlaces públicos.
+- tasks.py: tareas por propietario, en RAM, una investigación simultánea por proceso y hasta cuatro trabajos activos incluyendo la cola, TTL 900 s, límite 150 s.
+- agents/credit: discovery, classification, specialist.
+- tools/browser.py: inspección pública acotada.
+## Experiencia
+Angular AgentWorkspaceComponent con conversación guiada, monto/plazo, actividad real por portal, consentimiento y resumen. Se contrastan únicamente rangos explícitos publicados por dimensión; no se filtran ofertas verificadas; ningún proveedor evalúa la solicitud. El frontend conserva polling al cambiar de sección, no después de recargar o cerrar sesión.
+## Límites y evolución
+No chat LLM libre, memoria persistente, scheduler de agentes, ofertas verificadas ni consultas personalizadas. Próximos pasos: aislamiento de red, persistencia, permisos/auditoría, recuperación de tareas, consumo y especialistas nuevos. No usar datos Gmail fuera de su alcance autorizado.
+## Pruebas
+python -m unittest agent_service.test_workflow agent_service.test_engine
+Verificar trabajo, propietario, consentimiento, progreso, monto/plazo, recuperación de error y ausencia de ofertas inventadas. Los tests no certifican canales de crédito ni acceso a Google.
+
+## Evidencia pública
+Credit extrae frases visibles y acotadas de monto, plazo, tasa o costo con enlace y fecha de observación. No interpreta rangos ni determina compatibilidad; la frase puede pertenecer a otro producto. Sin evidencia se indica explícitamente. No se envían datos al proveedor.
+
+Cola temporal QUEUED → INVESTIGATING → WAITING_DATA → COMPLETED o FAILED. Un trabajo activo por propietario. Comparación independiente de rangos de monto y plazo, nunca una oferta combinada. Valores ambiguos o ausentes quedan UNKNOWN.
+
+## Seguridad del navegador
+Contexto nuevo por portal, service workers bloqueados, rutas HTTP GET/HEAD HTTPS del mismo host, WebSockets bloqueados cuando la API disponible lo permite. Los recursos externos necesarios pueden quedar bloqueados; no evadir controles de portales. No es aislamiento completo: DNS/egress de infraestructura y validación de red siguen pendientes. Si todos los portales fallan, la tarea se marca FAILED.
