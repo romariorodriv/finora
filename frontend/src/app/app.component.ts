@@ -35,7 +35,7 @@ import {
   styleUrls: ['./dashboard/dashboard.styles.css', './app.component.css', './agents/agent-workspace.styles.css']
 })
 export class AppComponent implements OnInit, OnDestroy {
-  view: 'dashboard' | 'movements' | 'import' | 'feedback' | 'admin' | 'credit' | 'agents' | 'ai' | 'activity' | 'goals' = 'dashboard';
+  view: 'dashboard' | 'movements' | 'import' | 'feedback' | 'admin' | 'credit' | 'agents' | 'ai' | 'activity' | 'goals' | 'privacy' = 'dashboard';
   readonly futureAgents: {name:string;icon:import('./shared/icon.component').IconName;description:string}[] = [
     {name:'Sarela Debt',icon:'wallet',description:'Planifica cómo reducir tus deudas.'},
     {name:'Sarela Housing',icon:'home',description:'Investiga alternativas de vivienda.'},
@@ -59,6 +59,7 @@ export class AppComponent implements OnInit, OnDestroy {
   authMode: 'login' | 'register' = 'login';
   linkRequired = false;
   linkPassword = '';
+  get gmailEnabled(): boolean { return !!this.gmail && this.gmail.status !== 'DISABLED'; }
   gmailConsentOpen = false;
   gmailConsentLoading = false;
   gmailJobError = '';
@@ -68,6 +69,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private gmailPoll?: Subscription;
   private onboardingRequested = false;
   private autoOpenSummary = false;
+  private pendingGmailResult: string | null = null;
   txForm: TransactionRequest = this.emptyTransaction();
   editingId: number | null = null;
   feedbackForm: FeedbackRequest = this.emptyFeedback();
@@ -119,10 +121,8 @@ export class AppComponent implements OnInit, OnDestroy {
     if (authResult === 'cancelled') this.error = 'No autorizaste el acceso. Puedes intentarlo cuando quieras.';
     if (location.pathname === '/admin') this.view = 'admin';
     if (gmailResult) {
-      this.view = 'import';
-      this.showToast(gmailResult === 'connected' ? 'Gmail conectado. La importación está en cola.'
-        : gmailResult === 'cancelled' ? 'Puedes usar Sarela sin autorizar Gmail y conectarlo más adelante.'
-        : 'No se completó la conexión con Gmail. Revisa su estado e intenta nuevamente.');
+      // Defer presentation until the server confirms availability.
+      this.pendingGmailResult = gmailResult;
     }
     params.delete('auth'); params.delete('gmail');
     history.replaceState({}, '', location.pathname + (params.toString() ? '?' + params.toString() : '') + location.hash);
@@ -198,6 +198,7 @@ export class AppComponent implements OnInit, OnDestroy {
   openAdmin(): void { void this.router.navigateByUrl('/admin'); }
 
   go(view: typeof this.view): void {
+    if (view === 'import' && !this.gmailEnabled) return;
     if (this.router.url.startsWith('/admin')) void this.router.navigateByUrl('/');
     this.view = view;
     if (view === 'movements') {
@@ -261,7 +262,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.txForm = this.emptyTransaction();
   }
 
-  connectGmail(): void { this.gmailConsentOpen = true; }
+  connectGmail(): void { if (this.gmailEnabled) this.gmailConsentOpen = true; }
 
   dismissGmailConsent(): void {
     this.gmailConsentOpen = false;
@@ -269,7 +270,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   authorizeGmail(): void {
-    if (this.gmailConsentLoading) return;
+    if (!this.gmailEnabled || this.gmailConsentLoading) return;
     this.gmailConsentLoading = true;
     this.api.gmailAuthorizationUrl().pipe(finalize(() => this.gmailConsentLoading = false)).subscribe({
       next: r => location.assign(r.authorizationUrl),
@@ -278,7 +279,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   syncGmail(): void {
-    if (this.syncingGmail || this.importActive()) {
+    if (!this.gmailEnabled || this.syncingGmail || this.importActive()) {
       return;
     }
     this.syncingGmail = true;
@@ -570,6 +571,17 @@ export class AppComponent implements OnInit, OnDestroy {
     this.api.gmailStatus().subscribe({
       next: status => {
         this.gmail = status;
+        if (!this.gmailEnabled) {
+          this.gmailConsentOpen = false; this.onboardingRequested = false; this.autoOpenSummary = false;
+          this.pendingGmailResult = null; this.syncResult = undefined; this.gmailPoll?.unsubscribe();
+          if (this.view === 'import') this.view = 'dashboard';
+          return;
+        }
+        if (this.pendingGmailResult) {
+          this.view = 'import';
+          this.showToast(this.pendingGmailResult === 'connected' ? 'Gmail conectado. La importación está en cola.' : 'No se completó la conexión.');
+          this.pendingGmailResult = null;
+        }
         if (this.onboardingRequested) {
           this.onboardingRequested = false;
           const id = this.auth.user?.userId;
@@ -584,6 +596,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   loadGmailJob(): void {
+    if (!this.gmailEnabled) return;
     this.gmailPoll?.unsubscribe();
     this.api.gmailSyncStatus().subscribe({
       next: job => {
@@ -611,13 +624,13 @@ export class AppComponent implements OnInit, OnDestroy {
     return this.importStatusLabel();
   }
   waitingForImport(): boolean {
-    return !!this.gmail?.connected && this.syncResult?.status !== 'COMPLETED' && !(this.dashboard?.transactions?.length);
+    return this.gmailEnabled && !!this.gmail?.connected && this.syncResult?.status !== 'COMPLETED' && !(this.dashboard?.transactions?.length);
   }
   importStatusLabel(): string {
     return ({NOT_STARTED:'Sin iniciar',PENDING:'Pendiente',IMPORTING:'Importando',COMPLETED:'Completada',PARTIAL:'Parcial',ERROR:'Error',CANCELLED:'Detenida'} as Record<string,string>)[this.syncResult?.status || 'NOT_STARTED'];
   }
   importDate(value?: string): string { return value ? new Intl.DateTimeFormat('es-PE',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value)) : '—'; }
-  loadGmailReview(page=0): void { this.api.gmailReview(page).subscribe({next: result => this.gmailReview = result,error: error => this.showToast(this.message(error))}); }
+  loadGmailReview(page=0): void { if (!this.gmailEnabled) return; this.api.gmailReview(page).subscribe({next: result => this.gmailReview = result,error: error => this.showToast(this.message(error))}); }
   requestDataDeletion(): void {
     if (this.deletingAccount) return;
     const answer = window.prompt('Eliminar tu cuenta borrará tus movimientos y datos guardados de manera irreversible. Si regresas, crearás una cuenta nueva sin recuperar el historial. Escribe ELIMINAR para confirmar:');

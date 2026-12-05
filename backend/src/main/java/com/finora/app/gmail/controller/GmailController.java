@@ -33,6 +33,7 @@ public class GmailController {
   public RedirectView callback(@RequestParam(required = false) String code, @RequestParam(required = false) String state,
       @RequestParam(required = false) String error,jakarta.servlet.http.HttpServletRequest request,jakarta.servlet.http.HttpServletResponse response) {
     String target;
+    if(!oauth.enabled()){cookies.clear(response,com.finora.app.auth.google.AuthCookies.GMAIL_FLOW);response.setHeader("Cache-Control","no-store");response.setHeader("Referrer-Policy","no-referrer");return new RedirectView(frontend+"/");}
     try{target=oauth.callback(code,state,error,cookies.read(request,com.finora.app.auth.google.AuthCookies.GMAIL_FLOW));}
     catch(com.finora.app.shared.error.ApiException e){target=frontend+"/?gmail=failed";}
     cookies.clear(response,com.finora.app.auth.google.AuthCookies.GMAIL_FLOW);
@@ -50,16 +51,19 @@ public class GmailController {
   @PostMapping("/sync")
   @ResponseStatus(org.springframework.http.HttpStatus.ACCEPTED)
   public com.finora.app.gmail.jobs.GmailJobStore.Status sync(Authentication a) {
+    oauth.requireEnabled();
     return jobs.enqueue((Long) a.getPrincipal());
   }
   @GetMapping("/sync/status")
   public com.finora.app.gmail.jobs.GmailJobStore.Status syncStatus(Authentication a) {
+    oauth.requireEnabled();
     return jobs.status((Long) a.getPrincipal());
   }
 
   public record ReviewItem(Long id,String subject,String status,java.time.Instant receivedAt,String reason){}
   @GetMapping("/review")
   public java.util.Map<String,Object> review(Authentication authentication,@RequestParam(defaultValue="0")int page){
+    oauth.requireEnabled();
     if(page<0)throw new com.finora.app.shared.error.ApiException(400,"INVALID_PAGE","Página inválida");
     var rows=imported.findByUserIdAndProcessingStatusIn((Long)authentication.getPrincipal(),
       java.util.List.of(com.finora.app.gmail.entity.ImportedMessage.Status.REVIEW_REQUIRED,com.finora.app.gmail.entity.ImportedMessage.Status.IGNORED,com.finora.app.gmail.entity.ImportedMessage.Status.FAILED),

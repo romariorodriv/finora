@@ -5,7 +5,7 @@
     <div class="auth-wordmark"><span class="finora-brand-ring" aria-hidden="true"></span><span>sarela</span></div>
     <p class="eyebrow">TU DINERO, MÁS CLARO</p>
     <h1>Tu dinero,<br>más claro.</h1>
-    <p>Organiza los movimientos que llegan a tu Gmail y entiende tus gastos sin hacerlo a mano.</p>
+    <p>Registra tus movimientos y entiende tus gastos.</p>
     <div class="auth-steps"><div><app-icon name="wallet" /><span>Confirma tu saldo</span></div><div><app-icon name="calendar" /><span>Anticipa tus pagos</span></div><div><app-icon name="spark" /><span>Decide con claridad</span></div></div>
     <small class="auth-footnote"><app-icon name="lock" [size]="14" /> Tu espacio financiero personal.</small>
   </div>
@@ -13,7 +13,7 @@
   <div class="login-card">
     <ng-container *ngIf="!linkRequired">
       <p class="eyebrow">TU ESPACIO PERSONAL</p><h2>Bienvenido a Sarela.</h2>
-      <p class="form-intro">Usamos Google para verificar tu identidad. El permiso para leer Gmail se solicita después y es opcional.</p>
+      <p class="form-intro">Usamos Google para verificar tu identidad y acceder a tu cuenta.</p>
       <button class="primary full google-access" type="button" (click)="continueWithGoogle()" [disabled]="authSubmitting"><img src="images/google-mark.svg" width="22" height="22" alt="" aria-hidden="true">{{authSubmitting ? 'Conectando…' : 'Continuar con Google'}}</button>
       <p class="form-intro">¿Ya tenías una cuenta? Podrás vincularla y conservar tus movimientos.</p>
     </ng-container>
@@ -41,16 +41,16 @@
       <button type="button" [class.active]="view === 'agents' || view === 'credit'" [attr.aria-current]="view === 'agents' || view === 'credit' ? 'page' : null" (click)="go('agents')"><app-icon name="wallet" /><span>Mis agentes</span></button>
       <button type="button" [class.active]="view === 'activity'" [attr.aria-current]="view === 'activity' ? 'page' : null" (click)="go('activity')"><app-icon name="clock" /><span>Actividad</span></button>
       <button type="button" [class.active]="view === 'goals'" [attr.aria-current]="view === 'goals' ? 'page' : null" (click)="go('goals')"><app-icon name="calendar" /><span>Mis objetivos</span></button>
-      <button type="button" [class.active]="view === 'import'" [attr.aria-current]="view === 'import' ? 'page' : null" (click)="go('import')"><app-icon name="mail" /><span>Conexión Gmail</span></button>
+      <button *ngIf="gmailEnabled" type="button" [class.active]="view === 'import'" [attr.aria-current]="view === 'import' ? 'page' : null" (click)="go('import')"><app-icon name="mail" /><span>Conexión Gmail</span></button>
       <button type="button" [class.active]="view === 'feedback'" [attr.aria-current]="view === 'feedback' ? 'page' : null" (click)="go('feedback')"><app-icon name="message" /><span>Tu opinión</span></button></nav>
     <button class="ghost admin-entry" type="button" *ngIf="auth.isAdmin" (click)="openAdmin()"><app-icon name="shield" [size]="17" />Administración</button>
-    <div class="sidebar-footer"><div class="profile"><div class="avatar">{{ auth.user.name[0] }}</div><div><b>{{ auth.user.name }}</b><small>Mi cuenta · Sarela</small></div></div><button class="logout" type="button" (click)="logout()"><app-icon name="logout" [size]="17" />Cerrar sesión</button></div>
+    <div class="sidebar-footer"><div class="profile"><div class="avatar">{{ auth.user.name[0] }}</div><div><b>{{ auth.user.name }}</b><small>Mi cuenta · Sarela</small></div></div><button class="ghost" type="button" (click)="go('privacy')">Mis datos</button><button class="logout" type="button" (click)="logout()"><app-icon name="logout" [size]="17" />Cerrar sesión</button></div>
   </aside>
   <main id="main-content" tabindex="-1">
     <header class="topbar">
       <button class="mobile-brand logo" type="button" (click)="go('dashboard')" aria-label="Sarela, ir al resumen"><span class="brand">S</span><span>Sarela.</span></button>
-      <div class="breadcrumb">Mi espacio <span>/</span><b>{{ view === 'dashboard' ? 'Resumen' : view === 'movements' ? 'Movimientos' : view === 'import' ? 'Conexión Gmail' : view === 'admin' ? 'Administración' : view === 'credit' ? 'Créditos' : view === 'agents' ? 'Mis agentes' : view === 'ai' ? 'Sarela AI' : view === 'activity' ? 'Actividad' : view === 'goals' ? 'Mis objetivos' : 'Tu opinión' }}</b></div>
-      <div class="topbar-actions"><button class="ghost compact admin-entry" type="button" *ngIf="auth.isAdmin" (click)="openAdmin()" aria-label="Abrir administración"><app-icon name="shield" [size]="17" /><span>Administrar</span></button><button class="connection-pill" type="button" (click)="go('import')"><span class="status-dot" [class.connected]="gmail?.connected"></span><span>{{ !gmail ? 'Consultando Gmail' : gmail.connected ? 'Gmail conectado' : 'Gmail sin conectar' }}</span><app-icon name="down" [size]="14" /></button><div class="avatar" [attr.aria-label]="auth.user.name">{{ auth.user.name[0] }}</div><button class="mobile-logout" type="button" aria-label="Cerrar sesión" (click)="logout()"><app-icon name="logout" [size]="18" /></button></div>
+      <div class="breadcrumb">Mi espacio <span>/</span><b>{{ view === 'dashboard' ? 'Resumen' : view === 'movements' ? 'Movimientos' : view === 'import' ? 'Conexión Gmail' : view === 'admin' ? 'Administración' : view === 'credit' ? 'Créditos' : view === 'agents' ? 'Mis agentes' : view === 'ai' ? 'Sarela AI' : view === 'activity' ? 'Actividad' : view === 'goals' ? 'Mis objetivos' : view === 'privacy' ? 'Mis datos' : 'Tu opinión' }}</b></div>
+      <div class="topbar-actions"><button class="ghost compact admin-entry" type="button" *ngIf="auth.isAdmin" (click)="openAdmin()" aria-label="Abrir administración"><app-icon name="shield" [size]="17" /><span>Administrar</span></button><button *ngIf="gmailEnabled" class="connection-pill" type="button" (click)="go('import')"><span class="status-dot" [class.connected]="gmail?.connected"></span><span>{{ !gmail ? 'Consultando Gmail' : gmail.connected ? 'Gmail conectado' : 'Gmail sin conectar' }}</span><app-icon name="down" [size]="14" /></button><div class="avatar" [attr.aria-label]="auth.user.name">{{ auth.user.name[0] }}</div><button class="mobile-logout" type="button" aria-label="Cerrar sesión" (click)="logout()"><app-icon name="logout" [size]="18" /></button></div>
     </header>
     <router-outlet></router-outlet>
     <section class="panel import-wait" *ngIf="view==='dashboard' && waitingForImport()" role="status">
@@ -93,7 +93,7 @@
             <h3>{{financialInsightTitle()}}</h3><p>{{financialInsight()}}</p>
             <small>Basado en tus movimientos registrados, no en todo tu historial bancario.</small>
           </ng-container>
-          <ng-template #sarelaFirstInsight><h3>Tu claridad comienza aquí.</h3><p>Registra tus primeros movimientos o conecta Gmail para analizar tus notificaciones financieras.</p><button class="finora-home-inline-action" type="button" (click)="go('import')">Conocer Gmail <app-icon name="arrow" [size]="15"/></button></ng-template>
+          <ng-template #sarelaFirstInsight><h3>Tu claridad comienza aquí.</h3><p>Registra tus primeros movimientos para analizar tus finanzas.</p><button class="finora-home-inline-action" type="button" (click)="go('movements')">Registrar movimiento <app-icon name="arrow" [size]="15"/></button></ng-template>
         </article>
       </div>
       <div class="sarela-home-metrics finora-home-summary">
@@ -114,7 +114,7 @@
               </div>
             </div>
           </ng-container>
-          <ng-template #finoraEmptySpending><div class="finora-home-empty"><app-icon name="wallet" [size]="28"/><h3>{{dashboardLoading ? 'Cargando tus gastos...' : 'Todavía no hay gastos registrados'}}</h3><p>Registra o importa movimientos para ver aquí tus gastos por categoría.</p><button type="button" class="finora-home-inline-action" (click)="go('movements')">Ver movimientos <app-icon name="arrow" [size]="15"/></button></div></ng-template>
+          <ng-template #finoraEmptySpending><div class="finora-home-empty"><app-icon name="wallet" [size]="28"/><h3>{{dashboardLoading ? 'Cargando tus gastos...' : 'Todavía no hay gastos registrados'}}</h3><p>Registra movimientos para ver aquí tus gastos por categoría.</p><button type="button" class="finora-home-inline-action" (click)="go('movements')">Ver movimientos <app-icon name="arrow" [size]="15"/></button></div></ng-template>
         </article>
         <article class="finora-home-card finora-home-recent sarela-home-recent">
           <div class="finora-home-card-head"><div><h2>Últimos movimientos</h2></div><button type="button" class="finora-home-inline-action" (click)="go('movements')">Ver todos <app-icon name="arrow" [size]="15"/></button></div>
@@ -125,10 +125,10 @@
               <b [class.income]="tx.type === 'INCOME'">{{tx.type === 'INCOME' ? '+' : tx.type === 'EXPENSE' ? '−' : ''}}{{money(tx.amount,tx.currency)}}</b>
             </div>
           </div>
-          <ng-template #finoraNoRecent><div class="finora-home-empty finora-home-empty-compact"><app-icon name="rows" [size]="26"/><h3>Tu historial comienza aquí</h3><p>Registra un movimiento o conecta Gmail.</p><button type="button" class="finora-home-inline-action" (click)="go('movements')">Registrar movimiento <app-icon name="arrow" [size]="15"/></button></div></ng-template>
+          <ng-template #finoraNoRecent><div class="finora-home-empty finora-home-empty-compact"><app-icon name="rows" [size]="26"/><h3>Tu historial comienza aquí</h3><p>Registra un movimiento.</p><button type="button" class="finora-home-inline-action" (click)="go('movements')">Registrar movimiento <app-icon name="arrow" [size]="15"/></button></div></ng-template>
         </article>
       </div>
-      <div class="sarela-home-gmail-strip" [class.disconnected]="!gmail?.connected">
+      <div *ngIf="gmailEnabled" class="sarela-home-gmail-strip" [class.disconnected]="!gmail?.connected">
         <span class="sarela-home-gmail-icon"><app-icon name="mail" [size]="26"/></span>
         <strong>{{gmail?.connected ? 'Gmail conectado' : 'Gmail sin conectar'}}</strong>
         <span class="sarela-home-gmail-check" *ngIf="gmail?.connected"><app-icon name="check" [size]="16"/></span>
@@ -136,7 +136,7 @@
         <p>{{gmail?.connected ? (importActive() ? 'Estamos procesando tus notificaciones financieras.' : 'Importa o actualiza tus notificaciones financieras cuando quieras.') : 'Conectar Gmail es opcional. Puedes seguir registrando tus gastos manualmente.'}}</p>
         <button class="ghost" type="button" (click)="gmail?.connected ? syncGmail() : go('import')" [disabled]="syncingGmail || importActive()"><app-icon name="refresh" [size]="18"/>{{gmail?.connected ? (syncingGmail ? 'Actualizando…' : 'Actualizar ahora') : 'Conectar Gmail'}}</button>
       </div>
-      <p class="finora-home-note" *ngIf="syncResult && (syncResult.status !== 'COMPLETED' || syncResult.stale || syncResult.reviewRequired > 0 || syncResult.unsupported > 0 || syncResult.failed > 0)" role="status">{{syncResult.message}} Estos datos pueden estar incompletos; revisa tu conexión Gmail. <button type="button" (click)="go('import')">Ver estado</button></p>
+      <p class="finora-home-note" *ngIf="gmailEnabled && syncResult && (syncResult.status !== 'COMPLETED' || syncResult.stale || syncResult.reviewRequired > 0 || syncResult.unsupported > 0 || syncResult.failed > 0)" role="status">{{syncResult.message}} Estos datos pueden estar incompletos; revisa tu conexión Gmail. <button type="button" (click)="go('import')">Ver estado</button></p>
     </section>
     <section *ngIf="view === 'movements'" class="view movements-view sarela-ledger">
       <header class="sarela-ledger-heading">
@@ -146,7 +146,7 @@
           <p>Consulta y analiza tus gastos, compras, pagos y otros movimientos registrados.</p>
         </div>
         <div class="sarela-ledger-heading-actions">
-          <span class="sarela-sync-chip" *ngIf="gmail?.connected"><app-icon name="check" [size]="16" /> Gmail conectado · {{lastSyncLabel()}}</span>
+          <span class="sarela-sync-chip" *ngIf="gmailEnabled && gmail?.connected"><app-icon name="check" [size]="16" /> Gmail conectado · {{lastSyncLabel()}}</span>
           <button type="button" class="primary sarela-new-movement" (click)="openMovementEditor()"><app-icon name="plus" [size]="17" /> Agregar movimiento</button>
         </div>
       </header>
@@ -182,7 +182,7 @@
           <div class="sarela-ledger-card-heading"><div><h2>Movimientos <span *ngIf="!transactionsLoading">({{movementTotal}})</span></h2><p>Ordenados por fecha, desde el historial registrado.</p></div><button type="button" class="ghost compact" (click)="loadTransactions()" [disabled]="transactionsLoading"><app-icon name="refresh" [size]="15"/> Actualizar</button></div>
           <div class="form-error" role="alert" *ngIf="movementError">{{movementError}} <button type="button" class="ghost compact" (click)="loadTransactions()">Reintentar</button></div>
           <div class="empty" *ngIf="transactionsLoading" role="status">Cargando tus movimientos…</div>
-          <div class="empty" *ngIf="!transactionsLoading && !movementError && movementTotal === 0">{{hasMovementFilters() ? 'No encontramos movimientos con estos filtros.' : 'Aún no hay movimientos. Puedes agregar uno o conectar Gmail.'}}</div>
+          <div class="empty" *ngIf="!transactionsLoading && !movementError && movementTotal === 0">{{hasMovementFilters() ? 'No encontramos movimientos con estos filtros.' : 'Aún no hay movimientos. Puedes agregar uno.'}}</div>
           <div class="sarela-ledger-table-scroll" *ngIf="!transactionsLoading && !movementError && movementTotal>0">
             <table class="sarela-ledger-table">
               <thead><tr><th scope="col">Fecha</th><th scope="col">Comercio</th><th scope="col">Categoría</th><th scope="col">Descripción</th><th scope="col" class="numeric">Monto</th><th scope="col"><span class="sr-only">Acciones</span></th></tr></thead>
@@ -231,7 +231,7 @@
       </div>
     </section>
 
-    <section *ngIf="view === 'import'" class="view connection-view">
+    <section *ngIf="gmailEnabled && view === 'import'" class="view connection-view">
       <header class="sarela-section-header sarela-gmail-heading"><div><p class="eyebrow">CONEXIÓN OPCIONAL Y SEGURA</p><h1>Conecta tu Gmail</h1><p>Encuentra notificaciones financieras compatibles y organiza tus movimientos automáticamente.</p></div><span class="sarela-gmail-illustration" aria-hidden="true"><app-icon name="mail" [size]="44" /></span></header>
       <article class="gmail-card panel" [class.connected]="gmail?.connected">
         <div class="connection-status"><app-icon [name]="gmail?.connected ? 'check' : 'mail'" [size]="28" /></div>
@@ -271,7 +271,7 @@
       </section>
       <p class="form-error" role="alert" *ngIf="gmailJobError">{{gmailJobError}} <button class="ghost" (click)="loadGmailJob()">Reintentar consulta</button></p>
       <section class="panel gmail-review" *ngIf="gmailReview as review"><h3>Correos pendientes o no compatibles</h3><p>Consulta el correo original en Gmail para revisar su información. No se han inventado movimientos para estos casos.</p><ul><li *ngFor="let item of review.items">{{item.subject || 'Sin asunto'}} · {{item.status}} · {{importDate(item.receivedAt)}}</li></ul><p *ngIf="!review.items.length">No hay correos pendientes en esta página.</p><button class="ghost" [disabled]="review.page===0" (click)="loadGmailReview(review.page-1)">Anterior</button><button class="ghost" [disabled]="review.page+1>=review.totalPages" (click)="loadGmailReview(review.page+1)">Siguiente</button></section>
-      <section class="panel privacy-actions"><h3>Tus datos</h3><p>Desconectar Gmail conserva los movimientos ya importados. Puedes eliminar definitivamente tu cuenta de Sarela, tus movimientos y la conexión Gmail de manera automática. Si vuelves en el futuro, comenzarás desde cero. Las copias de seguridad se gestionan según la política de conservación.</p><button class="ghost danger" (click)="requestDataDeletion()" [disabled]="deletingAccount">{{ deletingAccount ? 'Eliminando cuenta…' : 'Eliminar mi cuenta y mis datos' }}</button><p role="status" *ngIf="deletionMessage">{{deletionMessage}}</p><a href="/eliminar-datos.html" target="_blank" rel="noopener">Cómo se tramita la eliminación</a></section>
+      
       <div class="connection-benefits"><article><app-icon name="search" /><h3>Menos trabajo manual</h3><p>Encuentra movimientos en tus notificaciones bancarias.</p></article><article><app-icon name="refresh" /><h3>A tu ritmo</h3><p>Actualiza tus movimientos cuando lo necesites.</p></article><article><app-icon name="shield" /><h3>Tú tienes el control</h3><p>Puedes desconectar tu cuenta desde esta pantalla.</p></article></div>
       <div class="update-summary" *ngIf="syncResult && (syncResult.status==='COMPLETED' || syncResult.status==='PARTIAL')">
         Encontramos {{ syncResult.transactionsCreated }} movimientos nuevos. Omitimos {{ syncResult.duplicatesSkipped }} que ya estaban registrados.
@@ -284,7 +284,8 @@
  <article class="agent-card"><span class="agent-icon"><app-icon name="bars" [size]="30"/></span><span class="agent-status available">Herramienta disponible</span><h2>Mis finanzas</h2><p>Revisa tus movimientos, categorías y gastos. El agente autónomo todavía está en desarrollo.</p><button class="agent-secondary" type="button" (click)="go('movements')">Ver movimientos</button></article>
  <article class="agent-card" *ngFor="let specialist of futureAgents"><span class="agent-icon"><app-icon [name]="specialist.icon" [size]="30"/></span><span class="agent-status">En desarrollo</span><h2>{{specialist.name}}</h2><p>{{specialist.description}}</p></article></div></section>
  <section *ngIf="view === 'ai'" class="view agent-space"><header class="agent-page-header"><p class="agent-kicker">ASISTENTE FINANCIERO</p><h1>Sarela AI</h1><p>El asistente conversacional general está en desarrollo. Mientras tanto, elige una de las capacidades disponibles.</p></header><div class="agent-home-intro"><div><h2>¿En qué podemos ayudarte?</h2><p>Accede a la investigación de créditos o consulta tus movimientos registrados.</p><div class="agent-actions"><button class="agent-primary" type="button" (click)="go('credit')">Necesito un crédito</button><button class="agent-secondary" type="button" (click)="go('dashboard')">Entender mis gastos</button></div></div><div class="agent-hero-symbol"><app-icon name="spark" [size]="64"/></div></div></section>
- <section *ngIf="view === 'activity'" class="view agent-space"><header class="agent-page-header"><p class="agent-kicker">CENTRO DE ACTIVIDAD</p><h1>Actividad</h1><p>Consulta la investigación de crédito en esta sesión. El historial persistente y las tareas programadas aún no están disponibles.</p></header><article class="agent-card activity-card"><span class="agent-icon"><app-icon name="clock" [size]="26"/></span><h2>Investigación de créditos</h2><p>Abre el agente para iniciar o continuar una investigación de esta sesión.</p><button class="agent-primary" type="button" (click)="go('credit')">Ir a Sarela Credit</button></article><article class="agent-card activity-card"><span class="agent-icon"><app-icon name="mail" [size]="26"/></span><h2>Importación Gmail</h2><p>{{gmail?.connected ? importStatusLabel() : 'Gmail sin conectar'}}</p><button class="agent-secondary" type="button" (click)="go('import')">Ver conexión y progreso</button></article></section>
+ <section *ngIf="view === 'privacy'" class="view"><section class="panel privacy-actions"><h2>Tus datos</h2><p>Puedes eliminar definitivamente tu cuenta y tus datos según nuestra política de conservación.</p><button *ngIf="gmail?.connected || gmail?.status === 'DISABLED'" class="ghost" type="button" (click)="disconnectGmail()">Revocar permisos de integración anteriores</button><button class="ghost danger" (click)="requestDataDeletion()" [disabled]="deletingAccount">{{ deletingAccount ? 'Eliminando cuenta…' : 'Eliminar mi cuenta y mis datos' }}</button><p role="status" *ngIf="deletionMessage">{{deletionMessage}}</p><a href="/eliminar-datos.html" target="_blank" rel="noopener">Cómo se tramita la eliminación</a></section></section>
+<section *ngIf="view === 'activity'" class="view agent-space"><header class="agent-page-header"><p class="agent-kicker">CENTRO DE ACTIVIDAD</p><h1>Actividad</h1><p>Consulta la investigación de crédito en esta sesión. El historial persistente y las tareas programadas aún no están disponibles.</p></header><article class="agent-card activity-card"><span class="agent-icon"><app-icon name="clock" [size]="26"/></span><h2>Investigación de créditos</h2><p>Abre el agente para iniciar o continuar una investigación de esta sesión.</p><button class="agent-primary" type="button" (click)="go('credit')">Ir a Sarela Credit</button></article><article *ngIf="gmailEnabled" class="agent-card activity-card"><span class="agent-icon"><app-icon name="mail" [size]="26"/></span><h2>Importación Gmail</h2><p>{{gmail?.connected ? importStatusLabel() : 'Gmail sin conectar'}}</p><button class="agent-secondary" type="button" (click)="go('import')">Ver conexión y progreso</button></article></section>
  <section *ngIf="view === 'goals'" class="view agent-space"><header class="agent-page-header"><p class="agent-kicker">PLANIFICACIÓN FINANCIERA</p><h1>Mis objetivos</h1><p>La gestión y seguimiento de metas financieras está en desarrollo.</p></header><article class="agent-card activity-card"><span class="agent-icon"><app-icon name="calendar" [size]="30"/></span><h2>Empieza por conocer tus finanzas</h2><p>Consulta los ingresos y gastos registrados mientras preparamos las herramientas de planificación.</p><button class="agent-secondary" type="button" (click)="go('dashboard')">Ver mi resumen</button></article></section>
  <section [hidden]="view !== 'credit'" class="agent-space"><button class="agent-link agent-back" type="button" (click)="go('agents')">Volver a mis agentes</button><app-credit-agent></app-credit-agent></section>
     <section *ngIf="view === 'feedback'" class="view feedback-view">
@@ -320,7 +321,7 @@
           <button class="ghost" type="button" (click)="feedbackSubmitted = false">Enviar otro comentario</button>
         </article>
       </ng-template>
-      <aside class="panel sarela-feedback-info"><div class="sarela-feedback-info-icon"><app-icon name="spark" [size]="29" /></div><h2>Tu opinión hace crecer Sarela</h2><p>Revisamos tus comentarios para mejorar la claridad de los movimientos, la experiencia de Gmail y las funciones de la aplicación.</p><p>Evita incluir contraseñas, datos de tarjetas o información bancaria sensible en tus comentarios.</p><a href="/privacidad.html" target="_blank" rel="noopener">Cómo protegemos tu información</a></aside>
+      <aside class="panel sarela-feedback-info"><div class="sarela-feedback-info-icon"><app-icon name="spark" [size]="29" /></div><h2>Tu opinión hace crecer Sarela</h2><p>Revisamos tus comentarios para mejorar la claridad de los movimientos, la experiencia y las funciones de la aplicación.</p><p>Evita incluir contraseñas, datos de tarjetas o información bancaria sensible en tus comentarios.</p><a href="/privacidad.html" target="_blank" rel="noopener">Cómo protegemos tu información</a></aside>
       </div>
     </section>
   </main>
@@ -328,9 +329,9 @@
       <button type="button" [class.active]="view === 'movements'" [attr.aria-current]="view === 'movements' ? 'page' : null" (click)="go('movements')"><app-icon name="rows" /><span>Finanzas</span></button>
       <button type="button" [class.active]="view === 'agents' || view === 'credit'" [attr.aria-current]="view === 'agents' || view === 'credit' ? 'page' : null" (click)="go('agents')"><app-icon name="wallet" /><span>Agentes</span></button>
       <button type="button" [class.active]="view === 'activity'" [attr.aria-current]="view === 'activity' ? 'page' : null" (click)="go('activity')"><app-icon name="clock" /><span>Actividad</span></button>
-      <button type="button" [class.active]="view === 'import'" [attr.aria-current]="view === 'import' ? 'page' : null" (click)="go('import')"><app-icon name="mail" /><span>Gmail</span></button></nav>
+      <button type="button" [class.active]="view === 'privacy'" (click)="go('privacy')"><app-icon name="shield" /><span>Mis datos</span></button><button *ngIf="gmailEnabled" type="button" [class.active]="view === 'import'" [attr.aria-current]="view === 'import' ? 'page' : null" (click)="go('import')"><app-icon name="mail" /><span>Gmail</span></button></nav>
 </div>
-<div class="sarela-consent-overlay" *ngIf="gmailConsentOpen && auth.user" role="presentation">
+<div class="sarela-consent-overlay" *ngIf="gmailEnabled && gmailConsentOpen && auth.user" role="presentation">
   <section class="sarela-consent-dialog" role="dialog" aria-modal="true" aria-labelledby="sarela-consent-title" appFocusTrap>
     <button type="button" class="sarela-consent-close" (click)="dismissGmailConsent()" aria-label="Cerrar invitación"><app-icon name="close" [size]="18" /></button>
     <div class="sarela-consent-icon" aria-hidden="true"><app-icon name="mail" [size]="35" /></div>
