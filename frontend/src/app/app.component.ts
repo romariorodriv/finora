@@ -61,6 +61,8 @@ export class AppComponent implements OnInit, OnDestroy {
   linkPassword = '';
   // Temporary frontend rollout gate; backend availability is still required when enabled.
   readonly gmailRolloutEnabled = false;
+  // Keep unfinished products in the codebase but out of the current Credit-only release.
+  readonly otherProductsEnabled = false;
   get gmailEnabled(): boolean { return this.gmailRolloutEnabled && !!this.gmail && this.gmail.status !== 'DISABLED'; }
   gmailConsentOpen = false;
   gmailConsentLoading = false;
@@ -201,6 +203,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   go(view: typeof this.view): void {
     if (view === 'import' && !this.gmailEnabled) return;
+    if (!this.otherProductsEnabled && (view === 'movements' || view === 'agents' || view === 'ai' || view === 'goals')) view = 'credit';
     if (this.router.url.startsWith('/admin')) void this.router.navigateByUrl('/');
     this.view = view;
     if (view === 'movements') {
@@ -520,8 +523,10 @@ export class AppComponent implements OnInit, OnDestroy {
   private loadApp(): void {
     this.auth.refreshCurrent().subscribe({next:()=>{if(new URLSearchParams(location.search).get('returnUrl')==='/admin'&&this.auth.isAdmin)void this.router.navigateByUrl('/admin');},error:()=>{}});
     history.replaceState({}, '', location.pathname + location.search);
-    this.loadDashboard();
-    this.loadCategories();
+    if (this.otherProductsEnabled) {
+      this.loadDashboard();
+      this.loadCategories();
+    }
     this.loadGmail();
   }
 

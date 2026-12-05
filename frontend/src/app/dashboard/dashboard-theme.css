@@ -31,3 +31,7 @@
 :host .app.sarela-home-shell .finora-home-kicker,:host .app.sarela-home-shell .finora-home-inline-action,:host .app.sarela-home-shell .agent-kicker,:host .app.sarela-home-shell .agent-link {color:var(--green)}
 :host .app.sarela-home-shell .sarela-ledger-chips button.selected {background:var(--green);border-color:var(--green);color:white}
 @media(max-width:600px){:host .app.sarela-home-shell .sarela-home-feature-text>strong {font-size:clamp(28px,9vw,40px)}}
+
+/* Credit-only release: keep navigation balanced on small screens. */
+@media(max-width:900px){:host .app.sarela-home-shell.credit-only .mobile-nav{grid-template-columns:repeat(4,minmax(0,1fr))}:host .app.sarela-home-shell.credit-only .mobile-nav button{font-size:10px;overflow-wrap:anywhere}}
+:host .app.sarela-home-shell .credit-home-intro{min-height:240px;align-items:center}

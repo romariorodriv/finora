@@ -31,16 +31,17 @@
 </section>
 
 <a class="skip-link" href="#main-content" *ngIf="auth.user">Ir al contenido</a>
-<div *ngIf="auth.user" class="app sarela-home-shell" [class.sarela-home-active]="view === 'dashboard'">
+<div *ngIf="auth.user" class="app sarela-home-shell" [class.credit-only]="!otherProductsEnabled" [class.sarela-home-active]="view === 'dashboard'">
   <aside class="sidebar">
     <button class="logo finora-app-logo" type="button" (click)="go('dashboard')" aria-label="Sarela, ir al inicio"><span class="finora-app-ring" aria-hidden="true"></span><span>sarela</span></button>
     <p class="sidebar-caption">TU ESPACIO</p>
     <nav aria-label="Navegación principal"><button type="button" [class.active]="view === 'dashboard'" [attr.aria-current]="view === 'dashboard' ? 'page' : null" (click)="go('dashboard')"><app-icon name="grid" /><span>Inicio</span></button>
-      <button type="button" [class.active]="view === 'ai'" [attr.aria-current]="view === 'ai' ? 'page' : null" (click)="go('ai')"><app-icon name="spark" /><span>Sarela AI</span></button>
-      <button type="button" [class.active]="view === 'movements'" [attr.aria-current]="view === 'movements' ? 'page' : null" (click)="go('movements')"><app-icon name="rows" /><span>Mis finanzas</span></button>
-      <button type="button" [class.active]="view === 'agents' || view === 'credit'" [attr.aria-current]="view === 'agents' || view === 'credit' ? 'page' : null" (click)="go('agents')"><app-icon name="wallet" /><span>Mis agentes</span></button>
+      <button *ngIf="otherProductsEnabled" type="button" [class.active]="view === 'ai'" [attr.aria-current]="view === 'ai' ? 'page' : null" (click)="go('ai')"><app-icon name="spark" /><span>Sarela AI</span></button>
+      <button *ngIf="otherProductsEnabled" type="button" [class.active]="view === 'movements'" [attr.aria-current]="view === 'movements' ? 'page' : null" (click)="go('movements')"><app-icon name="rows" /><span>Mis finanzas</span></button>
+      <button *ngIf="!otherProductsEnabled" type="button" [class.active]="view === 'credit'" [attr.aria-current]="view === 'credit' ? 'page' : null" (click)="go('credit')"><app-icon name="wallet" /><span>Sarela Credit</span></button>
+      <button *ngIf="otherProductsEnabled" type="button" [class.active]="view === 'agents' || view === 'credit'" [attr.aria-current]="view === 'agents' || view === 'credit' ? 'page' : null" (click)="go('agents')"><app-icon name="wallet" /><span>Mis agentes</span></button>
       <button type="button" [class.active]="view === 'activity'" [attr.aria-current]="view === 'activity' ? 'page' : null" (click)="go('activity')"><app-icon name="clock" /><span>Actividad</span></button>
-      <button type="button" [class.active]="view === 'goals'" [attr.aria-current]="view === 'goals' ? 'page' : null" (click)="go('goals')"><app-icon name="calendar" /><span>Mis objetivos</span></button>
+      <button *ngIf="otherProductsEnabled" type="button" [class.active]="view === 'goals'" [attr.aria-current]="view === 'goals' ? 'page' : null" (click)="go('goals')"><app-icon name="calendar" /><span>Mis objetivos</span></button>
       <button *ngIf="gmailEnabled" type="button" [class.active]="view === 'import'" [attr.aria-current]="view === 'import' ? 'page' : null" (click)="go('import')"><app-icon name="mail" /><span>Conexión Gmail</span></button>
       <button type="button" [class.active]="view === 'feedback'" [attr.aria-current]="view === 'feedback' ? 'page' : null" (click)="go('feedback')"><app-icon name="message" /><span>Tu opinión</span></button></nav>
     <button class="ghost admin-entry" type="button" *ngIf="auth.isAdmin" (click)="openAdmin()"><app-icon name="shield" [size]="17" />Administración</button>
@@ -61,9 +62,13 @@
     </section>
     <section *ngIf="view === 'dashboard' && !waitingForImport()" class="view dashboard-view finora-home sarela-home-v4">
       <header class="finora-home-header sarela-home-heading">
-        <div><p class="finora-home-kicker">TU ESPACIO FINANCIERO INTELIGENTE</p><h1>Hola, {{ auth.user.name.split(' ')[0] }}</h1><p>Entiende tu dinero y encuentra ayuda para tus próximos objetivos.</p></div>
-        <div class="sarela-home-heading-actions"><span class="finora-home-period"><app-icon name="calendar" [size]="17" />{{ monthLabel() }}</span><span class="avatar" [attr.aria-label]="auth.user.name">{{auth.user.name[0]}}</span></div>
+        <div><p class="finora-home-kicker">TU ESPACIO FINANCIERO INTELIGENTE</p><h1>Hola, {{ auth.user.name.split(' ')[0] }}</h1><p>{{otherProductsEnabled ? 'Entiende tu dinero y encuentra ayuda para tus próximos objetivos.' : 'Investiga alternativas de crédito con Sarela.'}}</p></div>
+        <div class="sarela-home-heading-actions"><span *ngIf="otherProductsEnabled" class="finora-home-period"><app-icon name="calendar" [size]="17" />{{ monthLabel() }}</span><span class="avatar" [attr.aria-label]="auth.user.name">{{auth.user.name[0]}}</span></div>
       </header>
+<section *ngIf="!otherProductsEnabled" class="agent-home-intro credit-home-intro" aria-labelledby="credit-home-title">
+ <div><p class="agent-kicker">SARELA CREDIT · PILOTO DISPONIBLE</p><h2 id="credit-home-title">Encuentra información para tu próximo crédito</h2><p>Investiga alternativas de préstamos y sus requisitos en fuentes públicas. Sarela Credit te ayuda a organizar la información antes de tomar una decisión, sin enviar solicitudes ni garantizar aprobación.</p><div class="agent-actions"><button class="agent-primary" type="button" (click)="go('credit')">Abrir Sarela Credit <app-icon name="arrow" [size]="17"/></button></div></div><div class="agent-hero-symbol" aria-hidden="true"><app-icon name="wallet" [size]="64"/></div>
+ </section>
+ <ng-container *ngIf="otherProductsEnabled">
 <section class="agent-home-intro" aria-labelledby="agent-home-title">
  <div><p class="agent-kicker">SARELA AI · TU ESPACIO PERSONAL</p><h2 id="agent-home-title">¿Qué quieres lograr con tu dinero?</h2><p>Explora tus herramientas financieras y empieza con un objetivo. El asistente conversacional general está en desarrollo.</p>
  <div class="agent-actions"><button class="agent-primary" type="button" (click)="go('credit')">Investigar un crédito <app-icon name="arrow" [size]="17"/></button><button class="agent-secondary" type="button" (click)="go('agents')">Explorar agentes</button></div></div><div class="agent-hero-symbol" aria-hidden="true"><app-icon name="spark" [size]="64"/></div>
@@ -137,8 +142,9 @@
         <button class="ghost" type="button" (click)="gmail?.connected ? syncGmail() : go('import')" [disabled]="syncingGmail || importActive()"><app-icon name="refresh" [size]="18"/>{{gmail?.connected ? (syncingGmail ? 'Actualizando…' : 'Actualizar ahora') : 'Conectar Gmail'}}</button>
       </div>
       <p class="finora-home-note" *ngIf="gmailEnabled && syncResult && (syncResult.status !== 'COMPLETED' || syncResult.stale || syncResult.reviewRequired > 0 || syncResult.unsupported > 0 || syncResult.failed > 0)" role="status">{{syncResult.message}} Estos datos pueden estar incompletos; revisa tu conexión Gmail. <button type="button" (click)="go('import')">Ver estado</button></p>
+      </ng-container>
     </section>
-    <section *ngIf="view === 'movements'" class="view movements-view sarela-ledger">
+    <section *ngIf="otherProductsEnabled && view === 'movements'" class="view movements-view sarela-ledger">
       <header class="sarela-ledger-heading">
         <div>
           <p class="eyebrow">TUS FINANZAS, EN ORDEN</p>
@@ -278,16 +284,16 @@
       </div>
     </section>
 
-    <section *ngIf="view === 'agents'" class="view agent-space">
+    <section *ngIf="otherProductsEnabled && view === 'agents'" class="view agent-space">
  <header class="agent-page-header"><p class="agent-kicker">TU EQUIPO FINANCIERO</p><h1>Mis agentes</h1><p>Especialistas para diferentes objetivos. Solo las capacidades disponibles pueden utilizarse hoy.</p></header>
  <div class="agent-cards catalog"><article class="agent-card"><span class="agent-icon"><app-icon name="wallet" [size]="30"/></span><span class="agent-status available">Piloto disponible</span><h2>Sarela Credit</h2><p>Investiga canales públicos de préstamos. Todavía no verifica elegibilidad ni ofertas personalizadas.</p><button class="agent-primary" type="button" (click)="go('credit')">Abrir agente <app-icon name="arrow" [size]="16"/></button></article>
  <article class="agent-card"><span class="agent-icon"><app-icon name="bars" [size]="30"/></span><span class="agent-status available">Herramienta disponible</span><h2>Mis finanzas</h2><p>Revisa tus movimientos, categorías y gastos. El agente autónomo todavía está en desarrollo.</p><button class="agent-secondary" type="button" (click)="go('movements')">Ver movimientos</button></article>
  <article class="agent-card" *ngFor="let specialist of futureAgents"><span class="agent-icon"><app-icon [name]="specialist.icon" [size]="30"/></span><span class="agent-status">En desarrollo</span><h2>{{specialist.name}}</h2><p>{{specialist.description}}</p></article></div></section>
- <section *ngIf="view === 'ai'" class="view agent-space"><header class="agent-page-header"><p class="agent-kicker">ASISTENTE FINANCIERO</p><h1>Sarela AI</h1><p>El asistente conversacional general está en desarrollo. Mientras tanto, elige una de las capacidades disponibles.</p></header><div class="agent-home-intro"><div><h2>¿En qué podemos ayudarte?</h2><p>Accede a la investigación de créditos o consulta tus movimientos registrados.</p><div class="agent-actions"><button class="agent-primary" type="button" (click)="go('credit')">Necesito un crédito</button><button class="agent-secondary" type="button" (click)="go('dashboard')">Entender mis gastos</button></div></div><div class="agent-hero-symbol"><app-icon name="spark" [size]="64"/></div></div></section>
+ <section *ngIf="otherProductsEnabled && view === 'ai'" class="view agent-space"><header class="agent-page-header"><p class="agent-kicker">ASISTENTE FINANCIERO</p><h1>Sarela AI</h1><p>El asistente conversacional general está en desarrollo. Mientras tanto, elige una de las capacidades disponibles.</p></header><div class="agent-home-intro"><div><h2>¿En qué podemos ayudarte?</h2><p>Accede a la investigación de créditos o consulta tus movimientos registrados.</p><div class="agent-actions"><button class="agent-primary" type="button" (click)="go('credit')">Necesito un crédito</button><button class="agent-secondary" type="button" (click)="go('dashboard')">Entender mis gastos</button></div></div><div class="agent-hero-symbol"><app-icon name="spark" [size]="64"/></div></div></section>
  <section *ngIf="view === 'privacy'" class="view"><section class="panel privacy-actions"><h2>Tus datos</h2><p>Puedes eliminar definitivamente tu cuenta y tus datos según nuestra política de conservación.</p><button *ngIf="gmail?.connected || gmail?.status === 'DISABLED'" class="ghost" type="button" (click)="disconnectGmail()">Revocar permisos de integración anteriores</button><button class="ghost danger" (click)="requestDataDeletion()" [disabled]="deletingAccount">{{ deletingAccount ? 'Eliminando cuenta…' : 'Eliminar mi cuenta y mis datos' }}</button><p role="status" *ngIf="deletionMessage">{{deletionMessage}}</p><a href="/eliminar-datos.html" target="_blank" rel="noopener">Cómo se tramita la eliminación</a></section></section>
 <section *ngIf="view === 'activity'" class="view agent-space"><header class="agent-page-header"><p class="agent-kicker">CENTRO DE ACTIVIDAD</p><h1>Actividad</h1><p>Consulta la investigación de crédito en esta sesión. El historial persistente y las tareas programadas aún no están disponibles.</p></header><article class="agent-card activity-card"><span class="agent-icon"><app-icon name="clock" [size]="26"/></span><h2>Investigación de créditos</h2><p>Abre el agente para iniciar o continuar una investigación de esta sesión.</p><button class="agent-primary" type="button" (click)="go('credit')">Ir a Sarela Credit</button></article><article *ngIf="gmailEnabled" class="agent-card activity-card"><span class="agent-icon"><app-icon name="mail" [size]="26"/></span><h2>Importación Gmail</h2><p>{{gmail?.connected ? importStatusLabel() : 'Gmail sin conectar'}}</p><button class="agent-secondary" type="button" (click)="go('import')">Ver conexión y progreso</button></article></section>
- <section *ngIf="view === 'goals'" class="view agent-space"><header class="agent-page-header"><p class="agent-kicker">PLANIFICACIÓN FINANCIERA</p><h1>Mis objetivos</h1><p>La gestión y seguimiento de metas financieras está en desarrollo.</p></header><article class="agent-card activity-card"><span class="agent-icon"><app-icon name="calendar" [size]="30"/></span><h2>Empieza por conocer tus finanzas</h2><p>Consulta los ingresos y gastos registrados mientras preparamos las herramientas de planificación.</p><button class="agent-secondary" type="button" (click)="go('dashboard')">Ver mi resumen</button></article></section>
- <section [hidden]="view !== 'credit'" class="agent-space"><button class="agent-link agent-back" type="button" (click)="go('agents')">Volver a mis agentes</button><app-credit-agent></app-credit-agent></section>
+ <section *ngIf="otherProductsEnabled && view === 'goals'" class="view agent-space"><header class="agent-page-header"><p class="agent-kicker">PLANIFICACIÓN FINANCIERA</p><h1>Mis objetivos</h1><p>La gestión y seguimiento de metas financieras está en desarrollo.</p></header><article class="agent-card activity-card"><span class="agent-icon"><app-icon name="calendar" [size]="30"/></span><h2>Empieza por conocer tus finanzas</h2><p>Consulta los ingresos y gastos registrados mientras preparamos las herramientas de planificación.</p><button class="agent-secondary" type="button" (click)="go('dashboard')">Ver mi resumen</button></article></section>
+ <section [hidden]="view !== 'credit'" class="agent-space"><button class="agent-link agent-back" type="button" (click)="go(otherProductsEnabled ? 'agents' : 'dashboard')">{{otherProductsEnabled ? 'Volver a mis agentes' : 'Volver al inicio'}}</button><app-credit-agent></app-credit-agent></section>
     <section *ngIf="view === 'feedback'" class="view feedback-view">
       <header class="sarela-section-header"><div><p class="eyebrow">CRECEMOS CONTIGO</p><h1>Tu opinión nos ayuda a mejorar</h1><p>Cuéntanos qué funciona y qué te gustaría mejorar.</p></div><app-icon name="message" [size]="38" /></header>
       <div class="sarela-feedback-grid">
@@ -295,7 +301,7 @@
         <div class="feedback-symbol"><app-icon name="message" [size]="26" /></div><p class="eyebrow">TE ESCUCHAMOS</p>
         <h2>Una Sarela mejor, contigo.</h2><p class="section-copy">Cuéntanos cómo te está ayudando y qué podemos mejorar.</p>
         <div class="sarela-rating"><p id="sarela-rating-label">¿Qué tan útil te resultó Sarela?</p><div class="sarela-rating-options" role="group" aria-labelledby="sarela-rating-label"><button *ngFor="let value of [1,2,3,4,5]" type="button" [class.selected]="feedbackForm.rating===value" [attr.aria-pressed]="feedbackForm.rating===value" (click)="feedbackForm.rating=value"><span>{{ value===1?'😞':value===2?'🙁':value===3?'😐':value===4?'🙂':'😍' }}</span><small>{{ value===1?'Nada útil':value===2?'Poco útil':value===3?'Regular':value===4?'Útil':'Muy útil' }}</small></button></div></div>
-        <label>¿Sarela te ayudó a entender mejor en qué estás gastando?
+        <label>{{otherProductsEnabled ? '¿Sarela te ayudó a entender mejor en qué estás gastando?' : '¿Sarela Credit te ayudó a entender mejor las alternativas de crédito?'}}
           <select name="understoodSpending" [(ngModel)]="feedbackForm.understoodSpending" required>
             <option value="">Selecciona una opción</option>
             <option value="YES">Sí</option>
@@ -321,13 +327,14 @@
           <button class="ghost" type="button" (click)="feedbackSubmitted = false">Enviar otro comentario</button>
         </article>
       </ng-template>
-      <aside class="panel sarela-feedback-info"><div class="sarela-feedback-info-icon"><app-icon name="spark" [size]="29" /></div><h2>Tu opinión hace crecer Sarela</h2><p>Revisamos tus comentarios para mejorar la claridad de los movimientos, la experiencia y las funciones de la aplicación.</p><p>Evita incluir contraseñas, datos de tarjetas o información bancaria sensible en tus comentarios.</p><a href="/privacidad.html" target="_blank" rel="noopener">Cómo protegemos tu información</a></aside>
+      <aside class="panel sarela-feedback-info"><div class="sarela-feedback-info-icon"><app-icon name="spark" [size]="29" /></div><h2>Tu opinión hace crecer Sarela</h2><p>{{otherProductsEnabled ? 'Revisamos tus comentarios para mejorar la claridad de los movimientos, la experiencia y las funciones de la aplicación.' : 'Revisamos tus comentarios para mejorar la experiencia de investigación de créditos.'}}</p><p>Evita incluir contraseñas, datos de tarjetas o información bancaria sensible en tus comentarios.</p><a href="/privacidad.html" target="_blank" rel="noopener">Cómo protegemos tu información</a></aside>
       </div>
     </section>
   </main>
   <nav class="mobile-nav" aria-label="Navegación móvil"><button type="button" [class.active]="view === 'dashboard'" [attr.aria-current]="view === 'dashboard' ? 'page' : null" (click)="go('dashboard')"><app-icon name="grid" /><span>Inicio</span></button>
-      <button type="button" [class.active]="view === 'movements'" [attr.aria-current]="view === 'movements' ? 'page' : null" (click)="go('movements')"><app-icon name="rows" /><span>Finanzas</span></button>
-      <button type="button" [class.active]="view === 'agents' || view === 'credit'" [attr.aria-current]="view === 'agents' || view === 'credit' ? 'page' : null" (click)="go('agents')"><app-icon name="wallet" /><span>Agentes</span></button>
+      <button *ngIf="otherProductsEnabled" type="button" [class.active]="view === 'movements'" [attr.aria-current]="view === 'movements' ? 'page' : null" (click)="go('movements')"><app-icon name="rows" /><span>Finanzas</span></button>
+      <button *ngIf="!otherProductsEnabled" type="button" [class.active]="view === 'credit'" [attr.aria-current]="view === 'credit' ? 'page' : null" (click)="go('credit')"><app-icon name="wallet" /><span>Sarela Credit</span></button>
+      <button *ngIf="otherProductsEnabled" type="button" [class.active]="view === 'agents' || view === 'credit'" [attr.aria-current]="view === 'agents' || view === 'credit' ? 'page' : null" (click)="go('agents')"><app-icon name="wallet" /><span>Agentes</span></button>
       <button type="button" [class.active]="view === 'activity'" [attr.aria-current]="view === 'activity' ? 'page' : null" (click)="go('activity')"><app-icon name="clock" /><span>Actividad</span></button>
       <button type="button" [class.active]="view === 'privacy'" (click)="go('privacy')"><app-icon name="shield" /><span>Mis datos</span></button><button *ngIf="gmailEnabled" type="button" [class.active]="view === 'import'" [attr.aria-current]="view === 'import' ? 'page' : null" (click)="go('import')"><app-icon name="mail" /><span>Gmail</span></button></nav>
 </div>
