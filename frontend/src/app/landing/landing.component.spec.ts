@@ -85,9 +85,12 @@ describe('Public Sarela landing and access flow', () => {
     for(const link of Array.from(root().querySelectorAll<HTMLAnchorElement>('app-landing a[href^="#"]'))) {
       expect(root().querySelector(link.getAttribute('href')!)).withContext(link.textContent||'anchor').not.toBeNull();
     }
-    expect(root().querySelector('#precio')?.textContent).toContain('El precio se anunciará antes de cualquier cobro');
+    expect(root().querySelector('.pilot-price-note')?.textContent).toContain('El precio se anunciará antes de cualquier cobro');
     expect(root().querySelector('.flow-note')?.textContent).toContain('No concede préstamos');
-    expect(root().querySelector('.permission-card')?.textContent).toContain('datos');
+    expect(root().querySelector('#proposito')?.textContent).toContain('Las finanzas no deberían ser complicadas');
+    expect(root().querySelectorAll('.purpose-values > div').length).toBe(3);
+    expect(root().querySelector('#proposito a[href="/acerca-de-sarela.html"]')).not.toBeNull();
+    expect(root().querySelector('.info-grid')).toBeNull();
     expect(root().querySelector('app-landing')?.textContent).not.toMatch(/Gmail/i);
     expect(root().querySelector('a[href="/privacidad.html"]')).not.toBeNull();
     expect(root().querySelector('a[href="/terminos.html"]')).not.toBeNull();
@@ -127,13 +130,13 @@ describe('Public Sarela landing and access flow', () => {
     expect(root().querySelectorAll('app-landing-preview').length).toBe(0);
   });
   it('starts Google from each conversion action without requesting Gmail consent',()=>{
-    for(const selector of ['.nav-google','.hero-actions .primary','.price-card .discover-button','.process-start','.final-cta .primary']) {
+    for(const selector of ['.nav-google','.hero-actions .primary','.process-start','.final-cta .primary']) {
       click(selector);
       expect(services.auth.googleStart).toHaveBeenCalled();
       expect(services.api.gmailAuthorizationUrl).not.toHaveBeenCalled();
       click('.auth-back');
     }
-    expect(services.auth.googleStart).toHaveBeenCalledTimes(5);
+    expect(services.auth.googleStart).toHaveBeenCalledTimes(4);
   });
   it('shows a retryable access error when Google start is unavailable',()=>{
     (services.auth.googleStart as jasmine.Spy).and.returnValue(throwError(()=>new Error('Sin conexión')));

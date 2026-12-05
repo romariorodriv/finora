@@ -125,6 +125,7 @@ try {
     /id="productos"/,
     /id="como-funciona"/,
     /id="aprende"/,
+    /id="proposito"/,
     /href="\/sarela-credit\.html"/,
     /href="\/aprende\.html"/
   ];

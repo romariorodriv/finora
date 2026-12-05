@@ -54,25 +54,24 @@
         <div class="process-actions"><button class="primary discover-button process-start" type="button" (click)="accessRequested.emit('register')">Empezar mi búsqueda <app-icon name="arrow" [size]="20" /></button><p class="flow-note"><app-icon name="info" [size]="18" /><span>No concede préstamos ni evalúa tu elegibilidad. Sarela consulta información pública.</span></p><a class="landing-inline-link" href="/sarela-credit.html">Conocer Sarela Credit <span aria-hidden="true">→</span></a></div>
     </section>
 
-    <div class="info-grid section-wrap">
-        <section class="price-card" id="precio" aria-labelledby="price-title">
-            <div class="glass-ring price-ring" aria-hidden="true"></div>
-            <div class="price-heading">
-                <h2 id="price-title">Claro desde el primer día.</h2><span class="eyebrow-pill">MARCHA BLANCA</span>
+    <section class="purpose-section section-wrap" id="proposito" aria-labelledby="purpose-title">
+        <div class="purpose-layout">
+            <div class="purpose-copy">
+                <p class="landing-section-eyebrow">NUESTRO PROPÓSITO</p>
+                <h2 id="purpose-title">Las finanzas no deberían ser complicadas.</h2>
+                <p>Sarela nace de una pregunta: ¿por qué tomar decisiones financieras tiene que ser tan difícil?</p>
+                <p>Creemos que la inteligencia artificial puede acercar las finanzas a las personas, simplificar la búsqueda de información y ayudarlas a decidir con mayor claridad.</p>
+                <p class="purpose-promise">Queremos que la tecnología trabaje para ti, no al revés.</p>
+                <a class="landing-inline-link" href="/acerca-de-sarela.html">Conoce nuestra historia <app-icon name="arrow" [size]="18" /></a>
             </div>
-            <p>Acceso piloto. El precio se anunciará antes de cualquier cobro.</p><button class="discover-button" type="button"
-                (click)="accessRequested.emit('register')">Conocer Sarela<app-icon name="arrow" [size]="23" /></button>
-        </section>
-        <section class="permission-card" aria-labelledby="permission-title">
-            <h2 id="permission-title">Tu información, con cuidado.</h2>
-            <div class="permission-detail"><span class="permission-icon"><app-icon name="shield" [size]="28" /></span>
-                <p>Consulta nuestras condiciones y cómo tratamos tus datos antes de utilizar las herramientas de Sarela.</p>
-            </div>
-            <p class="limits-note"><app-icon name="info" [size]="21" />No somos una entidad financiera.</p><a
-                class="privacy-link" href="/privacidad.html">Cómo cuidamos tu información<app-icon name="upRight"
-                    [size]="15" /></a>
-        </section>
-    </div>
+            <div class="purpose-photo" aria-hidden="true"></div>
+        </div>
+        <div class="purpose-values">
+            <div><app-icon name="user" [size]="28" /><h3>Tecnología humana</h3><p>Las personas primero.</p></div>
+            <div><app-icon name="spark" [size]="28" /><h3>Inteligencia útil</h3><p>IA para problemas reales.</p></div>
+            <div><app-icon name="shield" [size]="28" /><h3>Autonomía financiera</h3><p>Tú tomas las decisiones.</p></div>
+        </div>
+    </section>
     <section class="landing-learn section-wrap" id="aprende" aria-labelledby="learn-title">
         <div class="landing-learn-heading">
             <div><p class="landing-section-eyebrow">APRENDE DE FINANZAS</p>
@@ -99,7 +98,7 @@
         </div>
     </section>
     <section class="final-cta section-wrap" aria-labelledby="cta-title">
-        <h2 id="cta-title">Empieza a tomar decisiones con más información.</h2><button class="google-button primary" type="button"
+        <div><h2 id="cta-title">Empieza a tomar decisiones con más información.</h2><p class="pilot-price-note">Acceso piloto. El precio se anunciará antes de cualquier cobro.</p></div><button class="google-button primary" type="button"
             (click)="accessRequested.emit('register')"><img src="images/google-mark.svg" width="24" height="24"
                 alt="">Crear cuenta</button>
     </section>

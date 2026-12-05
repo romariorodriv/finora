@@ -12,6 +12,7 @@ const checks = [
   ['hero heading rendered', /<h1\b[^>]*id="hero-title"/i.test(root)],
   ['products section', /id="productos"/i.test(root)],
   ['how it works section', /id="como-funciona"/i.test(root)],
+  ['purpose section', /id="proposito"/i.test(root)],
   ['learning section', /id="aprende"/i.test(root)],
   ['Credit link', /href="\/sarela-credit\.html"/i.test(root)],
   ['Aprende link', /href="\/aprende\.html"/i.test(root)],
