@@ -47,3 +47,26 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         current=store.lookup("alice",job["id"])
         self.assertEqual(current["activity"],{"Example":"REVIEWED"})
         self.assertEqual(store.finish(current,100,True,12)["result"]["requested_term_months"],12)
+
+    async def test_queue_limits_and_serial_execution(self):
+        import asyncio
+        release=asyncio.Event()
+        async def investigate():
+            await release.wait()
+            return {"mode":"discovery"}
+        registry=Orchestrator()
+        registry.register(Agent("demo","demo",investigate,lambda r,a,c:r))
+        store=TaskManager(registry)
+        first=store.start("alice","demo")
+        second=store.start("bob","demo")
+        self.assertEqual(second["state"],"QUEUED")
+        with self.assertRaises(ValueError): store.start("alice","demo")
+        store.start("carol","demo")
+        store.start("dave","demo")
+        with self.assertRaises(ValueError): store.start("eve","demo")
+        await asyncio.sleep(0)
+        self.assertEqual(store.lookup("alice",first["id"])["state"],"INVESTIGATING")
+        self.assertEqual(store.lookup("bob",second["id"])["state"],"QUEUED")
+        release.set()
+        await asyncio.gather(*store.running)
+        self.assertEqual(store.lookup("bob",second["id"])["state"],"WAITING_DATA")

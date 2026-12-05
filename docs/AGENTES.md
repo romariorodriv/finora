@@ -5,11 +5,11 @@ Motor compartido en agent_service/core; runtime.py registra Credit. main.py util
 - llm.py: transporte de OpenAI opcional.
 - tools.py: registro y validación de herramientas.
 - guardrails.py: política de enlaces públicos.
-- tasks.py: tareas por propietario, en RAM, una investigación simultánea por proceso, TTL 900 s, límite 150 s.
+- tasks.py: tareas por propietario, en RAM, una investigación simultánea por proceso y hasta cuatro trabajos activos incluyendo la cola, TTL 900 s, límite 150 s.
 - agents/credit: discovery, classification, specialist.
 - tools/browser.py: inspección pública acotada.
 ## Experiencia
-Angular AgentWorkspaceComponent con conversación guiada, monto/plazo, actividad real por portal, consentimiento y resumen. El plazo no filtra ofertas; ningún proveedor evalúa la solicitud. El frontend conserva polling al cambiar de sección, no después de recargar o cerrar sesión.
+Angular AgentWorkspaceComponent con conversación guiada, monto/plazo, actividad real por portal, consentimiento y resumen. Se contrastan únicamente rangos explícitos publicados por dimensión; no se filtran ofertas verificadas; ningún proveedor evalúa la solicitud. El frontend conserva polling al cambiar de sección, no después de recargar o cerrar sesión.
 ## Límites y evolución
 No chat LLM libre, memoria persistente, scheduler de agentes, ofertas verificadas ni consultas personalizadas. Próximos pasos: aislamiento de red, persistencia, permisos/auditoría, recuperación de tareas, consumo y especialistas nuevos. No usar datos Gmail fuera de su alcance autorizado.
 ## Pruebas
@@ -18,3 +18,5 @@ Verificar trabajo, propietario, consentimiento, progreso, monto/plazo, recuperac
 
 ## Evidencia pública
 Credit extrae frases visibles y acotadas de monto, plazo, tasa o costo con enlace y fecha de observación. No interpreta rangos ni determina compatibilidad; la frase puede pertenecer a otro producto. Sin evidencia se indica explícitamente. No se envían datos al proveedor.
+
+Cola temporal QUEUED → INVESTIGATING → WAITING_DATA → COMPLETED o FAILED. Un trabajo activo por propietario. Comparación independiente de rangos de monto y plazo, nunca una oferta combinada. Valores ambiguos o ausentes quedan UNKNOWN.

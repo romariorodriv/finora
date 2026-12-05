@@ -25,3 +25,18 @@ class GuardrailTests(unittest.TestCase):
         self.assertEqual({e["kind"] for e in evidence},{"amount","term","rate"})
         self.assertTrue(all(e["source"]==source for e in evidence))
         self.assertEqual(extract_evidence("TCEA sin especificar\nPlazo flexible",source),[])
+
+    def test_comparison_is_not_an_offer(self):
+        from .agents.credit.comparison import compare
+        result={"results":[{"status":"CHANNEL_REVIEW_REQUIRED","public_evidence":[
+            {"kind":"amount","text":"Préstamos desde S/ 500 hasta S/ 3,000"},
+            {"kind":"term","text":"Plazos de 6 a 12 meses"}]}]}
+        compare(result,1000,18)
+        self.assertEqual(result["results"][0]["public_comparison"],{"amount":"WITHIN_TEXT_RANGE","term":"OUTSIDE_TEXT_RANGE"})
+        compare(result,1000,None)
+        self.assertEqual(result["results"][0]["public_comparison"]["term"],"UNKNOWN")
+    def test_missing_range_is_unknown(self):
+        from .agents.credit.comparison import compare
+        result={"results":[{"status":"CHANNEL_REVIEW_REQUIRED","public_evidence":[{"kind":"amount","text":"Préstamo hasta S/ 3000"}]}]}
+        compare(result,1000,12)
+        self.assertEqual(result["results"][0]["public_comparison"],{"amount":"UNKNOWN","term":"UNKNOWN"})
