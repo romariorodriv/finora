@@ -46,7 +46,7 @@ def safe_url(url):
     return urlunsplit((parts.scheme, parts.hostname or "", parts.path, "", ""))
 
 
-async def inspect(browser, bank, url):
+async def inspect(browser, bank, url, objective=None):
     result = {"bank": bank, "status": "ERROR", "url": url,
               "http_status": None, "fields": []}
     context = await browser.new_context(accept_downloads=False, service_workers="block")
@@ -87,10 +87,18 @@ async def inspect(browser, bank, url):
             except (Error, asyncio.TimeoutError):
                 result["inspection_partial"] = True
         result["fields"] = result["fields"][:60]
-        if not result["fields"] or all(f["type"] in ("checkbox","search","range") for f in result["fields"]):
-            extra, state = await explore(page, url)
-            result["fields"] = (result["fields"] + extra)[:60]
-            result["tool_status"] = state
+        kinds={e["kind"] for e in result.get("public_evidence",[])}
+        if not {"amount","term","rate"}.issubset(kinds) or not result["fields"] or all(f["type"] in ("checkbox","search","range") for f in result["fields"]):
+            try:
+                extra, state, documents = await asyncio.wait_for(explore(page, url, objective), timeout=13)
+                result["fields"] = (result["fields"] + extra)[:60]
+                result["tool_status"] = state
+                for doc in documents:
+                    if public_request_allowed(doc["source"],url,"GET"):
+                        result.setdefault("public_evidence",[]).extend(extract_evidence(doc["text"],doc["source"]))
+                result["public_evidence"]=result.get("public_evidence",[])[:12]
+            except Exception:
+                result["inspection_partial"]=True
     except TimeoutError:
         result["status"] = "ERROR"
         result["error_code"] = "NAVIGATION_TIMEOUT"
@@ -107,9 +115,9 @@ async def inspect(browser, bank, url):
     return result
 
 
-async def bounded_inspect(browser, bank, url):
+async def bounded_inspect(browser, bank, url, objective=None):
     try:
-        return await asyncio.wait_for(inspect(browser, bank, url), timeout=38)
+        return await asyncio.wait_for(inspect(browser, bank, url, objective), timeout=38)
     except asyncio.TimeoutError:
         return {"bank": bank, "status": "ERROR", "url": url,
                 "error_code": "INSPECTION_TIMEOUT", "fields": []}
@@ -127,7 +135,7 @@ async def _discover(progress=None, objective=None):
         report(bank,"PENDING")
     async def inspect_with_progress(browser,bank,url):
         report(bank,"INVESTIGATING")
-        result=await bounded_inspect(browser,bank,url)
+        result=await bounded_inspect(browser,bank,url,objective)
         report(bank,"UNAVAILABLE" if result["status"]=="ERROR" else "REVIEWED")
         return result
     async with async_playwright() as p:

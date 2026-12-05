@@ -16,12 +16,12 @@ def extract_evidence(text, source):
         if not 12 <= len(line) <= 300 or not NUMBER.search(line):
             continue
         for kind, pattern in PATTERNS.items():
-            if kind in seen or not pattern.search(line):
+            if (kind,line) in seen or sum(e["kind"]==kind for e in results)>=3 or not pattern.search(line):
                 continue
             if kind == "rate" and not re.search(r"\d+(?:[.,]\d+)?\s*%", line):
                 continue
             if kind == "term" and not re.search(r"\d+\s*(?:meses|días|cuotas|años)", line, re.I):
                 continue
             results.append({"kind":kind,"text":line,"source":source})
-            seen.add(kind)
+            seen.add((kind,line))
     return results

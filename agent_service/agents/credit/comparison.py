@@ -32,6 +32,7 @@ def compare(result, amount, term):
                     observations[kind].add("WITHIN_TEXT_RANGE" if low<=value<=high else "OUTSIDE_TEXT_RANGE")
                 except (InvalidOperation,ValueError,TypeError):
                     continue
+            # Contradictory ranges across pages/products are not a single verified offer.
             for kind, values in observations.items():
                 if len(values)==1:
                     dimensions[kind]=next(iter(values))

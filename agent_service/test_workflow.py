@@ -47,3 +47,19 @@ class GuardrailTests(unittest.TestCase):
         self.assertTrue(public_request_allowed(root,root,"GET"))
         for url,method in [(root,"POST"),("http://example.org/","GET"),("https://other.org/","GET"),("http://127.0.0.1/","GET"),("https://example.org:8443/","GET"),("https://name@example.org/","GET")]:
             self.assertFalse(public_request_allowed(url,root,method))
+
+    def test_conflicting_ranges_are_unknown(self):
+        from .agents.credit.comparison import compare
+        result={"results":[{"status":"CHANNEL_REVIEW_REQUIRED","public_evidence":[
+            {"kind":"amount","text":"Préstamos desde S/ 500 hasta S/ 3,000"},
+            {"kind":"amount","text":"Préstamos desde S/ 8,000 hasta S/ 10,000"}]}]}
+        compare(result,1000,12)
+        self.assertEqual(result["results"][0]["public_comparison"]["amount"],"UNKNOWN")
+
+    def test_public_text_parser_does_not_extract_scripts(self):
+        from .tools.browser import PublicText
+        parser=PublicText()
+        parser.feed("<p>Préstamo S/ 500</p><script>secret fake rate</script><div>TCEA 45%</div>")
+        text="".join(parser.parts)
+        self.assertIn("TCEA 45%",text)
+        self.assertNotIn("secret fake rate",text)
