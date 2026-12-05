@@ -70,3 +70,20 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         release.set()
         await asyncio.gather(*store.running)
         self.assertEqual(store.lookup("bob",second["id"])["state"],"WAITING_DATA")
+
+    async def test_objective_reaches_specialist_and_cannot_change_at_finish(self):
+        import asyncio
+        seen=[]
+        async def investigate(): return {"mode":"discovery"}
+        async def with_objective(report, objective):
+            seen.append(objective)
+            return {"mode":"discovery"}
+        registry=Orchestrator()
+        registry.register(Agent("demo","demo",investigate,lambda r,a,c:r,investigate_objective=with_objective))
+        store=TaskManager(registry)
+        objective={"amount":5000,"term_months":12,"purpose":"vehicle"}
+        job=store.start("alice","demo",objective)
+        await asyncio.gather(*store.running)
+        self.assertEqual(seen,[objective])
+        with self.assertRaises(ValueError): store.finish(store.lookup("alice",job["id"]),6000,True,12)
+        self.assertEqual(store.finish(store.lookup("alice",job["id"]),5000,True,12)["state"],"COMPLETED")

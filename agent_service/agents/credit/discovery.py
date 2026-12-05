@@ -7,6 +7,7 @@ from playwright.async_api import async_playwright, Error, TimeoutError
 
 from .classification import summarize
 from .evidence import extract_evidence
+from .planning import plan
 from datetime import datetime, timezone
 from ...tools.browser import explore
 from ...core.guardrails import public_request_allowed
@@ -117,11 +118,12 @@ async def bounded_inspect(browser, bank, url):
                 "error_code": "BROWSER_ERROR", "fields": []}
 
 
-async def _discover(progress=None):
+async def _discover(progress=None, objective=None):
     def report(bank,status):
         if progress:
             progress(bank,status)
-    for bank in BANKS:
+    research_plan = await plan(objective, BANKS) if objective else {"mode":"DEFAULT","ordered_portals":list(BANKS)}
+    for bank in research_plan["ordered_portals"]:
         report(bank,"PENDING")
     async def inspect_with_progress(browser,bank,url):
         report(bank,"INVESTIGATING")
@@ -134,7 +136,7 @@ async def _discover(progress=None):
         try:
             # Two concurrent contexts maximum on the small Lightsail host.
             results = []
-            entries = list(BANKS.items())
+            entries = [(name,BANKS[name]) for name in research_plan["ordered_portals"]]
             for offset in range(0, len(entries), 2):
                 results.extend(await asyncio.gather(*(inspect_with_progress(browser, bank, url)
                     for bank, url in entries[offset:offset+2])))
@@ -142,6 +144,7 @@ async def _discover(progress=None):
             await browser.close()
     requirements = await summarize(results)
     return {
+        "research_plan": research_plan,
         "candidate_requirements": requirements,
         "offers_verified": 0,
         "mode": "discovery" if any(item["status"]!="ERROR" for item in results) else "unavailable",
@@ -150,9 +153,9 @@ async def _discover(progress=None):
     }
 
 
-async def discover(progress=None):
+async def discover(progress=None, objective=None):
     if _discovery_lock.locked():
         return {"mode": "busy", "results": [], "candidate_requirements": [], "offers_verified": 0,
                 "message": "Hay una investigación en curso. Intenta nuevamente."}
     async with _discovery_lock:
-        return await _discover(progress)
+        return await _discover(progress, objective)
