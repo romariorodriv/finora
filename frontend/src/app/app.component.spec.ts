@@ -15,7 +15,22 @@ describe('Premium UI functional flows', () => {
   beforeEach(() => {
     services=premiumTestServices();
     TestBed.configureTestingModule({imports: [AppComponent],providers: [provideRouter([]),{provide: ApiService,useValue: services.api},{provide: AuthService,useValue: services.auth}]});
-    fixture=TestBed.createComponent(AppComponent);fixture.detectChanges();
+    fixture=TestBed.createComponent(AppComponent);fixture.componentInstance.gmailEnabled=true;fixture.detectChanges();
+  });
+  it('hides Gmail when rollout is disabled without removing account deletion or manual movements', () => {
+    const app=fixture.componentInstance;
+    app.gmailEnabled=false; app.gmailConsentOpen=true;
+    services.api.gmailStatus.calls.reset();
+    (app as any).loadGmail();
+    app.go('import');fixture.detectChanges();
+    expect(app.view).toBe('dashboard');
+    expect(services.api.gmailStatus).not.toHaveBeenCalled();
+    expect(root().querySelector('.sarela-home-gmail-strip, .connection-pill, .sarela-consent-dialog')).toBeNull();
+    expect(root().querySelectorAll('.mobile-nav button').length).toBe(3);
+    app.go('movements');fixture.detectChanges();
+    expect(root().querySelector('.sarela-new-movement')).not.toBeNull();
+    app.go('account');fixture.detectChanges();
+    expect(root().querySelector('.account-view .danger')).not.toBeNull();
   });
   it('offers a separate, optional Gmail permission after Google login', () => {
     const key = 'sarela:gmail-onboarding-dismissed:1';

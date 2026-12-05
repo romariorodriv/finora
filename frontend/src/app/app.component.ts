@@ -34,7 +34,9 @@ import {
   styleUrls: ['./dashboard/dashboard.styles.css', './app.component.css']
 })
 export class AppComponent implements OnInit, OnDestroy {
-  view: 'dashboard' | 'movements' | 'import' | 'feedback' | 'admin' = 'dashboard';
+  // Temporary rollout switch: enable after Gmail verification is complete.
+  gmailEnabled = false;
+  view: 'dashboard' | 'movements' | 'import' | 'feedback' | 'account' | 'admin' = 'dashboard';
   dashboardLoading = false;
   dashboardError = '';
   transactionsLoading = false;
@@ -97,7 +99,7 @@ export class AppComponent implements OnInit, OnDestroy {
   };
   movementPage = 1;
   readonly movementPageSize = 12;
-  private readonly chartColors = ['#0f3d30', '#2f7d62', '#6fc39b', '#b6d7c4', '#dfe8e2'];
+  private readonly chartColors = ['#007d50', '#00a86b', '#65c9a3', '#a6dfc7', '#d7efe4', '#455c55'];
   private readonly merchantColors = ['#173c34', '#5f927d', '#9ec7b2', '#d3e2d9', '#eef2ef', '#c8d4cc'];
 
   constructor(public readonly auth: AuthService, private readonly api: ApiService, private readonly router: Router) {
@@ -118,7 +120,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if (authResult === 'failed') this.error = 'No pudimos verificar el acceso con Google. Intenta nuevamente.';
     if (authResult === 'cancelled') this.error = 'No autorizaste el acceso. Puedes intentarlo cuando quieras.';
     if (location.pathname === '/admin') this.view = 'admin';
-    if (gmailResult) {
+    if (this.gmailEnabled && gmailResult) {
       this.view = 'import';
       this.showToast(gmailResult === 'connected' ? 'Gmail conectado. La importación está en cola.'
         : gmailResult === 'cancelled' ? 'Puedes usar Sarela sin autorizar Gmail y conectarlo más adelante.'
@@ -198,6 +200,7 @@ export class AppComponent implements OnInit, OnDestroy {
   openAdmin(): void { void this.router.navigateByUrl('/admin'); }
 
   go(view: typeof this.view): void {
+    if (view === 'import' && !this.gmailEnabled) view = 'dashboard';
     if (this.router.url.startsWith('/admin')) void this.router.navigateByUrl('/');
     this.view = view;
     if (view === 'movements') {
@@ -271,7 +274,7 @@ export class AppComponent implements OnInit, OnDestroy {
     });
   }
 
-  connectGmail(): void { this.gmailConsentOpen = true; }
+  connectGmail(): void { if (this.gmailEnabled) this.gmailConsentOpen = true; }
 
   dismissGmailConsent(): void {
     this.gmailConsentOpen = false;
@@ -279,7 +282,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   authorizeGmail(): void {
-    if (this.gmailConsentLoading) return;
+    if (!this.gmailEnabled || this.gmailConsentLoading) return;
     this.gmailConsentLoading = true;
     this.api.gmailAuthorizationUrl().pipe(finalize(() => this.gmailConsentLoading = false)).subscribe({
       next: r => location.assign(r.authorizationUrl),
@@ -288,7 +291,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   syncGmail(): void {
-    if (this.syncingGmail || this.importActive()) {
+    if (!this.gmailEnabled || this.syncingGmail || this.importActive()) {
       return;
     }
     this.syncingGmail = true;
@@ -601,6 +604,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   private loadGmail(): void {
+    if (!this.gmailEnabled) return;
     this.api.gmailStatus().subscribe({
       next: status => {
         this.gmail = status;
@@ -618,6 +622,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   loadGmailJob(): void {
+    if (!this.gmailEnabled) return;
     this.gmailPoll?.unsubscribe();
     this.api.gmailSyncStatus().subscribe({
       next: job => {
@@ -645,7 +650,7 @@ export class AppComponent implements OnInit, OnDestroy {
     return this.importStatusLabel();
   }
   waitingForImport(): boolean {
-    return !!this.gmail?.connected && this.syncResult?.status !== 'COMPLETED' && !(this.dashboard?.transactions?.length);
+    return this.gmailEnabled && !!this.gmail?.connected && this.syncResult?.status !== 'COMPLETED' && !(this.dashboard?.transactions?.length);
   }
   importStatusLabel(): string {
     return ({NOT_STARTED:'Sin iniciar',PENDING:'Pendiente',IMPORTING:'Importando',COMPLETED:'Completada',PARTIAL:'Parcial',ERROR:'Error',CANCELLED:'Detenida'} as Record<string,string>)[this.syncResult?.status || 'NOT_STARTED'];

@@ -10,7 +10,7 @@ describe('Premium UI responsive layout in real browser viewports', () => {
     it(`keeps landing, dashboard, movements, Gmail, feedback and authentication within ${width}px`, async () => {
       const services=premiumTestServices();
       TestBed.configureTestingModule({imports: [AppComponent],providers: [provideRouter([]),{provide: ApiService,useValue:services.api},{provide: AuthService,useValue:services.auth}]});
-      const fixture=TestBed.createComponent(AppComponent);fixture.detectChanges();await fixture.whenStable();
+      const fixture=TestBed.createComponent(AppComponent);fixture.componentInstance.gmailEnabled=true;fixture.detectChanges();await fixture.whenStable();
       const frame=document.createElement('iframe');frame.title=`Layout QA ${width}`;
       frame.style.cssText=`position:fixed;left:0;top:0;width:${width}px;height:1000px;border:0;visibility:hidden;pointer-events:none`;
       document.body.appendChild(frame);
