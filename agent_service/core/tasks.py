@@ -5,6 +5,7 @@ import time
 import copy
 import logging
 import math
+from .budget import investigation_seconds
 
 class TaskManager:
     def __init__(self,orchestrator,ttl=900,max_jobs=32):
@@ -19,11 +20,11 @@ class TaskManager:
     def cleanup(self):
         now=time.monotonic()
         for key,job in list(self.jobs.items()):
-            if now-job["created"]>self.ttl and job["state"] not in ("INVESTIGATING","QUEUED"):
+            if now-job.get("finished",job["created"])>self.ttl and job["state"] not in ("INVESTIGATING","QUEUED"):
                 del self.jobs[key]
 
     def view(self,job):
-        return copy.deepcopy({k:v for k,v in job.items() if k not in ("owner","created")})
+        return copy.deepcopy({k:v for k,v in job.items() if k not in ("owner","created","finished")})
 
     async def run(self,job,agent):
         try:
@@ -32,7 +33,7 @@ class TaskManager:
             async with self.slot:
                 job["state"]="INVESTIGATING"
                 investigation = (agent.investigate_objective(report, job["objective"]) if agent.investigate_objective and job.get("objective") else agent.investigate_with_progress(report) if agent.investigate_with_progress else agent.investigate())
-                result=await asyncio.wait_for(investigation,timeout=150)
+                result=await asyncio.wait_for(investigation,timeout=investigation_seconds())
             job["result"]=result
             if job.get("objective",{}).get("research_only"):
                 job["state"]="COMPLETED" if result.get("mode")=="discovery" or result.get("market_leads") else "FAILED"
@@ -44,6 +45,8 @@ class TaskManager:
         except Exception:
             logging.getLogger(__name__).warning("Agent investigation failed: %s",agent.name)
             job["state"]="FAILED"
+        finally:
+            job["finished"]=time.monotonic()
 
     def start(self,owner,agent_name,objective=None):
         self.cleanup()

@@ -27,7 +27,7 @@ def question(objective):
     if "term_months" not in objective: return "Buscaré alternativas para tu monto con diferentes plazos."
     if "purpose" not in objective: return "Buscaré alternativas de crédito para tu monto, sin limitarme a una finalidad."
     return ("Entiendo: necesitas S/ {:,.2f} para {} a {} meses. "
-            "¿Confirmas que investigue información pública con ese objetivo? No enviaré solicitudes ni datos a las entidades.").format(
+            "Investigaré información pública con ese objetivo. No enviaré solicitudes ni datos a las entidades.").format(
                 objective["amount"], LABELS[objective["purpose"]], objective["term_months"])
 
 def fallback(message, previous):
@@ -66,5 +66,5 @@ async def intake(message, previous, *, ask=None):
                 mode="model"
         except (Exception,):
             pass
-    intent=bool(objective) or bool(re.search(r"\\b(?:pr[eé]stamos?|cr[eé]ditos?|financiamiento|dinero)\\b",message,re.I))
+    intent=bool(objective) or bool(re.search(r"\b(?:pr[eé]stamos?|cr[eé]ditos?|financiamiento|dinero)\b",message,re.I))
     return {"objective":objective,"ready":intent,"reply":question(objective) if intent else "Cuéntame qué crédito necesitas y buscaré alternativas.","mode":mode}

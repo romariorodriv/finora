@@ -9,9 +9,10 @@ import { IconComponent } from '../shared/icon.component';
 
 interface PublicEvidence {kind:string;text:string;source:string;}
 interface EntityResult {bank:string;status:string;url:string;candidate_fields?:string[];offer_status?:string;evaluation_reason?:string;public_evidence?:PublicEvidence[];observed_at?:string;public_comparison?:{amount:string;term:string};}
-interface Lead {url:string;title:string;status:string;}
+interface Lead {url:string;title:string;status:string;host?:string;excerpt?:string;}
+interface MarketMetrics {domains_discovered:number;search_requests:number;search_failures:number;stop_reason:string;}
 interface AmountAlternative {bank:string;published_max:number;source:string;text:string;relation:string;}
-interface Job {id:string;state:string;activity?:Record<string,string>;result?:{results:EntityResult[];market_leads?:Lead[];amount_summary?:{highest_published:number|null;alternatives:AmountAlternative[]};candidate_requirements?:string[];offers_verified:number;requested_amount?:number;requested_term_months?:number;message:string};}
+interface Job {id:string;state:string;activity?:Record<string,string>;result?:{results:EntityResult[];market_leads?:Lead[];market_metrics?:MarketMetrics;amount_summary?:{highest_published:number|null;alternatives:AmountAlternative[]};candidate_requirements?:string[];offers_verified:number;requested_amount?:number;requested_term_months?:number;message:string};}
 interface Message {role:'agent'|'user';text:string;}
 
 @Component({

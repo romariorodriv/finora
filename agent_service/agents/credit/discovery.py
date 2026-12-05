@@ -8,7 +8,8 @@ from playwright.async_api import async_playwright, Error, TimeoutError
 from .classification import summarize
 from .evidence import extract_evidence
 from .planning import plan
-from .market import discover_market
+from .market import research_market
+from ...core.budget import investigation_seconds
 from .comparison import summarize_amounts
 from datetime import datetime, timezone
 from ...tools.browser import explore
@@ -132,38 +133,43 @@ async def _discover(progress=None, objective=None):
     def report(bank,status):
         if progress:
             progress(bank,status)
-    market_task = asyncio.create_task(discover_market(objective or {})) if objective is not None else None
-    research_plan = await plan(objective, BANKS) if objective else {"mode":"DEFAULT","ordered_portals":list(BANKS)}
-    for bank in research_plan["ordered_portals"]:
-        report(bank,"PENDING")
-    async def inspect_with_progress(browser,bank,url):
-        report(bank,"INVESTIGATING")
-        result=await bounded_inspect(browser,bank,url,objective)
-        report(bank,"UNAVAILABLE" if result["status"]=="ERROR" else "REVIEWED")
-        return result
-    async with async_playwright() as p:
-        visible = os.getenv("SARELA_AGENT_VISIBLE", "").lower() in ("1", "true")
-        browser = await p.chromium.launch(headless=not visible)
+    # Search first; use approved local browser only as a fallback.
+    market = await research_market(objective or {},report=report)
+    leads=market["leads"]
+    results=[]
+    research_plan={"mode":"OPEN_MARKET","ordered_portals":[]}
+    if not leads:
+        research_plan=await plan(objective,BANKS) if objective else {"mode":"FALLBACK","ordered_portals":list(BANKS)}
+        async def inspect_with_progress(browser,bank,url):
+            report(bank,"INVESTIGATING")
+            result=await bounded_inspect(browser,bank,url,objective)
+            report(bank,"UNAVAILABLE" if result["status"]=="ERROR" else "REVIEWED")
+            return result
+        for bank in research_plan["ordered_portals"]: report(bank,"PENDING")
+        async def fallback():
+            async with async_playwright() as p:
+                browser=await p.chromium.launch(headless=True)
+                try:
+                    entries=[(name,BANKS[name]) for name in research_plan["ordered_portals"]]
+                    for offset in range(0,len(entries),2):
+                        results.extend(await asyncio.gather(*(inspect_with_progress(browser,bank,url) for bank,url in entries[offset:offset+2])))
+                finally:
+                    await browser.close()
         try:
-            # Two concurrent contexts maximum on the small Lightsail host.
-            results = []
-            entries = [(name,BANKS[name]) for name in research_plan["ordered_portals"]]
-            for offset in range(0, len(entries), 2):
-                results.extend(await asyncio.gather(*(inspect_with_progress(browser, bank, url)
-                    for bank, url in entries[offset:offset+2])))
-        finally:
-            await browser.close()
-    leads = await market_task if market_task else []
+            await asyncio.wait_for(fallback(),timeout=min(90,investigation_seconds()-35))
+        except Exception:
+            logger.warning("Credit fallback incomplete")
     requirements = await summarize(results)
     return {
         "research_plan": research_plan,
         "market_leads": leads,
+        "market_metrics": {k:v for k,v in market.items() if k!="leads"},
         "amount_summary": summarize_amounts(results, (objective or {}).get("amount")),
         "candidate_requirements": requirements,
         "offers_verified": 0,
-        "mode": "discovery" if any(item["status"]!="ERROR" for item in results) else "unavailable",
+        "mode": "discovery" if leads or any(item["status"]!="ERROR" for item in results) else "unavailable",
         "results": results,
-        "message": "Inspección de portales y campos públicos. No se enviaron datos ni se evaluaron ofertas."
+        "message": "Investigación pública. Las referencias web no han sido verificadas independientemente. No se enviaron solicitudes ni se evaluaron ofertas."
     }
 
 

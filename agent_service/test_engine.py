@@ -130,3 +130,22 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         result=await intake("Necesito un préstamo",{},ask=unavailable)
         self.assertTrue(result["ready"])
         self.assertEqual(result["objective"],{})
+
+    async def test_market_stops_on_saturation_not_entity_count(self):
+        from .agents.credit.market import research_market
+        calls=[]
+        async def lookup(query):
+            calls.append(query)
+            return [{"url":f"https://lender{i}.example/credit","title":str(i)} for i in range(55)]
+        result=await research_market({},lookup=lookup,seconds=10,max_requests=12)
+        self.assertEqual(result["domains_discovered"],55)
+        self.assertEqual(len(result["leads"]),55)
+        self.assertEqual(result["stop_reason"],"SATURATION")
+        self.assertEqual(len(calls),4)
+
+    async def test_market_provider_failure_is_visible(self):
+        from .agents.credit.market import research_market
+        async def lookup(query): raise RuntimeError()
+        result=await research_market({},lookup=lookup,seconds=10,max_requests=12)
+        self.assertEqual(result["stop_reason"],"PROVIDER_UNAVAILABLE")
+        self.assertEqual(result["search_failures"],2)
