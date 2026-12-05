@@ -14,6 +14,8 @@ const sitemap = readFileSync(resolve(root, 'public/sitemap.xml'),'utf8');
 const landing = readFileSync(resolve(root, 'src/app/landing/landing.component.html'),'utf8');
 const deploy = readFileSync(resolve(root,'scripts/publish-google-frontend.ps1'),'utf8');
 const problems=[];
+if(/<app-landing-preview\b|Gmail|notificaciones bancarias|importación automática/i.test(landing)) problems.push('Legacy import product advertised on home');
+if(!existsSync(resolve(root,'public/images/sarela-tools-hero.svg'))) problems.push('Missing new hero illustration');
 const blog = readFileSync(resolve(root, 'public/aprende.html'), 'utf8');
 if (!blog.includes('href="/guia-salir-de-deudas-peru.html"')) {
   problems.push('Blog is missing its featured debt guide');

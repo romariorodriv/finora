@@ -20,6 +20,8 @@ const checks = [
   ['Aprende link', /href="\/aprende\.html"/i.test(root)],
   ['Angular client bundle remains available', /<script\b[^>]*src="main-[^"]+\.js"/i.test(index)],
   ['anonymous-only snapshot', !/<app-admin\b|class="[^"]*\bgoogle-access\b|class="[^"]*\bdashboard-view\b|__Host-/i.test(root)],
+  ['no legacy expense demo or Gmail promotion', !/<app-landing-preview\b|Gmail|notificaciones bancarias|importación automática/i.test(root)],
+  ['new product hero', /sarela-tools-hero\.svg/i.test(root)],
   ['no private transfer state', !/<ng-state\b|<script\b/i.test(root)],
   ['component styles in initial HTML', /<style\b[^>]*>[\s\S]*?<\/style>/i.test(index)]
 ];

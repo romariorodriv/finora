@@ -140,6 +140,8 @@ try {
     /class="[^"]*\bgoogle-access\b/i,
     /class="sidebar(?:\s|\")/i,
     /<app-admin\b/i,
+    /<app-landing-preview\b/i,
+    /Gmail|notificaciones bancarias|importación automática/i,
     /<input\b[^>]*type="password"/i,
     /<script\b/i,
     /<ng-state\b/i,

@@ -18,20 +18,16 @@
         <div class="hero-copy">
             <p class="eyebrow-pill">INTELIGENCIA FINANCIERA · ACCESO PILOTO</p>
             <h1 id="hero-title">Tu dinero, más claro.<span>Tus decisiones, más inteligentes.</span></h1>
-            <p class="hero-description">Registra tus gastos e ingresos, investiga condiciones públicas de créditos en Perú y planifica tu presupuesto con herramientas sencillas.</p>
+            <p class="hero-description">Investiga condiciones públicas de créditos en Perú, organiza tus finanzas manualmente y planifica tu presupuesto con nuestras calculadoras.</p>
             <div class="hero-actions"><button class="google-button primary" type="button"
                     (click)="accessRequested.emit('register')"><img src="images/google-mark.svg" width="24" height="24"
-                        alt="">Continuar con Google</button><a class="secondary-button" href="#productos">Ver productos</a></div>
+                        alt="">Comenzar</button><a class="secondary-button" href="#productos">Ver productos</a></div>
             <p class="consent-note"><app-icon name="lock" [size]="18" />Acceso anticipado · Marcha blanca</p>
         </div>
-        <!-- Product illustration built in code; decorative assets can be replaced independently. -->
-        <figure class="hero-art" aria-labelledby="hero-preview-caption">
-            <div class="art-blob" aria-hidden="true"></div>
-            <div class="glass-ring hero-ring" aria-hidden="true"></div>
-            <div class="desktop-preview"><app-landing-preview /></div>
-            <div class="phone-preview"><app-landing-preview /></div>
-            <figcaption id="hero-preview-caption">Vista ilustrativa · Datos de ejemplo</figcaption>
-        </figure>
+        <div class="hero-art product-hero" aria-label="Herramientas disponibles de Sarela">
+          <div class="hero-illustration"><img src="images/sarela-tools-hero.svg" width="640" height="480" alt="" fetchpriority="high"></div>
+          <div class="hero-tools"><a href="/mis-finanzas.html"><app-icon name="wallet" [size]="22"/> Mis Finanzas</a><a href="/sarela-credit.html"><app-icon name="search" [size]="22"/> Sarela Credit</a><a href="/calculadoras.html"><app-icon name="bars" [size]="22"/> Calculadoras</a></div>
+        </div>
     </section>
     <div class="clarity-divider section-wrap"><span></span>
         <p>Información para decidir, sin promesas de aprobación.</p><span></span>
@@ -44,7 +40,7 @@
             <article class="step"><img src="images/sarela-calm-desk-640.webp" width="640" height="427" loading="lazy" alt="" style="width:100%;height:auto;aspect-ratio:640/427;object-fit:cover;border-radius:14px"><span class="step-icon"><app-icon name="user" [size]="30" /></span><span
                     class="step-index">01</span>
                 <h3>Mis Finanzas</h3>
-                <p>Registra tus ingresos y gastos y revisa tus movimientos por categoría.</p>
+                <p>Registra manualmente tus ingresos y gastos y revisa tus movimientos por categoría.</p>
                 <a class="landing-card-link" href="/mis-finanzas.html" aria-label="Conocer Mis Finanzas">Conocer Mis Finanzas <span aria-hidden="true">→</span></a>
             </article>
             <article class="step"><img src="images/credit-illustration.svg" width="640" height="427" loading="lazy" alt="" style="width:100%;height:auto;aspect-ratio:640/427;object-fit:cover;border-radius:14px"><span class="step-icon"><app-icon name="wallet" [size]="30" /></span><span
@@ -75,23 +71,7 @@
         <p class="flow-note"><app-icon name="info" [size]="21" /><span>Credit investiga información pública. No concede préstamos ni evalúa tu elegibilidad.</span></p>
         <a class="landing-inline-link" href="/como-funciona.html">Conocer el funcionamiento y los límites <span aria-hidden="true">→</span></a>
     </section>
-    <section class="benefit-section section-wrap" id="beneficios" aria-labelledby="benefit-title">
-        <figure class="benefit-art" aria-labelledby="benefit-caption">
-            <div class="benefit-blob" aria-hidden="true"></div>
-            <div class="glass-ring benefit-ring" aria-hidden="true"></div>
-            <div class="detail-phone"><app-landing-preview [detail]="true" /></div>
-            <figcaption id="benefit-caption">Vista ilustrativa · Datos de ejemplo</figcaption>
-        </figure>
-        <div class="benefit-copy">
-            <h2 id="benefit-title">Organiza tus gastos. Recupera el control.</h2>
-            <p>Movimientos organizados por comercio y categoría.</p>
-            <ul class="benefit-categories">
-                <li><app-icon name="utensils" [size]="25" /><span>Alimentación</span></li>
-                <li><app-icon name="car" [size]="25" /><span>Transporte</span></li>
-                <li><app-icon name="bag" [size]="25" /><span>Compras</span></li>
-            </ul>
-        </div>
-    </section>
+
     <div class="info-grid section-wrap">
         <section class="price-card" id="precio" aria-labelledby="price-title">
             <div class="glass-ring price-ring" aria-hidden="true"></div>
@@ -104,7 +84,7 @@
         <section class="permission-card" aria-labelledby="permission-title">
             <h2 id="permission-title">Tu información, con cuidado.</h2>
             <div class="permission-detail"><span class="permission-icon"><app-icon name="shield" [size]="28" /></span>
-                <p>Registra tus movimientos manualmente. Consulta las condiciones y el tratamiento de tus datos antes de usar Sarela.</p>
+                <p>Consulta nuestras condiciones y cómo tratamos tus datos antes de utilizar las herramientas de Sarela.</p>
             </div>
             <p class="limits-note"><app-icon name="info" [size]="21" />No somos una entidad financiera.</p><a
                 class="privacy-link" href="/privacidad.html">Cómo cuidamos tu información<app-icon name="upRight"
@@ -144,7 +124,7 @@
     <section class="final-cta section-wrap" aria-labelledby="cta-title">
         <h2 id="cta-title">Empieza a tomar decisiones con más información.</h2><button class="google-button primary" type="button"
             (click)="accessRequested.emit('register')"><img src="images/google-mark.svg" width="24" height="24"
-                alt="">Continuar con Google</button>
+                alt="">Crear cuenta</button>
     </section>
 </main>
 <footer class="landing-footer section-wrap"><a class="wordmark" href="#inicio"
