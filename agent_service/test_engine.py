@@ -96,3 +96,22 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
             return {"tool_calls":[{"id":"1","type":"function","function":{"name":"choose_portal","arguments":json.dumps({"index":1})}}]}
         result=await plan({"amount":5000,"term_months":12,"purpose":"vehicle"},{"A":"https://a.example","B":"https://b.example"},ask=ask)
         self.assertEqual(result["ordered_portals"],["B","A"])
+
+    async def test_intake_natural_language_and_privacy(self):
+        from .agents.credit.conversation import intake
+        async def model(messages,**kwargs):
+            return {"content":'{"amount":5000,"term_months":12,"purpose":"business"}'}
+        result=await intake("Necesito S/ 5000 para mi negocio en 12 meses",{},ask=model)
+        self.assertTrue(result["ready"])
+        self.assertEqual(result["objective"]["purpose"],"business")
+        async def forbidden(*args,**kwargs): self.fail("Sensitive message reached model")
+        result=await intake("mi DNI es 12345678",{},ask=forbidden)
+        self.assertEqual(result["mode"],"privacy")
+        self.assertFalse(result["ready"])
+
+    async def test_intake_fallback_preserves_context(self):
+        from .agents.credit.conversation import intake
+        async def unavailable(*args,**kwargs): raise TimeoutError()
+        result=await intake("24 meses para un carro",{"amount":15000},ask=unavailable)
+        self.assertEqual(result["objective"],{"amount":15000,"term_months":24,"purpose":"vehicle"})
+        self.assertTrue(result["ready"])
