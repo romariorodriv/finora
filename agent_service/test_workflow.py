@@ -17,3 +17,11 @@ class GuardrailTests(unittest.TestCase):
     def test_consent(self):
         with self.assertRaises(ValueError):
             tasks.finish({"state":"WAITING_DATA"},1000,False)
+
+    def test_public_evidence(self):
+        from .agents.credit.evidence import extract_evidence
+        source="https://example.org/prestamos"
+        evidence=extract_evidence("Préstamo desde S/ 500 hasta S/ 3000\nPlazo de 12 meses\nTCEA 45% referencial\nTasa variable",source)
+        self.assertEqual({e["kind"] for e in evidence},{"amount","term","rate"})
+        self.assertTrue(all(e["source"]==source for e in evidence))
+        self.assertEqual(extract_evidence("TCEA sin especificar\nPlazo flexible",source),[])

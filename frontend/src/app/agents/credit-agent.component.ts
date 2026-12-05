@@ -7,7 +7,8 @@ import { environment } from '../../environments/environment';
 import { AgentWorkspaceComponent } from './agent-workspace.component';
 import { IconComponent } from '../shared/icon.component';
 
-interface EntityResult {bank:string;status:string;url:string;candidate_fields?:string[];offer_status?:string;evaluation_reason?:string;}
+interface PublicEvidence {kind:string;text:string;source:string;}
+interface EntityResult {bank:string;status:string;url:string;candidate_fields?:string[];offer_status?:string;evaluation_reason?:string;public_evidence?:PublicEvidence[];observed_at?:string;}
 interface Job {id:string;state:string;activity?:Record<string,string>;result?:{results:EntityResult[];candidate_requirements?:string[];offers_verified:number;requested_amount?:number;requested_term_months?:number;message:string};}
 interface Message {role:'agent'|'user';text:string;}
 
@@ -23,6 +24,7 @@ export class CreditAgentComponent implements OnDestroy {
  private url=environment.apiBaseUrl+'/agents/credit/jobs';
  private names:Record<string,string>={dni:'DNI',name:'Nombre',email:'Correo',phone:'Celular',birth_date:'Fecha de nacimiento',income:'Ingresos',amount:'Monto',employment:'Situación laboral'};
  constructor(private http:HttpClient){}
+ evidenceLabel(kind:string){return ({amount:'Monto publicado',term:'Plazo publicado',rate:'Tasa publicada',fee:'Costo publicado'} as Record<string,string>)[kind]||'Información publicada';}
  labels(fields:string[]){return fields.map(f=>this.names[f]||f).join(', ');}
  get activities(){return Object.entries(this.job?.activity||{});}
  get reviewed(){return this.activities.filter(([,s])=>s==='REVIEWED'||s==='UNAVAILABLE').length;}

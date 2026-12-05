@@ -6,6 +6,8 @@ from urllib.parse import urlsplit, urlunsplit
 from playwright.async_api import async_playwright, Error, TimeoutError
 
 from .classification import summarize
+from .evidence import extract_evidence
+from datetime import datetime, timezone
 from ...tools.browser import explore
 
 logger = logging.getLogger(__name__)
@@ -58,6 +60,13 @@ async def inspect(browser, bank, url):
         # Give dynamically embedded public forms a short opportunity to render.
         await page.wait_for_timeout(1500)
         result["status"] = "CHANNEL_REVIEW_REQUIRED"
+        result["observed_at"] = datetime.now(timezone.utc).isoformat()
+        try:
+            if urlsplit(page.url).scheme == "https" and urlsplit(page.url).hostname == urlsplit(url).hostname:
+                public_text = await asyncio.wait_for(page.evaluate("() => (document.body?.innerText || '').slice(0,60000)"), timeout=2)
+                result["public_evidence"] = extract_evidence(public_text, safe_url(page.url))
+        except (Error, asyncio.TimeoutError):
+            result["inspection_partial"] = True
         for index, frame in enumerate(page.frames[:8]):
             try:
                 fields = await asyncio.wait_for(frame.evaluate(FIELD_SCRIPT), timeout=1.5)
@@ -72,8 +81,10 @@ async def inspect(browser, bank, url):
             result["fields"] = (result["fields"] + extra)[:60]
             result["tool_status"] = state
     except TimeoutError:
+        result["status"] = "ERROR"
         result["error_code"] = "NAVIGATION_TIMEOUT"
     except Error as error:
+        result["status"] = "ERROR"
         # Keep raw browser exceptions out of API responses and logs.
         result["error_code"] = "BROWSER_ERROR"
         result["error_type"] = type(error).__name__

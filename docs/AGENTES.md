@@ -15,3 +15,6 @@ No chat LLM libre, memoria persistente, scheduler de agentes, ofertas verificada
 ## Pruebas
 python -m unittest agent_service.test_workflow agent_service.test_engine
 Verificar trabajo, propietario, consentimiento, progreso, monto/plazo, recuperación de error y ausencia de ofertas inventadas. Los tests no certifican canales de crédito ni acceso a Google.
+
+## Evidencia pública
+Credit extrae frases visibles y acotadas de monto, plazo, tasa o costo con enlace y fecha de observación. No interpreta rangos ni determina compatibilidad; la frase puede pertenecer a otro producto. Sin evidencia se indica explícitamente. No se envían datos al proveedor.
