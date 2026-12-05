@@ -20,3 +20,6 @@ Verificar trabajo, propietario, consentimiento, progreso, monto/plazo, recuperac
 Credit extrae frases visibles y acotadas de monto, plazo, tasa o costo con enlace y fecha de observación. No interpreta rangos ni determina compatibilidad; la frase puede pertenecer a otro producto. Sin evidencia se indica explícitamente. No se envían datos al proveedor.
 
 Cola temporal QUEUED → INVESTIGATING → WAITING_DATA → COMPLETED o FAILED. Un trabajo activo por propietario. Comparación independiente de rangos de monto y plazo, nunca una oferta combinada. Valores ambiguos o ausentes quedan UNKNOWN.
+
+## Seguridad del navegador
+Contexto nuevo por portal, service workers bloqueados, rutas HTTP GET/HEAD HTTPS del mismo host, WebSockets bloqueados cuando la API disponible lo permite. Los recursos externos necesarios pueden quedar bloqueados; no evadir controles de portales. No es aislamiento completo: DNS/egress de infraestructura y validación de red siguen pendientes. Si todos los portales fallan, la tarea se marca FAILED.

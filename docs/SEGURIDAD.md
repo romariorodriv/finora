@@ -13,3 +13,5 @@ Importación inicial 90 días según configuración; cola persistente, deduplica
 La pantalla Gmail permite eliminar cuenta con confirmación ELIMINAR. El backend elimina registros por propietario en transacción; revocación externa best effort. Administradores requieren transferencia de responsabilidades. No se borran mensajes de Gmail. Retención de backups y logs es independiente. Conservar SQL y pruebas de integridad.
 ## Agentes
 Solo consulta pública de crédito; no envío de datos ni contratación. Propietario validado en Spring y FastAPI, clave privada, herramientas limitadas. El navegador aún requiere aislamiento de red completo antes de escalar. No almacenar información personal en logs ni prompts innecesarios.
+
+Credit usa filtro de solicitudes HTTPS del mismo host y GET/HEAD, sin sesiones del usuario, y bloquea service workers. Las redirecciones y DNS requieren validación adicional de infraestructura; no considerar esto una barrera SSRF completa.

@@ -40,3 +40,6 @@ Desde la raíz: `python -m unittest agent_service.test_workflow agent_service.te
 - [Seguridad, Gmail y administración](docs/SEGURIDAD.md)
 
 La documentación describe el código, no certifica el estado de producción. El piloto de crédito no verifica elegibilidad ni ofertas personalizadas.
+
+- [Ruta de aprendizaje](docs/APRENDIZAJE.md)
+- [Marcha blanca](docs/MARCHA_BLANCA.md)

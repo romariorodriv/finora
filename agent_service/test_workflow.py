@@ -40,3 +40,10 @@ class GuardrailTests(unittest.TestCase):
         result={"results":[{"status":"CHANNEL_REVIEW_REQUIRED","public_evidence":[{"kind":"amount","text":"Préstamo hasta S/ 3000"}]}]}
         compare(result,1000,12)
         self.assertEqual(result["results"][0]["public_comparison"],{"amount":"UNKNOWN","term":"UNKNOWN"})
+
+    def test_public_network_policy(self):
+        from .core.guardrails import public_request_allowed
+        root="https://example.org/prestamos"
+        self.assertTrue(public_request_allowed(root,root,"GET"))
+        for url,method in [(root,"POST"),("http://example.org/","GET"),("https://other.org/","GET"),("http://127.0.0.1/","GET"),("https://example.org:8443/","GET"),("https://name@example.org/","GET")]:
+            self.assertFalse(public_request_allowed(url,root,method))

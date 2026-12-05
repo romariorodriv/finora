@@ -12,3 +12,13 @@ def allowed_link(url, origin):
                 ("login","registro","register","solicitud","apply","submit","auth","otp","pago","contrat","signup","session","logout","confirm","acept","consent","delete","reset")))
     except ValueError:
         return False
+
+def public_request_allowed(url, origin, method):
+    """Strict HTTPS host allowlist, no writes, no IP literals or custom ports."""
+    try:
+        a,b=urlsplit(url),urlsplit(origin)
+        return (method.upper() in ("GET","HEAD") and a.scheme=="https"
+                and a.hostname==b.hostname and a.hostname is not None
+                and a.port in (None,443) and not a.username and not a.password)
+    except (ValueError,AttributeError):
+        return False

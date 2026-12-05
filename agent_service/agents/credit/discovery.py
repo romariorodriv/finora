@@ -9,6 +9,7 @@ from .classification import summarize
 from .evidence import extract_evidence
 from datetime import datetime, timezone
 from ...tools.browser import explore
+from ...core.guardrails import public_request_allowed
 
 logger = logging.getLogger(__name__)
 _discovery_lock = asyncio.Lock()
@@ -47,13 +48,22 @@ def safe_url(url):
 async def inspect(browser, bank, url):
     result = {"bank": bank, "status": "ERROR", "url": url,
               "http_status": None, "fields": []}
-    context = await browser.new_context(accept_downloads=False)
+    context = await browser.new_context(accept_downloads=False, service_workers="block")
     try:
+        async def filter_request(route):
+            request=route.request
+            if public_request_allowed(request.url,url,request.method):
+                await route.continue_()
+            else:
+                await route.abort()
+        await context.route("**/*",filter_request)
         page = await context.new_page()
+        if hasattr(page,"route_web_socket"):
+            await page.route_web_socket("**/*",lambda ws: ws.close())
         response = await page.goto(url, wait_until="domcontentloaded", timeout=18000)
         result["http_status"] = response.status if response else None
         result["final_url"] = safe_url(page.url)
-        if not response or response.status >= 400:
+        if not response or response.status >= 400 or not public_request_allowed(page.url,url,"GET"):
             result["error_code"] = "HTTP_ERROR" if response else "NO_RESPONSE"
             return result
         result["title"] = (await page.title())[:160]
@@ -134,7 +144,7 @@ async def _discover(progress=None):
     return {
         "candidate_requirements": requirements,
         "offers_verified": 0,
-        "mode": "discovery",
+        "mode": "discovery" if any(item["status"]!="ERROR" for item in results) else "unavailable",
         "results": results,
         "message": "Inspección de portales y campos públicos. No se enviaron datos ni se evaluaron ofertas."
     }

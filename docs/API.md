@@ -23,4 +23,4 @@ Base pública `/api/v1` (algunas rutas mantienen alias `/api`). Sesión Google m
 | GET | /agents/credit/jobs/{id} | Estado y actividad real |
 | POST | /agents/credit/jobs/{id}/finish | Resumen con amount, term_months opcional y consent=true |
 | POST | /agents/credit/search | Compatibilidad: investigación pública síncrona |
-FastAPI privado replica las rutas de créditos bajo /internal/v1/credit; cabeceras X-Sarela-Agent-Key y, para jobs, X-Sarela-Owner. Nunca llamar directamente desde Angular. El contrato de trabajo no verifica ofertas; estados INVESTIGATING, WAITING_DATA, COMPLETED, FAILED. Consultar controladores para contratos completos de administración, autenticación y operaciones auxiliares.
+FastAPI privado replica las rutas de créditos bajo /internal/v1/credit; cabeceras X-Sarela-Agent-Key y, para jobs, X-Sarela-Owner. Nunca llamar directamente desde Angular. El contrato de trabajo no verifica ofertas; estados QUEUED, INVESTIGATING, WAITING_DATA, COMPLETED, FAILED. Consultar controladores para contratos completos de administración, autenticación y operaciones auxiliares.
