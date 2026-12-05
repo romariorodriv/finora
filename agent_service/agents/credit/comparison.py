@@ -12,6 +12,7 @@ def compare(result, amount, term):
     for item in result.get("results",[]):
         dimensions={"amount":"UNKNOWN","term":"UNKNOWN"}
         if item.get("status")!="ERROR":
+            observations={"amount":set(),"term":set()}
             for evidence in item.get("public_evidence",[]):
                 kind=evidence.get("kind")
                 if kind not in dimensions:
@@ -28,8 +29,11 @@ def compare(result, amount, term):
                     value=Decimal(str(amount if kind=="amount" else term))
                     if not 0<low<=high or (kind=="term" and high>120):
                         continue
-                    dimensions[kind]="WITHIN_TEXT_RANGE" if low<=value<=high else "OUTSIDE_TEXT_RANGE"
+                    observations[kind].add("WITHIN_TEXT_RANGE" if low<=value<=high else "OUTSIDE_TEXT_RANGE")
                 except (InvalidOperation,ValueError,TypeError):
                     continue
+            for kind, values in observations.items():
+                if len(values)==1:
+                    dimensions[kind]=next(iter(values))
         item["public_comparison"]=dimensions
     return result

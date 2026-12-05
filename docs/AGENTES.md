@@ -23,3 +23,6 @@ Cola temporal QUEUED → INVESTIGATING → WAITING_DATA → COMPLETED o FAILED. 
 
 ## Seguridad del navegador
 Contexto nuevo por portal, service workers bloqueados, rutas HTTP GET/HEAD HTTPS del mismo host, WebSockets bloqueados cuando la API disponible lo permite. Los recursos externos necesarios pueden quedar bloqueados; no evadir controles de portales. No es aislamiento completo: DNS/egress de infraestructura y validación de red siguen pendientes. Si todos los portales fallan, la tarea se marca FAILED.
+
+## Objetivo de investigación (incremento V1)
+El frontend recoge monto, plazo y finalidad estructurada. Spring valida y reenvía el objetivo al trabajo Python. El especialista usa el motor existente para priorizar hasta dos portales autorizados; conserva los demás como respaldo y no inventa productos. Sin modelo, mantiene el orden configurado. El objetivo no se envía a entidades y no puede cambiar al finalizar una investigación. Aún no hay conversación libre, catálogo ampliado, persistencia ni ofertas verificadas. Requiere despliegue coordinado frontend/backend/agent.

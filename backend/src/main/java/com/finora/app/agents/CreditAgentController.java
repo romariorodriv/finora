@@ -40,8 +40,11 @@ public class CreditAgentController {
 
   public record Finish(@NotNull @DecimalMin("0.01") @DecimalMax("1000000") java.math.BigDecimal amount,
       @AssertTrue boolean consent, @Min(1) @Max(120) @com.fasterxml.jackson.annotation.JsonProperty("term_months") Integer termMonths) {}
+  public record Objective(@NotNull @DecimalMin("0.01") @DecimalMax("1000000") java.math.BigDecimal amount,
+      @NotNull @Min(1) @Max(120) @com.fasterxml.jackson.annotation.JsonProperty("term_months") Integer termMonths,
+      @NotNull @Pattern(regexp="personal|vehicle|business|debt|housing|other") String purpose) {}
   @PostMapping("/jobs")
-  public ResponseEntity<?> start(Authentication auth) { return job(auth, "", HttpMethod.POST, null); }
+  public ResponseEntity<?> start(Authentication auth,@Valid @RequestBody(required=false) Objective objective) { return job(auth, "", HttpMethod.POST, objective); }
   @GetMapping("/jobs/{id}")
   public ResponseEntity<?> status(Authentication auth,@PathVariable String id) {
     if(!id.matches("[A-Za-z0-9_-]{32}")) return ResponseEntity.notFound().build();

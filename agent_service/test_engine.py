@@ -87,3 +87,12 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(seen,[objective])
         with self.assertRaises(ValueError): store.finish(store.lookup("alice",job["id"]),6000,True,12)
         self.assertEqual(store.finish(store.lookup("alice",job["id"]),5000,True,12)["state"],"COMPLETED")
+
+    async def test_planner_prioritizes_only_configured_portals(self):
+        import json
+        from .agents.credit.planning import plan
+        async def ask(messages,**kw):
+            if messages[-1]["role"]=="tool": return {"content":"done"}
+            return {"tool_calls":[{"id":"1","type":"function","function":{"name":"choose_portal","arguments":json.dumps({"index":1})}}]}
+        result=await plan({"amount":5000,"term_months":12,"purpose":"vehicle"},{"A":"https://a.example","B":"https://b.example"},ask=ask)
+        self.assertEqual(result["ordered_portals"],["B","A"])
