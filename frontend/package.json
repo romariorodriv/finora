@@ -4,7 +4,7 @@
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
-    "build": "ng build && node scripts/prerender-public-home.mjs",
+    "build": "node scripts/verify-landing-images.mjs && ng build && node scripts/prerender-public-home.mjs",
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
     "qa:domain": "node scripts/verify-domain-migration.mjs",

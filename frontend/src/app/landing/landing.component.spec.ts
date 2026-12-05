@@ -123,6 +123,10 @@ describe('Public Sarela landing and access flow', () => {
     const learnImages=images.filter(image=>image.closest('.landing-learn-card'));
     expect(googleMarks.length).toBe(3);
     expect(learnImages.length).toBe(2);
+    const photos=images.filter(image=>!image.getAttribute('src')?.includes('google-mark.svg'));
+    expect(photos.length).toBe(5);
+    expect(new Set(photos.map(image=>image.getAttribute('src'))).size).toBe(5);
+    expect(photos.every(image=>image.getAttribute('src')?.endsWith('.webp'))).toBeTrue();
     // Browser defers off-screen loading=lazy images; decode only eagerly loaded Google icons.
     await Promise.all(googleMarks.map(image=>image.decode()));
     for(const image of googleMarks) expect(image.naturalWidth).toBeGreaterThan(0);

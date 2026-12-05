@@ -16,7 +16,7 @@ const deploy = readFileSync(resolve(root,'scripts/publish-google-frontend.ps1'),
 const problems=[];
 if(/href="\/(?:mis-finanzas|calculadoras|suscripciones|calculadora-[^"]+)\.html"/i.test(landing)) problems.push('Inactive product advertised on landing');
 if(/<app-landing-preview\b|Gmail|notificaciones bancarias|importación automática/i.test(landing)) problems.push('Legacy import product advertised on home');
-if(!existsSync(resolve(root,'public/images/credit-illustration.svg'))) problems.push('Missing new hero illustration');
+
 const blog = readFileSync(resolve(root, 'public/aprende.html'), 'utf8');
 if (!blog.includes('href="/guia-salir-de-deudas-peru.html"')) {
   problems.push('Blog is missing its featured debt guide');
@@ -52,7 +52,7 @@ for (const id of ['productos','como-funciona','aprende']) {
 for (const marker of ['landing-process-grid','landing-learn-grid','landing-learn-card','landing-card-link']) {
   if (!landing.includes(marker)) problems.push('Landing content missing '+marker);
 }
-for (const image of ['images/sarela-calm-desk-640.webp','images/credit-illustration.svg']) {
+for (const image of ['images/sarela-hero.webp','images/sarela-credit.webp','images/sarela-purpose.webp','images/blog-deudas.webp','images/blog-gastos.webp']) {
   if (!landing.includes(image) || !existsSync(resolve(root,'public',image))) problems.push('Landing image missing '+image);
 }
 const staticInternalLinks = new Set(['/','/#registro']);
