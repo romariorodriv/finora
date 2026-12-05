@@ -2,7 +2,8 @@ import os
 import secrets
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
-from .credit import discover
+from .agents.credit.discovery import discover
+from .runtime import tasks
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -25,7 +26,6 @@ async def search(body: Request, x_sarela_agent_key: str = Header(default="")):
     # Personal data is deliberately not forwarded during discovery.
     return await discover()
 
-from . import workflow
 
 def authorized(key):
     expected=os.getenv("SARELA_AGENT_INTERNAL_KEY","")
@@ -43,7 +43,7 @@ async def start_job(x_sarela_agent_key: str = Header(default=""), x_sarela_owner
     if not x_sarela_owner:
         raise HTTPException(400,"Owner required")
     try:
-        return workflow.start(x_sarela_owner)
+        return tasks.start(x_sarela_owner,"credit")
     except ValueError:
         raise HTTPException(429,"Agent busy")
 
@@ -51,7 +51,7 @@ async def start_job(x_sarela_agent_key: str = Header(default=""), x_sarela_owner
 async def get_job(job_id: str, x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
     authorized(x_sarela_agent_key)
     try:
-        return workflow.view(workflow.lookup(x_sarela_owner,job_id))
+        return tasks.view(tasks.lookup(x_sarela_owner,job_id))
     except KeyError:
         raise HTTPException(404,"Job not found")
 
@@ -59,7 +59,7 @@ async def get_job(job_id: str, x_sarela_agent_key: str = Header(default=""), x_s
 async def finish_job(job_id: str, body: Finish, x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
     authorized(x_sarela_agent_key)
     try:
-        return workflow.finish(workflow.lookup(x_sarela_owner,job_id),body.amount,body.consent,body.term_months)
+        return tasks.finish(tasks.lookup(x_sarela_owner,job_id),body.amount,body.consent,body.term_months)
     except KeyError:
         raise HTTPException(404,"Job not found")
     except ValueError:

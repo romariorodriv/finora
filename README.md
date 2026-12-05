@@ -1,112 +1,42 @@
 # Sarela
 
-> Acceso Google y Gmail: consulta [la guía vigente](docs/GOOGLE_GMAIL_ONBOARDING.md), la migración V2_4 y la configuración antes de desplegar. El acceso público por contraseña fue sustituido; no se ha habilitado todavía el acceso Gmail para público general.
+Plataforma financiera personal: movimientos, Gmail opcional y agentes especializados.
 
-Sarela está separada en dos aplicaciones:
+## Repositorio
+- `frontend/`: Angular, dashboard, movimientos, Gmail, administración, landing/SEO y espacio de agentes.
+- `backend/`: Spring Boot, autenticación Google, datos financieros, Gmail, permisos, API privada hacia agentes.
+- `agent_service/`: FastAPI, motor compartido y especialista Credit.
+- `backend/sql/`: migraciones y verificaciones de esquema. No eliminar aunque sean antiguas.
+- `docs/`: documentación técnica vigente.
 
-```text
-Angular frontend
-  -> REST/JSON
-Spring Boot REST API
-  -> Service
-  -> Repository
-  -> JPA/Hibernate
-  -> PostgreSQL
-```
-
-## Estructura
-
-```text
-sarela/
-├── backend/      Spring Boot REST API
-├── frontend/     Angular web app
-├── docs/
-├── docker-compose.yml
-└── README.md
-```
-
-## Backend
-
-Requisitos: JDK 21 y Maven 3.9+.
-
-```powershell
+## Desarrollo
+JDK 21, Maven, Node 20/22 compatible con Angular 19, Python 3.10+ y Chromium de Playwright. Configurar variables privadas; ver ejemplos y [operación](docs/OPERACION.md).
+```bash
 cd backend
-mvn spring-boot:run "-Dspring-boot.run.profiles=local"
+mvn spring-boot:run -Dspring-boot.run.profiles=local
 ```
-
-API local:
-
-- Base URL: `http://localhost:8080/api/v1`
-- Swagger UI: `http://localhost:8080/swagger-ui.html`
-- Health: `http://localhost:8080/api/v1/health`
-
-Variables relevantes:
-
-```text
-DB_URL
-DB_USERNAME
-DB_PASSWORD
-JPA_DDL_AUTO
-JWT_SECRET
-TOKEN_ENCRYPTION_KEY
-GOOGLE_CLIENT_ID
-GOOGLE_CLIENT_SECRET
-GOOGLE_REDIRECT_URI
-GOOGLE_LOGIN_REDIRECT_URI
-AUTH_SECURE_COOKIES
-GMAIL_JOBS_ENABLED
-FRONTEND_BASE_URL
-CORS_ALLOWED_ORIGIN
-DEMO_DATA
+En otra terminal, desde la raíz:
+```bash
+python -m pip install -r agent_service/requirements.txt
+python -m playwright install chromium
+python -m uvicorn agent_service.main:app --host 127.0.0.1 --port 8001
 ```
-
-El perfil local usa H2 y creación de esquema solo para desarrollo; producción exige migración previa y validate. Para entrar con Google localmente, configura las credenciales del cliente de pruebas y sus dos redirecciones.
-
-Perfil local:
-
-```powershell
-mvn spring-boot:run "-Dspring-boot.run.profiles=local"
-```
-
-## Frontend
-
-Requisitos: Node 22/npm 10 o compatibles con Angular 19.
-
-```powershell
+En otra terminal:
+```bash
 cd frontend
-npm install
+npm ci
 npm start
 ```
+Frontend localhost:4200; Spring localhost:8080/api/v1; FastAPI privado localhost:8001.
+Docker local opcional: `docker compose -f docker-compose.yml -f docker-compose.agents.yml up --build`. Angular se ejecuta por separado.
 
-Angular queda en `http://localhost:4200` y consume `http://localhost:8080/api/v1`.
+## Validación
+Desde la raíz: `python -m unittest agent_service.test_workflow agent_service.test_engine`; en backend: `mvn clean verify`; en frontend: `npm run build`, `npm test -- --watch=false --browsers=ChromeHeadless` y scripts qa definidos en package.json.
+## Documentación
+- [Arquitectura](docs/ARQUITECTURA.md)
+- [API](docs/API.md)
+- [Agentes](docs/AGENTES.md)
+- [Operación y despliegue](docs/OPERACION.md)
+- [Seguridad, Gmail y administración](docs/SEGURIDAD.md)
 
-La sesión nueva usa una cookie HttpOnly administrada por backend; el frontend no guarda tokens en localStorage. El Bearer anterior solo se admite para compatibilidad de clientes existentes.
-
-## Docker
-
-```powershell
-docker compose up --build
-```
-
-Docker levanta PostgreSQL y backend. El frontend Angular se ejecuta aparte con `npm start`.
-
-## Gmail
-
-La integración Gmail permanece completamente en backend:
-
-- OAuth callback
-- client secret
-- exchange/refresh tokens
-- cifrado AES-GCM
-- Gmail API
-- parser bancario
-- deduplicación
-- persistencia
-
-Configura Google siguiendo [docs/GMAIL_SETUP.md](docs/GMAIL_SETUP.md). Para desarrollo, usa:
-
-```text
-GOOGLE_REDIRECT_URI=http://localhost:8080/api/v1/integrations/gmail/callback
-GOOGLE_LOGIN_REDIRECT_URI=http://localhost:8080/api/v1/auth/google/callback
-FRONTEND_BASE_URL=http://localhost:4200
-```
+La documentación describe el código, no certifica el estado de producción. El piloto de crédito no verifica elegibilidad ni ofertas personalizadas.

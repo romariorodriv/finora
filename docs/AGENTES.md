@@ -1,0 +1,17 @@
+# Agentes de Sarela
+Motor compartido en agent_service/core; runtime.py registra Credit. main.py utiliza directamente runtime.tasks y agents.credit.discovery. No hay módulos duplicados en la raíz.
+- agent.py: definición de especialistas y registro explícito.
+- engine.py: ciclo modelo/herramienta con límites y resultados observados.
+- llm.py: transporte de OpenAI opcional.
+- tools.py: registro y validación de herramientas.
+- guardrails.py: política de enlaces públicos.
+- tasks.py: tareas por propietario, en RAM, una investigación simultánea por proceso, TTL 900 s, límite 150 s.
+- agents/credit: discovery, classification, specialist.
+- tools/browser.py: inspección pública acotada.
+## Experiencia
+Angular AgentWorkspaceComponent con conversación guiada, monto/plazo, actividad real por portal, consentimiento y resumen. El plazo no filtra ofertas; ningún proveedor evalúa la solicitud. El frontend conserva polling al cambiar de sección, no después de recargar o cerrar sesión.
+## Límites y evolución
+No chat LLM libre, memoria persistente, scheduler de agentes, ofertas verificadas ni consultas personalizadas. Próximos pasos: aislamiento de red, persistencia, permisos/auditoría, recuperación de tareas, consumo y especialistas nuevos. No usar datos Gmail fuera de su alcance autorizado.
+## Pruebas
+python -m unittest agent_service.test_workflow agent_service.test_engine
+Verificar trabajo, propietario, consentimiento, progreso, monto/plazo, recuperación de error y ausencia de ofertas inventadas. Los tests no certifican canales de crédito ni acceso a Google.

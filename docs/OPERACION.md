@@ -1,0 +1,23 @@
+# Operación y despliegue
+## Configuración
+`.env.example` para local, `google-onboarding.env.example` para producción. Cargar secretos fuera de Git, conservar clave de cifrado existente. En Lightsail los servicios usan /etc/sarela/backend.env y /etc/sarela/agent.env. No imprimir sus contenidos. Configurar URL interna y misma clave en ambos.
+Producción: https://sarelaapp.com, https://api.sarelaapp.com/api/v1. Google OAuth requiere redirecciones exactas de login y Gmail; configurar cliente web y permisos según [seguridad](SEGURIDAD.md).
+## Entrega normal
+En /home/ubuntu/finora verificar git status, rama y commit revisado; pull --ff-only. No forzar ni descartar cambios locales.
+```bash
+.venv-agent/bin/python -m compileall -q agent_service
+.venv-agent/bin/python -m unittest agent_service.test_workflow agent_service.test_engine
+cd backend
+mvn clean package
+```
+Solo después de pruebas exitosas reiniciar los servicios afectados:
+```bash
+sudo systemctl restart sarela-agent
+sudo systemctl restart sarela-backend
+curl -i http://127.0.0.1:8001/health
+curl -i http://127.0.0.1:8080/api/v1/health
+sudo journalctl -u sarela-agent -n 50 --no-pager
+```
+No migrar ni reinicializar PostgreSQL en una entrega de código sin cambios de esquema. Para nuevas instalaciones o migraciones revisar backend/sql y orden V2_2–V2_6; producción usa validate. Nunca ejecutar verificaciones destructivas contra producción. Mantener política de recuperación de datos.
+Frontend: npm ci, npm run build, npm run qa:prerender, qa:seo, qa:public, qa:browser, qa:domain, qa:legal, qa:brand. Publicar contenido de frontend/dist/frontend/browser en origen S3 correcto, assets primero e index al final; conservar chunks activos. Invalidar CloudFront. Script publish-google-frontend.ps1 permite vista previa y publicación explícita; revisar parámetros y política de respaldo antes de usar Apply. Rollback script se conserva.
+Validar login, Gmail consentimiento/importación/desconexión, gastos, administración, eliminación y crédito. No confundir health con E2E. Si solo cambia frontend no reiniciar servicios. Si solo cambia Python no recompilar Java.

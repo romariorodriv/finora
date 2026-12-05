@@ -1,6 +1,6 @@
 import unittest
-from .agent_loop import allowed_link
-from .workflow import finish, lookup, jobs
+from .core.guardrails import allowed_link
+from .runtime import tasks
 
 class GuardrailTests(unittest.TestCase):
     def test_links(self):
@@ -10,10 +10,10 @@ class GuardrailTests(unittest.TestCase):
             self.assertFalse(allowed_link(url,root))
     def test_no_false_offers(self):
         job={"state":"WAITING_DATA","result":{"results":[{"bank":"Example"}]}}
-        result=finish(job,1000,True)
+        result=tasks.finish(job,1000,True)
         self.assertEqual(result["state"],"COMPLETED")
         self.assertEqual(result["result"]["offers_verified"],0)
         self.assertEqual(result["result"]["results"][0]["offer_status"],"NOT_EVALUATED")
     def test_consent(self):
         with self.assertRaises(ValueError):
-            finish({"state":"WAITING_DATA"},1000,False)
+            tasks.finish({"state":"WAITING_DATA"},1000,False)
