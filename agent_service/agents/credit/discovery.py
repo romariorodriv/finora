@@ -8,6 +8,8 @@ from playwright.async_api import async_playwright, Error, TimeoutError
 from .classification import summarize
 from .evidence import extract_evidence
 from .planning import plan
+from .market import discover_market
+from .comparison import summarize_amounts
 from datetime import datetime, timezone
 from ...tools.browser import explore
 from ...core.guardrails import public_request_allowed
@@ -130,6 +132,7 @@ async def _discover(progress=None, objective=None):
     def report(bank,status):
         if progress:
             progress(bank,status)
+    market_task = asyncio.create_task(discover_market(objective or {})) if objective is not None else None
     research_plan = await plan(objective, BANKS) if objective else {"mode":"DEFAULT","ordered_portals":list(BANKS)}
     for bank in research_plan["ordered_portals"]:
         report(bank,"PENDING")
@@ -150,9 +153,12 @@ async def _discover(progress=None, objective=None):
                     for bank, url in entries[offset:offset+2])))
         finally:
             await browser.close()
+    leads = await market_task if market_task else []
     requirements = await summarize(results)
     return {
         "research_plan": research_plan,
+        "market_leads": leads,
+        "amount_summary": summarize_amounts(results, (objective or {}).get("amount")),
         "candidate_requirements": requirements,
         "offers_verified": 0,
         "mode": "discovery" if any(item["status"]!="ERROR" for item in results) else "unavailable",

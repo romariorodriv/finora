@@ -38,3 +38,22 @@ def compare(result, amount, term):
                     dimensions[kind]=next(iter(values))
         item["public_comparison"]=dimensions
     return result
+
+# A single maximum is a public statement, never an approval.
+MAXIMUM = re.compile(r"\bhasta\s+"+MONEY+"("+NUM+r")(?![\d.,])",re.I)
+
+def summarize_amounts(results, requested):
+    alternatives=[]
+    for item in results:
+        if item.get("status")=="ERROR": continue
+        for evidence in item.get("public_evidence",[]):
+            if evidence.get("kind")!="amount" or not evidence.get("source"): continue
+            text=evidence.get("text","")
+            matches=list(MAXIMUM.finditer(text))
+            if len(matches)!=1: continue
+            maximum=float(matches[0].group(1).replace(",",""))
+            if not 0<maximum<=100000000: continue
+            alternatives.append({"bank":item["bank"],"published_max":maximum,"source":evidence["source"],"text":text,
+                "relation":"LOWER_MAXIMUM" if requested is not None and maximum<requested else "MAXIMUM_ONLY"})
+    alternatives.sort(key=lambda a:a["published_max"],reverse=True)
+    return {"requested":requested,"alternatives":alternatives[:12],"highest_published":max((a["published_max"] for a in alternatives),default=None)}

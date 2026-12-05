@@ -23,9 +23,9 @@ def clean_objective(value):
     return result
 
 def question(objective):
-    if "amount" not in objective: return "¿Cuánto dinero necesitas en soles?"
-    if "term_months" not in objective: return "¿En cuántos meses te gustaría devolverlo?"
-    if "purpose" not in objective: return "¿Para qué necesitas el crédito: gastos personales, vehículo, negocio, consolidar deudas, vivienda u otro fin?"
+    if "amount" not in objective: return "Buscaré alternativas generales de crédito en Perú, con distintos montos y plazos."
+    if "term_months" not in objective: return "Buscaré alternativas para tu monto con diferentes plazos."
+    if "purpose" not in objective: return "Buscaré alternativas de crédito para tu monto, sin limitarme a una finalidad."
     return ("Entiendo: necesitas S/ {:,.2f} para {} a {} meses. "
             "¿Confirmas que investigue información pública con ese objetivo? No enviaré solicitudes ni datos a las entidades.").format(
                 objective["amount"], LABELS[objective["purpose"]], objective["term_months"])
@@ -66,4 +66,5 @@ async def intake(message, previous, *, ask=None):
                 mode="model"
         except (Exception,):
             pass
-    return {"objective":objective,"ready":len(objective)==3,"reply":question(objective),"mode":mode}
+    intent=bool(objective) or bool(re.search(r"\\b(?:pr[eé]stamos?|cr[eé]ditos?|financiamiento|dinero)\\b",message,re.I))
+    return {"objective":objective,"ready":intent,"reply":question(objective) if intent else "Cuéntame qué crédito necesitas y buscaré alternativas.","mode":mode}

@@ -34,7 +34,10 @@ class TaskManager:
                 investigation = (agent.investigate_objective(report, job["objective"]) if agent.investigate_objective and job.get("objective") else agent.investigate_with_progress(report) if agent.investigate_with_progress else agent.investigate())
                 result=await asyncio.wait_for(investigation,timeout=150)
             job["result"]=result
-            job["state"]="WAITING_DATA" if result.get("mode")=="discovery" else "FAILED"
+            if job.get("objective",{}).get("research_only"):
+                job["state"]="COMPLETED" if result.get("mode")=="discovery" or result.get("market_leads") else "FAILED"
+            else:
+                job["state"]="WAITING_DATA" if result.get("mode")=="discovery" else "FAILED"
         except asyncio.CancelledError:
             job["state"]="FAILED"
             raise
@@ -69,7 +72,7 @@ class TaskManager:
         if job["state"]!="WAITING_DATA" or consent is not True or not math.isfinite(amount) or not 0.01<=amount<=1000000 or (term_months is not None and (type(term_months) is not int or not 1<=term_months<=120)):
             raise ValueError("Invalid state")
         objective = job.get("objective")
-        if objective and (amount != objective["amount"] or term_months != objective["term_months"]):
+        if objective and (amount != objective.get("amount") or term_months != objective.get("term_months")):
             raise ValueError("Objective changed; start a new investigation")
         agent=self.orchestrator.get(job.get("agent","credit"))
         result=copy.deepcopy(job["result"])

@@ -115,3 +115,18 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         result=await intake("24 meses para un carro",{"amount":15000},ask=unavailable)
         self.assertEqual(result["objective"],{"amount":15000,"term_months":24,"purpose":"vehicle"})
         self.assertTrue(result["ready"])
+
+    async def test_market_discovers_unknown_sources(self):
+        from .agents.credit.market import discover_market
+        async def search(query):
+            return [{"url":"https://new.example/credit","title":"New entity"},{"url":"http://bad.example","title":"bad"}]
+        results=await discover_market({"amount":5000},lookup=search)
+        self.assertEqual(len(results),1)
+        self.assertEqual(results[0]["status"],"UNVERIFIED_LEAD")
+
+    async def test_general_credit_intent_is_ready(self):
+        from .agents.credit.conversation import intake
+        async def unavailable(*a,**kw): raise TimeoutError()
+        result=await intake("Necesito un préstamo",{},ask=unavailable)
+        self.assertTrue(result["ready"])
+        self.assertEqual(result["objective"],{})

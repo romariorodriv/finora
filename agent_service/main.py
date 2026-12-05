@@ -41,9 +41,10 @@ class Finish(BaseModel):
     term_months: int | None = Field(default=None, ge=1, le=120)
 
 class Objective(BaseModel):
-    amount: float = Field(ge=0.01, le=1000000, allow_inf_nan=False)
-    term_months: int = Field(ge=1, le=120)
-    purpose: str = Field(default="personal", pattern=r"^(personal|vehicle|business|debt|housing|other)$")
+    amount: float | None = Field(default=None, ge=0.01, le=1000000, allow_inf_nan=False)
+    term_months: int | None = Field(default=None, ge=1, le=120)
+    purpose: str | None = Field(default=None, pattern=r"^(personal|vehicle|business|debt|housing|other)$")
+    research_only: bool = False
 
 @app.post("/internal/v1/credit/jobs")
 async def start_job(body: Objective | None = None, x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
@@ -51,7 +52,7 @@ async def start_job(body: Objective | None = None, x_sarela_agent_key: str = Hea
     if not x_sarela_owner:
         raise HTTPException(400,"Owner required")
     try:
-        return tasks.start(x_sarela_owner,"credit",body.model_dump() if body else None)
+        return tasks.start(x_sarela_owner,"credit",body.model_dump(exclude_none=True) if body else None)
     except ValueError:
         raise HTTPException(429,"Agent busy")
 
