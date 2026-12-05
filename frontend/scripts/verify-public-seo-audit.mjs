@@ -32,7 +32,7 @@ check(css.includes('--lime:#006b47') && css.includes('--bg:#ffffff') && css.incl
 check(css.includes('@media(max-width:680px)'),'Mobile responsive rules missing');
 check(index.includes('<title>Sarela |'),'Sarela home title must retain brand');
 check(index.includes('og:image'),'Homepage social image missing');
-check(landing.includes('/aprende.html')&&landing.includes('/calculadoras.html'),'Landing must link to learning and calculators');
+check(landing.includes('/aprende.html')&&landing.includes('/sarela-credit.html'),'Landing must link to learning and Credit');
 check(landing.includes('/guia-donde-se-va-mi-dinero.html'),'Landing must link to current leading guide');
 for(const file of files){
   const path=resolve(publicRoot,file),html=readFileSync(path,'utf8');

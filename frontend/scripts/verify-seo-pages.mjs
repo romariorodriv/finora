@@ -14,8 +14,9 @@ const sitemap = readFileSync(resolve(root, 'public/sitemap.xml'),'utf8');
 const landing = readFileSync(resolve(root, 'src/app/landing/landing.component.html'),'utf8');
 const deploy = readFileSync(resolve(root,'scripts/publish-google-frontend.ps1'),'utf8');
 const problems=[];
+if(/href="\/(?:mis-finanzas|calculadoras|suscripciones|calculadora-[^"]+)\.html"/i.test(landing)) problems.push('Inactive product advertised on landing');
 if(/<app-landing-preview\b|Gmail|notificaciones bancarias|importación automática/i.test(landing)) problems.push('Legacy import product advertised on home');
-if(!existsSync(resolve(root,'public/images/sarela-tools-hero.svg'))) problems.push('Missing new hero illustration');
+if(!existsSync(resolve(root,'public/images/credit-illustration.svg'))) problems.push('Missing new hero illustration');
 const blog = readFileSync(resolve(root, 'public/aprende.html'), 'utf8');
 if (!blog.includes('href="/guia-salir-de-deudas-peru.html"')) {
   problems.push('Blog is missing its featured debt guide');
@@ -34,13 +35,13 @@ for(const slug of slugs){
   if(!sitemap.includes('<loc>'+canonical+'</loc>'))problems.push('Sitemap missing '+name);
   if(!deploy.includes(name))problems.push('Deployment script missing '+name);
 }
-for(const slug of ['mis-finanzas','suscripciones','calculadoras','aprende']){
+for(const slug of ['sarela-credit','aprende']){
   if(!landing.includes('/'+slug+'.html'))problems.push('Landing navigation missing '+slug);
 }
 
 const publicLandingLinks = [
-  '/sarela-credit.html','/mis-finanzas.html','/suscripciones.html','/calculadoras.html','/aprende.html',
-  '/como-funciona.html','/guia-salir-de-deudas-peru.html','/guia-donde-se-va-mi-dinero.html','/calculadora-gastos-hormiga.html'
+  '/sarela-credit.html','/aprende.html',
+  '/guia-salir-de-deudas-peru.html','/guia-donde-se-va-mi-dinero.html'
 ];
 for (const target of publicLandingLinks) {
   if (!landing.includes('href="'+target+'"')) problems.push('Landing link missing '+target);
@@ -51,7 +52,7 @@ for (const id of ['productos','como-funciona','aprende']) {
 for (const marker of ['landing-process-grid','landing-learn-grid','landing-learn-card','landing-card-link']) {
   if (!landing.includes(marker)) problems.push('Landing content missing '+marker);
 }
-for (const image of ['images/sarela-calm-desk-640.webp','images/sarela-emerald-sculpture-640.webp']) {
+for (const image of ['images/sarela-calm-desk-640.webp','images/credit-illustration.svg']) {
   if (!landing.includes(image) || !existsSync(resolve(root,'public',image))) problems.push('Landing image missing '+image);
 }
 const staticInternalLinks = new Set(['/','/#registro']);

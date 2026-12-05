@@ -126,9 +126,6 @@ try {
     /id="como-funciona"/,
     /id="aprende"/,
     /href="\/sarela-credit\.html"/,
-    /href="\/mis-finanzas\.html"/,
-    /href="\/suscripciones\.html"/,
-    /href="\/calculadoras\.html"/,
     /href="\/aprende\.html"/
   ];
   for (const r of required) if (!r.test(root)) throw new Error('Anonymous landing missing expected render: ' + r);
@@ -173,7 +170,7 @@ try {
   const noJs = await dumpDom(chrome, url, profile, ['--disable-javascript']);
   if (!/<app-landing\b/i.test(noJs) ||
       !/id="hero-title"/i.test(noJs) ||
-      !/href="\/calculadoras\.html"/i.test(noJs) ||
+      !/href="\/sarela-credit\.html"/i.test(noJs) ||
       !/href="\/aprende\.html"/i.test(noJs)) {
     throw new Error('Final prerendered build is not legible with JavaScript disabled.');
   }
@@ -183,9 +180,9 @@ try {
   const withJs = await dumpDom(chrome, url, profile);
   if ((withJs.match(/<app-landing(?=[\s>])/gi) || []).length !== 1 ||
       (withJs.match(/id="hero-title"/gi) || []).length !== 1 ||
-      !/href="\/mis-finanzas\.html"/i.test(withJs) ||
+      !/href="\/sarela-credit\.html"/i.test(withJs) ||
       !/href="\/aprende\.html"/i.test(withJs)) {
-    throw new Error('Client bootstrap did not preserve one landing: ' + JSON.stringify({landingCount:(withJs.match(/<app-landing(?=[\s>])/gi)||[]).length,heroCount:(withJs.match(/id="hero-title"/gi)||[]).length,financesLink:withJs.includes('href="/mis-finanzas.html"'),learnLink:withJs.includes('href="/aprende.html"'),rootExcerpt:withJs.slice(withJs.indexOf('<app-root'),withJs.indexOf('<app-root')+500)}));
+    throw new Error('Client bootstrap did not preserve one landing: ' + JSON.stringify({landingCount:(withJs.match(/<app-landing(?=[\s>])/gi)||[]).length,heroCount:(withJs.match(/id="hero-title"/gi)||[]).length,financesLink:withJs.includes('href="/sarela-credit.html"'),learnLink:withJs.includes('href="/aprende.html"'),rootExcerpt:withJs.slice(withJs.indexOf('<app-root'),withJs.indexOf('<app-root')+500)}));
   }
   console.log('PASS: Angular client bootstrap retains a single public landing without duplication.');
 

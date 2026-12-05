@@ -97,22 +97,24 @@ describe('Public Sarela landing and access flow', () => {
   });
   it('lets visitors discover products, calculators, Learn and how Sarela works',()=>{
     const landing=root().querySelector('app-landing') as HTMLElement;
-    for (const href of ['/mis-finanzas.html','/sarela-credit.html','/suscripciones.html','/calculadoras.html','/aprende.html']) {
+    for (const href of ['/sarela-credit.html','/aprende.html']) {
       expect(landing.querySelector('a[href="'+href+'"]')).withContext(href).not.toBeNull();
     }
     expect(landing.querySelector('#productos .steps-grid')).not.toBeNull();
-    expect(landing.querySelectorAll('#productos .step a[href$=".html"]').length).toBe(3);
+    expect(landing.querySelectorAll('#productos .step a[href$=".html"]').length).toBe(1);
+    expect(landing.querySelector('a[href="/mis-finanzas.html"]')).toBeNull();
+    expect(landing.querySelector('a[href="/calculadoras.html"]')).toBeNull();
     expect(landing.querySelector('#como-funciona .landing-process-grid')).not.toBeNull();
     expect(landing.querySelector('#aprende .landing-learn-grid')).not.toBeNull();
     expect(landing.querySelector('a[href="/guia-donde-se-va-mi-dinero.html"]')).not.toBeNull();
-    expect(landing.querySelector('a[href="/calculadora-gastos-hormiga.html"]')).not.toBeNull();
+
   });
   it('loads local Google marks without depending on decorative images',async()=>{
     const images=Array.from(root().querySelectorAll<HTMLImageElement>('app-landing img'));
     const googleMarks=images.filter(image=>image.getAttribute('src')?.includes('google-mark.svg'));
     const learnImages=images.filter(image=>image.closest('.landing-learn-card'));
     expect(googleMarks.length).toBe(3);
-    expect(learnImages.length).toBe(3);
+    expect(learnImages.length).toBe(2);
     // Browser defers off-screen loading=lazy images; decode only eagerly loaded Google icons.
     await Promise.all(googleMarks.map(image=>image.decode()));
     for(const image of googleMarks) expect(image.naturalWidth).toBeGreaterThan(0);
@@ -153,8 +155,7 @@ describe('Public Sarela landing and access flow', () => {
         frame.style.width=width+'px';await new Promise(resolve=>setTimeout(resolve,40));
         expect(doc.documentElement.scrollWidth).withContext('horizontal overflow at '+width).toBeLessThanOrEqual(width+1);
         const steps=Array.from(doc.querySelectorAll('.step')).map(e=>e.getBoundingClientRect());
-        if(width<=600) expect(steps[1].top).toBeGreaterThan(steps[0].bottom);
-        else expect(Math.abs(steps[0].top-steps[1].top)).toBeLessThan(1);
+        expect(steps.length).toBe(1);
         for(const button of Array.from(doc.querySelectorAll('button'))) expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(40);
       }
     } finally {frame.remove();}
