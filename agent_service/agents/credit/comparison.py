@@ -12,6 +12,7 @@ def compare(result, amount, term):
     for item in result.get("results",[]):
         dimensions={"amount":"UNKNOWN","term":"UNKNOWN"}
         if item.get("status")!="ERROR":
+            observations={"amount":set(),"term":set()}
             for evidence in item.get("public_evidence",[]):
                 kind=evidence.get("kind")
                 if kind not in dimensions:
@@ -28,8 +29,31 @@ def compare(result, amount, term):
                     value=Decimal(str(amount if kind=="amount" else term))
                     if not 0<low<=high or (kind=="term" and high>120):
                         continue
-                    dimensions[kind]="WITHIN_TEXT_RANGE" if low<=value<=high else "OUTSIDE_TEXT_RANGE"
+                    observations[kind].add("WITHIN_TEXT_RANGE" if low<=value<=high else "OUTSIDE_TEXT_RANGE")
                 except (InvalidOperation,ValueError,TypeError):
                     continue
+            # Contradictory ranges across pages/products are not a single verified offer.
+            for kind, values in observations.items():
+                if len(values)==1:
+                    dimensions[kind]=next(iter(values))
         item["public_comparison"]=dimensions
     return result
+
+# A single maximum is a public statement, never an approval.
+MAXIMUM = re.compile(r"\bhasta\s+"+MONEY+"("+NUM+r")(?![\d.,])",re.I)
+
+def summarize_amounts(results, requested):
+    alternatives=[]
+    for item in results:
+        if item.get("status")=="ERROR": continue
+        for evidence in item.get("public_evidence",[]):
+            if evidence.get("kind")!="amount" or not evidence.get("source"): continue
+            text=evidence.get("text","")
+            matches=list(MAXIMUM.finditer(text))
+            if len(matches)!=1: continue
+            maximum=float(matches[0].group(1).replace(",",""))
+            if not 0<maximum<=100000000: continue
+            alternatives.append({"bank":item["bank"],"published_max":maximum,"source":evidence["source"],"text":text,
+                "relation":"LOWER_MAXIMUM" if requested is not None and maximum<requested else "MAXIMUM_ONLY"})
+    alternatives.sort(key=lambda a:a["published_max"],reverse=True)
+    return {"requested":requested,"alternatives":alternatives[:12],"highest_published":max((a["published_max"] for a in alternatives),default=None)}

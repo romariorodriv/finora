@@ -4,6 +4,9 @@ from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 from .agents.credit.discovery import discover
 from .runtime import tasks
+from .agents.credit.conversation import intake
+import time
+import asyncio
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -37,13 +40,19 @@ class Finish(BaseModel):
     consent: bool
     term_months: int | None = Field(default=None, ge=1, le=120)
 
+class Objective(BaseModel):
+    amount: float | None = Field(default=None, ge=0.01, le=1000000, allow_inf_nan=False)
+    term_months: int | None = Field(default=None, ge=1, le=120)
+    purpose: str | None = Field(default=None, pattern=r"^(personal|vehicle|business|debt|housing|other)$")
+    research_only: bool = False
+
 @app.post("/internal/v1/credit/jobs")
-async def start_job(x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
+async def start_job(body: Objective | None = None, x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
     authorized(x_sarela_agent_key)
     if not x_sarela_owner:
         raise HTTPException(400,"Owner required")
     try:
-        return tasks.start(x_sarela_owner,"credit")
+        return tasks.start(x_sarela_owner,"credit",body.model_dump(exclude_none=True) if body else None)
     except ValueError:
         raise HTTPException(429,"Agent busy")
 
@@ -64,3 +73,25 @@ async def finish_job(job_id: str, body: Finish, x_sarela_agent_key: str = Header
         raise HTTPException(404,"Job not found")
     except ValueError:
         raise HTTPException(400,"Invalid state or consent")
+
+# Bounded, per-process intake quota. No conversation text is persisted.
+_chat_limits = {}
+_chat_slots = asyncio.Semaphore(2)
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=500)
+    objective: dict = Field(default_factory=dict)
+
+@app.post("/internal/v1/credit/chat")
+async def chat(body: ChatRequest, x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
+    authorized(x_sarela_agent_key)
+    if not x_sarela_owner: raise HTTPException(400,"Owner required")
+    now=time.monotonic()
+    for owner, (started, count) in list(_chat_limits.items()):
+        if now-started>=60: del _chat_limits[owner]
+    started,count=_chat_limits.get(x_sarela_owner,(now,0))
+    if count>=6 or len(_chat_limits)>=256 and x_sarela_owner not in _chat_limits or _chat_slots.locked():
+        raise HTTPException(429,"Intake busy")
+    _chat_limits[x_sarela_owner]=(started,count+1)
+    async with _chat_slots:
+        return await intake(body.message,body.objective)

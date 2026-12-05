@@ -40,8 +40,12 @@ public class CreditAgentController {
 
   public record Finish(@NotNull @DecimalMin("0.01") @DecimalMax("1000000") java.math.BigDecimal amount,
       @AssertTrue boolean consent, @Min(1) @Max(120) @com.fasterxml.jackson.annotation.JsonProperty("term_months") Integer termMonths) {}
+  public record Objective(@DecimalMin("0.01") @DecimalMax("1000000") java.math.BigDecimal amount,
+      @Min(1) @Max(120) @com.fasterxml.jackson.annotation.JsonProperty("term_months") Integer termMonths,
+      @Pattern(regexp="personal|vehicle|business|debt|housing|other") String purpose,
+      @com.fasterxml.jackson.annotation.JsonProperty("research_only") boolean researchOnly) {}
   @PostMapping("/jobs")
-  public ResponseEntity<?> start(Authentication auth) { return job(auth, "", HttpMethod.POST, null); }
+  public ResponseEntity<?> start(Authentication auth,@Valid @RequestBody(required=false) Objective objective) { return job(auth, "", HttpMethod.POST, objective); }
   @GetMapping("/jobs/{id}")
   public ResponseEntity<?> status(Authentication auth,@PathVariable String id) {
     if(!id.matches("[A-Za-z0-9_-]{32}")) return ResponseEntity.notFound().build();
@@ -52,11 +56,15 @@ public class CreditAgentController {
     if(!id.matches("[A-Za-z0-9_-]{32}")) return ResponseEntity.notFound().build();
     return job(auth,"/"+id+"/finish",HttpMethod.POST,body);
   }
-  private ResponseEntity<?> job(Authentication auth,String suffix,HttpMethod method,Object body) {
+  public record ChatRequest(@NotBlank @Size(max=500) String message, Map<String,Object> objective) {}
+  @PostMapping("/chat")
+  public ResponseEntity<?> chat(Authentication auth,@Valid @RequestBody ChatRequest body) { return proxy(auth,"/chat",HttpMethod.POST,body); }
+  private ResponseEntity<?> job(Authentication auth,String suffix,HttpMethod method,Object body) { return proxy(auth,"/jobs"+suffix,method,body); }
+  private ResponseEntity<?> proxy(Authentication auth,String suffix,HttpMethod method,Object body) {
     if(auth==null || !auth.isAuthenticated()) return ResponseEntity.status(401).build();
     if(url.isBlank() || key.isBlank()) return ResponseEntity.status(503).build();
     try {
-      var request=client.method(method).uri(url+"/internal/v1/credit/jobs"+suffix)
+      var request=client.method(method).uri(url+"/internal/v1/credit"+suffix)
         .header("X-Sarela-Agent-Key",key).header("X-Sarela-Owner",auth.getName());
       if(body!=null) request.contentType(MediaType.APPLICATION_JSON).body(body);
       String result=request.retrieve().body(String.class);

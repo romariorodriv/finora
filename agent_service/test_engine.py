@@ -70,3 +70,63 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         release.set()
         await asyncio.gather(*store.running)
         self.assertEqual(store.lookup("bob",second["id"])["state"],"WAITING_DATA")
+
+    async def test_objective_reaches_specialist_and_cannot_change_at_finish(self):
+        import asyncio
+        seen=[]
+        async def investigate(): return {"mode":"discovery"}
+        async def with_objective(report, objective):
+            seen.append(objective)
+            return {"mode":"discovery"}
+        registry=Orchestrator()
+        registry.register(Agent("demo","demo",investigate,lambda r,a,c:r,investigate_objective=with_objective))
+        store=TaskManager(registry)
+        objective={"amount":5000,"term_months":12,"purpose":"vehicle"}
+        job=store.start("alice","demo",objective)
+        await asyncio.gather(*store.running)
+        self.assertEqual(seen,[objective])
+        with self.assertRaises(ValueError): store.finish(store.lookup("alice",job["id"]),6000,True,12)
+        self.assertEqual(store.finish(store.lookup("alice",job["id"]),5000,True,12)["state"],"COMPLETED")
+
+    async def test_planner_prioritizes_only_configured_portals(self):
+        import json
+        from .agents.credit.planning import plan
+        async def ask(messages,**kw):
+            if messages[-1]["role"]=="tool": return {"content":"done"}
+            return {"tool_calls":[{"id":"1","type":"function","function":{"name":"choose_portal","arguments":json.dumps({"index":1})}}]}
+        result=await plan({"amount":5000,"term_months":12,"purpose":"vehicle"},{"A":"https://a.example","B":"https://b.example"},ask=ask)
+        self.assertEqual(result["ordered_portals"],["B","A"])
+
+    async def test_intake_natural_language_and_privacy(self):
+        from .agents.credit.conversation import intake
+        async def model(messages,**kwargs):
+            return {"content":'{"amount":5000,"term_months":12,"purpose":"business"}'}
+        result=await intake("Necesito S/ 5000 para mi negocio en 12 meses",{},ask=model)
+        self.assertTrue(result["ready"])
+        self.assertEqual(result["objective"]["purpose"],"business")
+        async def forbidden(*args,**kwargs): self.fail("Sensitive message reached model")
+        result=await intake("mi DNI es 12345678",{},ask=forbidden)
+        self.assertEqual(result["mode"],"privacy")
+        self.assertFalse(result["ready"])
+
+    async def test_intake_fallback_preserves_context(self):
+        from .agents.credit.conversation import intake
+        async def unavailable(*args,**kwargs): raise TimeoutError()
+        result=await intake("24 meses para un carro",{"amount":15000},ask=unavailable)
+        self.assertEqual(result["objective"],{"amount":15000,"term_months":24,"purpose":"vehicle"})
+        self.assertTrue(result["ready"])
+
+    async def test_market_discovers_unknown_sources(self):
+        from .agents.credit.market import discover_market
+        async def search(query):
+            return [{"url":"https://new.example/credit","title":"New entity"},{"url":"http://bad.example","title":"bad"}]
+        results=await discover_market({"amount":5000},lookup=search)
+        self.assertEqual(len(results),1)
+        self.assertEqual(results[0]["status"],"UNVERIFIED_LEAD")
+
+    async def test_general_credit_intent_is_ready(self):
+        from .agents.credit.conversation import intake
+        async def unavailable(*a,**kw): raise TimeoutError()
+        result=await intake("Necesito un préstamo",{},ask=unavailable)
+        self.assertTrue(result["ready"])
+        self.assertEqual(result["objective"],{})
