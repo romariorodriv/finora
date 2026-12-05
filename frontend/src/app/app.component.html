@@ -69,9 +69,9 @@
             <span>{{dashboard ? dashboard.expenseCount : '—'}} movimientos de gasto registrados</span>
           </div>
           <svg *ngIf="hasDailySpending()" class="sarela-home-sparkline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Tendencia de gastos diarios registrados" role="img">
-            <defs><linearGradient id="sarelaHomeWave" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#d4fa60" stop-opacity=".75"/><stop offset="100%" stop-color="#d4fa60" stop-opacity="0"/></linearGradient></defs>
+            <defs><linearGradient id="sarelaHomeWave" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#00A86B" stop-opacity=".75"/><stop offset="100%" stop-color="#00A86B" stop-opacity="0"/></linearGradient></defs>
             <polygon [attr.points]="'0,100 '+linePoints()+' 100,100'" fill="url(#sarelaHomeWave)"/>
-            <polyline [attr.points]="linePoints()" fill="none" stroke="#d4fa60" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>
+            <polyline [attr.points]="linePoints()" fill="none" stroke="#00A86B" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
           <div *ngIf="!hasDailySpending()" class="sarela-home-feature-empty"><app-icon name="trend" [size]="42"/></div>
         </article>

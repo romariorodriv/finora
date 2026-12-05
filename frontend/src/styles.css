@@ -729,33 +729,33 @@ app-landing .landing-learn-card h3{font-size:21px}
 app-landing .landing-footer nav{gap:12px 18px;flex-wrap:wrap}
 }
 /* Authenticated Sarela: match the live landing / SEO design system. */
-body .app.sarela-home-shell {--ink:#10110f;--muted:#454741;--paper:#fdfcf9;--white:#fff;--line:#dedfd5;--soft:#eff2e5;--mint:#e8ffaf;--green:#537c26;--deep:#10110f;--shadow:0 4px 20px #10110f08;--shadow-raised:0 12px 32px #10110f12;--sarela-lime:#d4fa60;background:var(--paper);color:var(--ink);font-family:Inter,"Segoe UI",system-ui,sans-serif;}
+body .app.sarela-home-shell {--ink:#10110f;--muted:#454741;--paper:#fdfcf9;--white:#fff;--line:#dedfd5;--soft:#edf7f2;--mint:#e0f5eb;--green:#08734c;--deep:#10110f;--shadow:0 4px 20px #10110f08;--shadow-raised:0 12px 32px #10110f12;--sarela-emerald:#00a86b;background:var(--paper);color:var(--ink);font-family:Inter,"Segoe UI",system-ui,sans-serif;}
 body .app.sarela-home-shell .sidebar {background:#fff;border-right:1px solid var(--line);color:var(--ink);}
 body .app.sarela-home-shell .sidebar .logo {color:var(--ink);font-weight:800;letter-spacing:-.075em;}
-body .app.sarela-home-shell .finora-app-ring {background:conic-gradient(from 20deg,#252e20,#171d15 20%,#b3c48c 34%,#eef2de 44%,#7d9356 57%,#1d2919 70%,#252e20);}
+body .app.sarela-home-shell .finora-app-ring {background:conic-gradient(from 20deg,#252e20,#171d15 20%,#8ed5b7 34%,#e0f5eb 44%,#00a86b 57%,#1d2919 70%,#252e20);}
 body .app.sarela-home-shell .finora-app-ring::after {background:#fff;}
 body .app.sarela-home-shell .sidebar-caption,body .app.sarela-home-shell .sidebar-footer .profile small,body .app.sarela-home-shell .sidebar-footer .logout {color:var(--muted);}
 body .app.sarela-home-shell .sidebar nav button,body .app.sarela-home-shell .sidebar .admin-entry,body .app.sarela-home-shell .sidebar-footer .profile b {color:var(--ink);}
 body .app.sarela-home-shell .sidebar nav button:hover,body .app.sarela-home-shell .sidebar .admin-entry:hover {background:var(--soft);color:var(--ink);}
-body .app.sarela-home-shell .sidebar nav button.active,body .app.sarela-home-shell .mobile-nav button.active {background:var(--sarela-lime);color:var(--ink);border-color:transparent;font-weight:750;}
+body .app.sarela-home-shell .sidebar nav button.active,body .app.sarela-home-shell .mobile-nav button.active {background:var(--sarela-emerald);color:var(--ink);border-color:transparent;font-weight:750;}
 body .app.sarela-home-shell .sidebar-footer {border-color:var(--line);}
-body .app.sarela-home-shell .avatar {background:#e8ffaf;color:var(--ink);}
-body .app.sarela-home-shell .primary:not(.danger) {background:var(--sarela-lime);border-color:#c8ed5d;color:#10110f;border-radius:999px;}
-body .app.sarela-home-shell .primary:not(.danger):hover:not(:disabled) {background:#c5f13c;}
+body .app.sarela-home-shell .avatar {background:#e0f5eb;color:var(--ink);}
+body .app.sarela-home-shell .primary:not(.danger) {background:var(--sarela-emerald);border-color:#009660;color:#10110f;border-radius:999px;}
+body .app.sarela-home-shell .primary:not(.danger):hover:not(:disabled) {background:#008b59;color:#fff;}
 body .app.sarela-home-shell .ghost:not(.danger) {border-radius:999px;}
 body .app.sarela-home-shell .sarela-home-feature {background:#10110f;color:#fff;}
 body .app.sarela-home-shell .sarela-home-feature::before {display:none;}
 body .app.sarela-home-shell .sarela-home-hero-label,body .app.sarela-home-shell .sarela-home-feature-text>span {color:#f0f2e8;}
 body .app.sarela-home-shell .sarela-home-feature-text>strong {white-space:normal;overflow-wrap:anywhere;}
-body .app.sarela-home-shell .sarela-home-recommendation,body .app.sarela-home-shell .sarela-feedback-info {background:#eff2e5;border-color:var(--line);}
+body .app.sarela-home-shell .sarela-home-recommendation,body .app.sarela-home-shell .sarela-feedback-info {background:#edf7f2;border-color:var(--line);}
 body .app.sarela-home-shell .sarela-home-metric,body .app.sarela-home-shell .sarela-home-content-row>.finora-home-card,body .app.sarela-home-shell .sarela-ledger-metrics .panel,body .app.sarela-home-shell .sarela-ledger-content>.panel {background:#fff;border-color:var(--line);box-shadow:var(--shadow);}
-body .app.sarela-home-shell .sarela-home-metric-icon,body .app.sarela-home-shell .sarela-home-recent .finora-home-transaction-icon,body .app.sarela-home-shell .sarela-ledger-merchant-icon,body .app.sarela-home-shell .sarela-feedback-info-icon {background:#e8ffaf;color:#253710;}
+body .app.sarela-home-shell .sarela-home-metric-icon,body .app.sarela-home-shell .sarela-home-recent .finora-home-transaction-icon,body .app.sarela-home-shell .sarela-ledger-merchant-icon,body .app.sarela-home-shell .sarela-feedback-info-icon {background:#e0f5eb;color:#075c3c;}
 body .app.sarela-home-shell .finora-home-header h1,body .app.sarela-home-shell .sarela-ledger-heading h1,body .app.sarela-home-shell .sarela-section-header h1,body .app.sarela-home-shell .sarela-home-metric strong,body .app.sarela-home-shell .sarela-ledger-metrics strong,body .app.sarela-home-shell .sarela-home-content-row .finora-home-card-head h2,body .app.sarela-home-shell .sarela-home-recommendation h3 {color:var(--ink);font-weight:800;letter-spacing:-.05em;}
 body .app.sarela-home-shell .finora-home-header p:last-child,body .app.sarela-home-shell .sarela-home-metric>div>span,body .app.sarela-home-shell .sarela-home-recommendation p,body .app.sarela-home-shell .sarela-ledger-heading p:not(.eyebrow),body .app.sarela-home-shell .sarela-feedback-info p {color:var(--muted);}
-body .app.sarela-home-shell .finora-home-kicker,body .app.sarela-home-shell .sarela-ledger-heading .eyebrow,body .app.sarela-home-shell .sarela-home-recommend-title,body .app.sarela-home-shell .finora-home-inline-action {color:#506d1f;}
-body .app.sarela-home-shell .sarela-ledger-chips button.selected,body .app.sarela-home-shell .sarela-rating-options button.selected {background:var(--sarela-lime);color:var(--ink);border-color:#c8ed5d;box-shadow:none;}
+body .app.sarela-home-shell .finora-home-kicker,body .app.sarela-home-shell .sarela-ledger-heading .eyebrow,body .app.sarela-home-shell .sarela-home-recommend-title,body .app.sarela-home-shell .finora-home-inline-action {color:#08734c;}
+body .app.sarela-home-shell .sarela-ledger-chips button.selected,body .app.sarela-home-shell .sarela-rating-options button.selected {background:var(--sarela-emerald);color:var(--ink);border-color:#009660;box-shadow:none;}
 body .app.sarela-home-shell .sarela-ledger-extra {background:var(--soft);border-color:var(--line);}
-body .app.sarela-home-shell .sarela-ledger-metric-label app-icon,body .app.sarela-home-shell .sarela-ledger-card-heading h2 app-icon {color:#506d1f;}
+body .app.sarela-home-shell .sarela-ledger-metric-label app-icon,body .app.sarela-home-shell .sarela-ledger-card-heading h2 app-icon {color:#08734c;}
 body .app.sarela-home-shell .account-entry {width:100%;margin-bottom:14px;}
 body .app.sarela-home-shell .mobile-account {display:none;}
 body .app.sarela-home-shell .account-view {max-width:800px;}

@@ -99,7 +99,7 @@ export class AppComponent implements OnInit, OnDestroy {
   };
   movementPage = 1;
   readonly movementPageSize = 12;
-  private readonly chartColors = ['#0f3d30', '#2f7d62', '#6fc39b', '#b6d7c4', '#dfe8e2'];
+  private readonly chartColors = ['#007d50', '#00a86b', '#65c9a3', '#a6dfc7', '#d7efe4', '#455c55'];
   private readonly merchantColors = ['#173c34', '#5f927d', '#9ec7b2', '#d3e2d9', '#eef2ef', '#c8d4cc'];
 
   constructor(public readonly auth: AuthService, private readonly api: ApiService, private readonly router: Router) {
