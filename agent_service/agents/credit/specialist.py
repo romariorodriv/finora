@@ -11,4 +11,4 @@ def finish(result,amount,consent):
         item["evaluation_reason"]="Canal de consulta personalizada no autorizado o no validado."
     return result
 
-credit=Agent("credit","Investigar información pública de créditos sin solicitar ni contratar préstamos.",discover,finish)
+credit=Agent("credit","Investigar información pública de créditos sin solicitar ni contratar préstamos.",discover,finish,investigate_with_progress=discover)

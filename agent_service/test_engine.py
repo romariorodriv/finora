@@ -32,3 +32,18 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         result=store.finish(store.lookup("alice",job["id"]),100,True)
         self.assertEqual(result["state"],"COMPLETED")
         self.assertNotIn("owner",result)
+
+    async def test_progress_is_reported_and_term_saved(self):
+        async def investigate(): return {"mode":"discovery"}
+        async def with_progress(report):
+            report("Example","INVESTIGATING")
+            report("Example","REVIEWED")
+            return {"mode":"discovery"}
+        registry=Orchestrator()
+        registry.register(Agent("demo","demo",investigate,lambda r,a,c:{**r,"amount":a},with_progress))
+        store=TaskManager(registry)
+        job=store.start("alice","demo")
+        await __import__("asyncio").gather(*store.running)
+        current=store.lookup("alice",job["id"])
+        self.assertEqual(current["activity"],{"Example":"REVIEWED"})
+        self.assertEqual(store.finish(current,100,True,12)["result"]["requested_term_months"],12)

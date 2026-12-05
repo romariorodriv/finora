@@ -8,6 +8,7 @@ class Agent:
     instructions: str
     investigate: Callable[[], Awaitable]
     finish: Callable[[dict,float,bool],dict]
+    investigate_with_progress: Callable | None = None
 
 class Orchestrator:
     def __init__(self):

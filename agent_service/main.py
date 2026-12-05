@@ -33,8 +33,9 @@ def authorized(key):
         raise HTTPException(401,"Unauthorized")
 
 class Finish(BaseModel):
-    amount: float = Field(gt=0, le=1000000, allow_inf_nan=False)
+    amount: float = Field(ge=0.01, le=1000000, allow_inf_nan=False)
     consent: bool
+    term_months: int | None = Field(default=None, ge=1, le=120)
 
 @app.post("/internal/v1/credit/jobs")
 async def start_job(x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
@@ -58,7 +59,7 @@ async def get_job(job_id: str, x_sarela_agent_key: str = Header(default=""), x_s
 async def finish_job(job_id: str, body: Finish, x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
     authorized(x_sarela_agent_key)
     try:
-        return workflow.finish(workflow.lookup(x_sarela_owner,job_id),body.amount,body.consent)
+        return workflow.finish(workflow.lookup(x_sarela_owner,job_id),body.amount,body.consent,body.term_months)
     except KeyError:
         raise HTTPException(404,"Job not found")
     except ValueError:

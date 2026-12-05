@@ -1,0 +1,2 @@
+# Credit workspace
+Reusable two-panel Angular workspace. Guided questions (not LLM chat) collect amount and desired term before public discovery. Real per-portal states are reported from Python callbacks. Term is optional for legacy clients, stored in temporary result only; neither term nor amount is used to filter offers or sent to lenders. No personalized eligibility. Task state remains in RAM. Deploy Python and Spring before frontend. Run Python unit tests, Maven tests/package and Angular build; verify mobile and credit flow, Gmail regression. No new DB migration.

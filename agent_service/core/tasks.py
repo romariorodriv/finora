@@ -24,7 +24,10 @@ class TaskManager:
 
     async def run(self,job,agent):
         try:
-            result=await asyncio.wait_for(agent.investigate(),timeout=150)
+            def report(name,status):
+                job["activity"][name]=status
+            investigation=agent.investigate_with_progress(report) if agent.investigate_with_progress else agent.investigate()
+            result=await asyncio.wait_for(investigation,timeout=150)
             job["result"]=result
             job["state"]="WAITING_DATA" if result.get("mode")=="discovery" else "FAILED"
         except asyncio.CancelledError:
@@ -40,7 +43,7 @@ class TaskManager:
             raise ValueError("Invalid owner or agent busy")
         agent=self.orchestrator.get(agent_name)
         key=secrets.token_urlsafe(24)
-        job={"id":key,"owner":owner,"agent":agent_name,"created":time.monotonic(),"state":"INVESTIGATING"}
+        job={"id":key,"owner":owner,"agent":agent_name,"created":time.monotonic(),"state":"INVESTIGATING","activity":{}}
         self.jobs[key]=job
         task=asyncio.create_task(self.run(job,agent))
         self.running.add(task)
@@ -54,10 +57,12 @@ class TaskManager:
             raise KeyError(key)
         return job
 
-    def finish(self,job,amount,consent):
+    def finish(self,job,amount,consent,term_months=None):
         if job["state"]!="WAITING_DATA" or not consent:
             raise ValueError("Invalid state")
         agent=self.orchestrator.get(job.get("agent","credit"))
         job["result"]=agent.finish(copy.deepcopy(job["result"]),amount,consent)
+        if term_months is not None:
+            job["result"]["requested_term_months"]=term_months
         job["state"]="COMPLETED"
         return self.view(job)

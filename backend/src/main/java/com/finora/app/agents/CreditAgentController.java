@@ -39,7 +39,7 @@ public class CreditAgentController {
   }
 
   public record Finish(@NotNull @DecimalMin("0.01") @DecimalMax("1000000") java.math.BigDecimal amount,
-      @AssertTrue boolean consent) {}
+      @AssertTrue boolean consent, @Min(1) @Max(120) @com.fasterxml.jackson.annotation.JsonProperty("term_months") Integer termMonths) {}
   @PostMapping("/jobs")
   public ResponseEntity<?> start(Authentication auth) { return job(auth, "", HttpMethod.POST, null); }
   @GetMapping("/jobs/{id}")

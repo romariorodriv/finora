@@ -98,7 +98,17 @@ async def bounded_inspect(browser, bank, url):
                 "error_code": "BROWSER_ERROR", "fields": []}
 
 
-async def _discover():
+async def _discover(progress=None):
+    def report(bank,status):
+        if progress:
+            progress(bank,status)
+    for bank in BANKS:
+        report(bank,"PENDING")
+    async def inspect_with_progress(browser,bank,url):
+        report(bank,"INVESTIGATING")
+        result=await bounded_inspect(browser,bank,url)
+        report(bank,"UNAVAILABLE" if result["status"]=="ERROR" else "REVIEWED")
+        return result
     async with async_playwright() as p:
         visible = os.getenv("SARELA_AGENT_VISIBLE", "").lower() in ("1", "true")
         browser = await p.chromium.launch(headless=not visible)
@@ -107,7 +117,7 @@ async def _discover():
             results = []
             entries = list(BANKS.items())
             for offset in range(0, len(entries), 2):
-                results.extend(await asyncio.gather(*(bounded_inspect(browser, bank, url)
+                results.extend(await asyncio.gather(*(inspect_with_progress(browser, bank, url)
                     for bank, url in entries[offset:offset+2])))
         finally:
             await browser.close()
@@ -121,9 +131,9 @@ async def _discover():
     }
 
 
-async def discover():
+async def discover(progress=None):
     if _discovery_lock.locked():
         return {"mode": "busy", "results": [], "candidate_requirements": [], "offers_verified": 0,
                 "message": "Hay una investigación en curso. Intenta nuevamente."}
     async with _discovery_lock:
-        return await _discover()
+        return await _discover(progress)
