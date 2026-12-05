@@ -32,7 +32,7 @@ import {
   selector: 'app-root',
   imports: [CommonModule, FormsModule, IconComponent, FocusTrapDirective, LandingComponent, RouterOutlet, CreditAgentComponent],
   templateUrl: './app.component.html',
-  styleUrls: ['./dashboard/dashboard.styles.css', './app.component.css']
+  styleUrls: ['./dashboard/dashboard.styles.css', './app.component.css', './agents/agent-workspace.styles.css']
 })
 export class AppComponent implements OnInit, OnDestroy {
   view: 'dashboard' | 'movements' | 'import' | 'feedback' | 'admin' | 'credit' | 'agents' | 'ai' | 'activity' | 'goals' = 'dashboard';
