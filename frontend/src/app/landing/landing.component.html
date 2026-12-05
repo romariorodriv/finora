@@ -10,20 +10,19 @@
             <a href="#como-funciona">Cómo funciona</a>
         </nav>
         <button class="google-button nav-google" type="button" (click)="accessRequested.emit('login')"><img
-                src="images/google-mark.svg" width="20" height="20" alt="">Continuar con Google</button>
+                src="images/google-mark.svg" width="20" height="20" alt="">Iniciar sesión</button>
     </div>
 </header>
 <main id="landing-content" tabindex="-1">
     <section class="hero section-wrap" id="inicio" aria-labelledby="hero-title">
         <div class="hero-copy">
             <p class="eyebrow-pill">INTELIGENCIA FINANCIERA · ACCESO PILOTO</p>
-            <h1 id="hero-title">Tu dinero. Tus decisiones.<span>Nuestras herramientas de IA.</span></h1>
-            <p class="hero-description">Organiza tus gastos, investiga alternativas de crédito en Perú y aprende a tomar decisiones financieras con mayor claridad.</p>
+            <h1 id="hero-title">Tu dinero, más claro.<span>Tus decisiones, más inteligentes.</span></h1>
+            <p class="hero-description">Registra tus gastos e ingresos, investiga condiciones públicas de créditos en Perú y planifica tu presupuesto con herramientas sencillas.</p>
             <div class="hero-actions"><button class="google-button primary" type="button"
                     (click)="accessRequested.emit('register')"><img src="images/google-mark.svg" width="24" height="24"
-                        alt="">Continuar con Google</button><a class="secondary-button" href="#como-funciona">Ver cómo
-                    funciona</a></div>
-            <p class="consent-note"><app-icon name="lock" [size]="18" />Tú decides cuándo conectar Gmail.</p>
+                        alt="">Continuar con Google</button><a class="secondary-button" href="#productos">Ver productos</a></div>
+            <p class="consent-note"><app-icon name="lock" [size]="18" />Acceso anticipado · Marcha blanca</p>
         </div>
         <!-- Product illustration built in code; decorative assets can be replaced independently. -->
         <figure class="hero-art" aria-labelledby="hero-preview-caption">
@@ -39,18 +38,18 @@
     </div>
     <section class="how-section section-wrap" id="productos" aria-labelledby="how-title">
         <p class="landing-section-eyebrow">EXPLORA SARELA</p>
-        <h2 id="how-title">Nuestras herramientas a tu disposición.</h2>
-        <p class="landing-section-lead">Explora nuestras herramientas disponibles y el nuevo piloto de investigación de créditos.</p>
+        <h2 id="how-title">Productos disponibles</h2>
+        <p class="landing-section-lead">Tres herramientas para organizar tu dinero y tomar decisiones con más información.</p>
         <div class="steps-grid">
             <article class="step"><img src="images/sarela-calm-desk-640.webp" width="640" height="427" loading="lazy" alt="" style="width:100%;height:auto;aspect-ratio:640/427;object-fit:cover;border-radius:14px"><span class="step-icon"><app-icon name="user" [size]="30" /></span><span
                     class="step-index">01</span>
-                <h3>Mis finanzas</h3>
-                <p>Revisa los gastos detectados y organízalos por comercio y categoría.</p>
+                <h3>Mis Finanzas</h3>
+                <p>Registra tus ingresos y gastos y revisa tus movimientos por categoría.</p>
                 <a class="landing-card-link" href="/mis-finanzas.html" aria-label="Conocer Mis Finanzas">Conocer Mis Finanzas <span aria-hidden="true">→</span></a>
             </article>
             <article class="step"><img src="images/credit-illustration.svg" width="640" height="427" loading="lazy" alt="" style="width:100%;height:auto;aspect-ratio:640/427;object-fit:cover;border-radius:14px"><span class="step-icon"><app-icon name="wallet" [size]="30" /></span><span
                     class="step-index">02</span>
-                <h3>Sarela Credit · Piloto</h3>
+                <h3>Sarela Credit</h3><small class="product-status">Acceso piloto</small>
                 <p>Investiga condiciones públicas de créditos, requisitos y fuentes oficiales. No evalúa tu elegibilidad ni solicita préstamos.</p>
                 <a class="landing-card-link" href="/sarela-credit.html" aria-label="Conocer Sarela Credit">Conocer Sarela Credit <span aria-hidden="true">→</span></a>
             </article>
@@ -66,14 +65,14 @@
         <div class="landing-process-heading">
             <p class="landing-section-eyebrow">SIN COMPLICACIONES</p>
             <h2 id="process-title">Cómo funciona Sarela</h2>
-            <p class="landing-section-lead">Inicia sesión y decide si quieres conectar Gmail. Son permisos diferentes.</p>
+            <p class="landing-section-lead">Explora las herramientas de Sarela a tu ritmo. Las calculadoras no requieren una cuenta.</p>
         </div>
         <div class="landing-process-grid">
             <div><span>01</span><h3>Entra con Google</h3><p>Crea tu espacio financiero personal.</p></div>
-            <div><span>02</span><h3>Elige una herramienta</h3><p>Investiga créditos o conecta Gmail opcionalmente para reconocer notificaciones financieras compatibles.</p></div>
+            <div><span>02</span><h3>Elige una herramienta</h3><p>Registra movimientos o investiga condiciones públicas de crédito.</p></div>
             <div><span>03</span><h3>Revisa tus resultados</h3><p>Consulta tus gastos o las fuentes públicas de crédito. Comparte tu opinión desde la aplicación.</p></div>
         </div>
-        <p class="flow-note"><app-icon name="info" [size]="21" /><span>Conectarlo es opcional. Google concede acceso de lectura al buzón para identificar notificaciones financieras compatibles; no hay conexión bancaria directa ni garantía de que todos los gastos aparezcan.</span></p>
+        <p class="flow-note"><app-icon name="info" [size]="21" /><span>Credit investiga información pública. No concede préstamos ni evalúa tu elegibilidad.</span></p>
         <a class="landing-inline-link" href="/como-funciona.html">Conocer el funcionamiento y los límites <span aria-hidden="true">→</span></a>
     </section>
     <section class="benefit-section section-wrap" id="beneficios" aria-labelledby="benefit-title">
@@ -84,7 +83,7 @@
             <figcaption id="benefit-caption">Vista ilustrativa · Datos de ejemplo</figcaption>
         </figure>
         <div class="benefit-copy">
-            <h2 id="benefit-title">Reconoce tus gastos. Recupera el control.</h2>
+            <h2 id="benefit-title">Organiza tus gastos. Recupera el control.</h2>
             <p>Movimientos organizados por comercio y categoría.</p>
             <ul class="benefit-categories">
                 <li><app-icon name="utensils" [size]="25" /><span>Alimentación</span></li>
@@ -103,12 +102,11 @@
                 (click)="accessRequested.emit('register')">Conocer Sarela<app-icon name="arrow" [size]="23" /></button>
         </section>
         <section class="permission-card" aria-labelledby="permission-title">
-            <h2 id="permission-title">El permiso lo tienes tú.</h2>
-            <div class="permission-detail"><span class="permission-icon"><app-icon name="mail" [size]="28" /></span>
-                <p>Google concede lectura de todo tu buzón; Sarela busca notificaciones financieras compatibles.<br>Sin
-                    conexión directa a tu banco.</p>
+            <h2 id="permission-title">Tu información, con cuidado.</h2>
+            <div class="permission-detail"><span class="permission-icon"><app-icon name="shield" [size]="28" /></span>
+                <p>Registra tus movimientos manualmente. Consulta las condiciones y el tratamiento de tus datos antes de usar Sarela.</p>
             </div>
-            <p class="limits-note"><app-icon name="info" [size]="21" />No todos tus gastos llegan por correo.</p><a
+            <p class="limits-note"><app-icon name="info" [size]="21" />No somos una entidad financiera.</p><a
                 class="privacy-link" href="/privacidad.html">Cómo cuidamos tu información<app-icon name="upRight"
                     [size]="15" /></a>
         </section>

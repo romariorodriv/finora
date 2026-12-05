@@ -75,7 +75,7 @@ try{
       try{data=JSON.parse(result[1].replace(/&quot;/g,'"').replace(/&amp;/g,'&'));}catch{problems.push(item.path+': invalid runtime report');continue;}
       if(data.h1!==1)problems.push(item.path+': wrong H1 count');
       if(!data.learn||!data.calculators)problems.push(item.path+': missing public navigation');
-      if(data.lime!=='#d4fa60')problems.push(item.path+': landing palette not used');
+      if(data.lime!=='#006b47')problems.push(item.path+': landing palette not used');
       if(data.scroll>data.width+3)problems.push(item.path+': horizontal overflow '+data.scroll+'/'+data.width);
       if(item.expect&&(!data.result.includes(item.expect)||data.fields===0))problems.push(item.path+': calculator returned incorrect initial result '+data.result);
       console.log('QA '+item.path+' viewport='+data.width+' scroll='+data.scroll+' result='+data.result.slice(0,80));

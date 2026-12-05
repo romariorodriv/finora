@@ -24,7 +24,7 @@ describe('Public Sarela landing and access flow', () => {
   afterEach(()=>history.replaceState({},'',previousUrl));
   it('shows the landing before access and does not request private data',()=>{
     expect(root().querySelector('app-landing')).not.toBeNull();expect(root().querySelector('.auth')).toBeNull();
-    expect(root().querySelector('h1')?.textContent).toContain('Tu dinero. Tus decisiones.');
+    expect(root().querySelector('h1')?.textContent).toContain('Tu dinero, más claro.');
     expect(services.api.dashboard).not.toHaveBeenCalled();
     expect(root().querySelector('app-landing')?.textContent).not.toContain('S/ 3,240');
   });
@@ -81,13 +81,14 @@ describe('Public Sarela landing and access flow', () => {
     expect(root().querySelector('.dashboard-view')).not.toBeNull();
     fixture.componentInstance.logout();fixture.detectChanges();expect(root().querySelector('app-landing')).not.toBeNull();
   });
-  it('provides working section anchors, legal links and honest Gmail and pricing copy',()=>{
+  it('provides working section anchors, legal links and honest pilot and pricing copy',()=>{
     for(const link of Array.from(root().querySelectorAll<HTMLAnchorElement>('app-landing a[href^="#"]'))) {
       expect(root().querySelector(link.getAttribute('href')!)).withContext(link.textContent||'anchor').not.toBeNull();
     }
     expect(root().querySelector('#precio')?.textContent).toContain('El precio se anunciará antes de cualquier cobro');
-    expect(root().querySelector('.flow-note')?.textContent).toContain('Conectarlo es opcional');
-    expect(root().querySelector('.permission-card')?.textContent).toContain('No todos tus gastos llegan por correo');
+    expect(root().querySelector('.flow-note')?.textContent).toContain('No concede préstamos');
+    expect(root().querySelector('.permission-card')?.textContent).toContain('manualmente');
+    expect(root().querySelector('app-landing')?.textContent).not.toMatch(/Gmail/i);
     expect(root().querySelector('a[href="/privacidad.html"]')).not.toBeNull();
     expect(root().querySelector('a[href="/terminos.html"]')).not.toBeNull();
     expect(root().querySelectorAll('figcaption').length).toBe(2);
