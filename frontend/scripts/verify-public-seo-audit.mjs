@@ -28,7 +28,7 @@ check(sitemapPaths.every(x=>x.startsWith(canonicalHost+'/')),'Sitemap contains e
 check(sitemapPaths.length===files.length+1,'Sitemap must include home and every indexable public page exactly once');
 check(sitemapPaths.includes(canonicalHost+'/'),'Sitemap must include home');
 check(!sitemap.includes('404.html'),'404 must not be in sitemap');
-check(css.includes('--lime:#006b47') && css.includes('--bg:#ffffff') && css.includes('--ink:#0c1424'),'Public CSS must match Angular landing identity');
+check(css.includes('--lime:#0c1a30') && css.includes('--bg:#ffffff') && css.includes('--ink:#0b0b0b') && css.includes('--brand:#00a86b'),'Public CSS must match Angular landing identity');
 check(css.includes('@media(max-width:680px)'),'Mobile responsive rules missing');
 check(index.includes('<title>Sarela |'),'Sarela home title must retain brand');
 check(index.includes('og:image'),'Homepage social image missing');
