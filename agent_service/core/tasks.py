@@ -55,7 +55,7 @@ class TaskManager:
         return job
 
     def finish(self,job,amount,consent):
-        if job["state"]!="WAITING_DATA":
+        if job["state"]!="WAITING_DATA" or not consent:
             raise ValueError("Invalid state")
         agent=self.orchestrator.get(job.get("agent","credit"))
         job["result"]=agent.finish(copy.deepcopy(job["result"]),amount,consent)
