@@ -1,0 +1,33 @@
+/* Authenticated shell only. Tokens match the approved public landing. */
+:host .app.sarela-home-shell {
+ --ink:#0B0B0B; --muted:#4A4A4A; --paper:#F8F9FA; --white:#FFFFFF;
+ --line:#E5E7EB; --soft:#E5F2EA; --mint:#E5F2EA; --green:#007A4D; --deep:#0C1A30;
+ --brand:#00A86B; --shadow:0 4px 20px #0c1a3008;
+ background:var(--paper); color:var(--ink); font-family:Inter,"Segoe UI",system-ui,sans-serif;
+}
+:host .app.sarela-home-shell .sidebar {background:#fff;border-right:1px solid var(--line);color:var(--ink)}
+:host .app.sarela-home-shell .sidebar .logo,:host .app.sarela-home-shell .mobile-brand {color:var(--ink);font-weight:800;letter-spacing:-.07em}
+:host .app.sarela-home-shell .finora-app-ring {background:none;border:7px solid var(--green);border-radius:50%;transform:none;width:29px;height:29px;flex-basis:29px}
+:host .app.sarela-home-shell .finora-app-ring::after {display:none}
+:host .app.sarela-home-shell .sidebar-caption,:host .app.sarela-home-shell .sidebar-footer .profile small,:host .app.sarela-home-shell .sidebar-footer .logout {color:var(--muted)}
+:host .app.sarela-home-shell .sidebar nav button,:host .app.sarela-home-shell .sidebar .admin-entry,:host .app.sarela-home-shell .sidebar-footer .profile b {color:var(--ink)}
+:host .app.sarela-home-shell .sidebar nav button app-icon {color:var(--green)}
+:host .app.sarela-home-shell .sidebar nav button:hover,:host .app.sarela-home-shell .sidebar .admin-entry:hover {background:var(--soft);color:var(--deep)}
+:host .app.sarela-home-shell .sidebar nav button.active,:host .app.sarela-home-shell .mobile-nav button.active {background:var(--soft);color:var(--green);border-color:transparent;font-weight:750}
+:host .app.sarela-home-shell .sidebar-footer {border-color:var(--line)}
+:host .app.sarela-home-shell .sidebar-footer .avatar,:host .app.sarela-home-shell .sarela-home-heading-actions .avatar {background:var(--mint);color:var(--green)}
+:host .app.sarela-home-shell .primary:not(.danger),:host .app.sarela-home-shell .agent-primary {background:var(--green);color:#fff;border:1px solid var(--green);border-radius:10px}
+:host .app.sarela-home-shell .primary:not(.danger):hover,:host .app.sarela-home-shell .agent-primary:hover {background:var(--deep);border-color:var(--deep)}
+:host .app.sarela-home-shell .agent-secondary,:host .app.sarela-home-shell .ghost:not(.danger) {border-radius:10px}
+:host .app.sarela-home-shell .agent-home-intro {background:#fff;border-color:var(--line)}
+:host .app.sarela-home-shell .agent-hero-symbol {background:var(--deep);color:#A7E4C4}
+:host .app.sarela-home-shell .sarela-home-feature {background:var(--deep);color:#fff}
+:host .app.sarela-home-shell .sarela-home-feature::before {display:none}
+:host .app.sarela-home-shell .sarela-home-feature-text>strong {white-space:normal;overflow-wrap:anywhere}
+:host .app.sarela-home-shell .sarela-home-recommendation,:host .app.sarela-home-shell .sarela-feedback-info {background:var(--soft);border-color:var(--line)}
+:host .app.sarela-home-shell .sarela-home-metric,:host .app.sarela-home-shell .sarela-home-content-row>.finora-home-card,:host .app.sarela-home-shell .sarela-ledger-metrics .panel,:host .app.sarela-home-shell .sarela-ledger-content>.panel,:host .app.sarela-home-shell .agent-card {background:#fff;border-color:var(--line);box-shadow:var(--shadow)}
+:host .app.sarela-home-shell .sarela-home-metric-icon,:host .app.sarela-home-shell .sarela-home-recent .finora-home-transaction-icon,:host .app.sarela-home-shell .sarela-ledger-merchant-icon,:host .app.sarela-home-shell .agent-icon,:host .app.sarela-home-shell .sarela-feedback-info-icon {background:var(--mint);color:var(--green)}
+:host .app.sarela-home-shell .finora-home-header h1,:host .app.sarela-home-shell .sarela-ledger-heading h1,:host .app.sarela-home-shell .sarela-section-header h1,:host .app.sarela-home-shell .sarela-home-metric strong,:host .app.sarela-home-shell .sarela-home-content-row .finora-home-card-head h2 {color:var(--ink);font-weight:800;letter-spacing:-.04em}
+:host .app.sarela-home-shell .finora-home-kicker,:host .app.sarela-home-shell .finora-home-inline-action,:host .app.sarela-home-shell .agent-kicker,:host .app.sarela-home-shell .agent-link {color:var(--green)}
+:host .app.sarela-home-shell .sarela-ledger-chips button.selected {background:var(--green);border-color:var(--green);color:white}
+@media(max-width:600px){:host .app.sarela-home-shell .sarela-home-feature-text>strong {font-size:clamp(28px,9vw,40px)}}

@@ -32,7 +32,7 @@ import {
   selector: 'app-root',
   imports: [CommonModule, FormsModule, IconComponent, FocusTrapDirective, LandingComponent, RouterOutlet, CreditAgentComponent],
   templateUrl: './app.component.html',
-  styleUrls: ['./dashboard/dashboard.styles.css', './app.component.css', './agents/agent-workspace.styles.css']
+  styleUrls: ['./dashboard/dashboard.styles.css', './app.component.css', './agents/agent-workspace.styles.css', './dashboard/dashboard-theme.css']
 })
 export class AppComponent implements OnInit, OnDestroy {
   view: 'dashboard' | 'movements' | 'import' | 'feedback' | 'admin' | 'credit' | 'agents' | 'ai' | 'activity' | 'goals' | 'privacy' = 'dashboard';
@@ -59,7 +59,9 @@ export class AppComponent implements OnInit, OnDestroy {
   authMode: 'login' | 'register' = 'login';
   linkRequired = false;
   linkPassword = '';
-  get gmailEnabled(): boolean { return !!this.gmail && this.gmail.status !== 'DISABLED'; }
+  // Temporary frontend rollout gate; backend availability is still required when enabled.
+  readonly gmailRolloutEnabled = false;
+  get gmailEnabled(): boolean { return this.gmailRolloutEnabled && !!this.gmail && this.gmail.status !== 'DISABLED'; }
   gmailConsentOpen = false;
   gmailConsentLoading = false;
   gmailJobError = '';
@@ -120,7 +122,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if (authResult === 'failed') this.error = 'No pudimos verificar el acceso con Google. Intenta nuevamente.';
     if (authResult === 'cancelled') this.error = 'No autorizaste el acceso. Puedes intentarlo cuando quieras.';
     if (location.pathname === '/admin') this.view = 'admin';
-    if (gmailResult) {
+    if (this.gmailRolloutEnabled && gmailResult) {
       // Defer presentation until the server confirms availability.
       this.pendingGmailResult = gmailResult;
     }
@@ -568,6 +570,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   private loadGmail(): void {
+    if (!this.gmailRolloutEnabled) return;
     this.api.gmailStatus().subscribe({
       next: status => {
         this.gmail = status;
