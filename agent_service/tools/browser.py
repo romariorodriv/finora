@@ -7,7 +7,7 @@ from ..core.tools import Tool,ToolRegistry
 
 SYSTEM="Investigate public credit requirements. Select informational links only. Never submit applications or infer approval."
 
-async def explore(page, origin, read_fields):
+async def explore(page, origin):
     links=await page.locator("a[href]").evaluate_all("""els => els.slice(0,200).map(e=>({url:e.href,label:(e.innerText||'').trim().slice(0,120)}))""")
     links=[x for x in links if allowed_link(x["url"],origin) and any(w in x["label"].lower() for w in ("préstamo","prestamo","crédito","credito","requisitos"))][:12]
     if not links:

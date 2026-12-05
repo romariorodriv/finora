@@ -67,10 +67,8 @@ async def inspect(browser, bank, url):
             except (Error, asyncio.TimeoutError):
                 result["inspection_partial"] = True
         result["fields"] = result["fields"][:60]
-        async def read_fields(target):
-            return await target.evaluate(FIELD_SCRIPT)
         if not result["fields"] or all(f["type"] in ("checkbox","search","range") for f in result["fields"]):
-            extra, state = await explore(page, url, read_fields)
+            extra, state = await explore(page, url)
             result["fields"] = (result["fields"] + extra)[:60]
             result["tool_status"] = state
     except TimeoutError:

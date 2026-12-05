@@ -57,7 +57,6 @@ export class AppComponent implements OnInit, OnDestroy {
   savingTransaction = false;
   deletingTransactionIds = new Set<number>();
   authMode: 'login' | 'register' = 'login';
-  readonly showDevTools = false;
   linkRequired = false;
   linkPassword = '';
   gmailConsentOpen = false;
@@ -71,11 +70,6 @@ export class AppComponent implements OnInit, OnDestroy {
   private autoOpenSummary = false;
   txForm: TransactionRequest = this.emptyTransaction();
   editingId: number | null = null;
-  importForm = {
-    date: '',
-    sender: 'notificaciones@bcp.com.pe',
-    content: 'Realizaste un consumo de S/ 38.90 en Rappi con tu tarjeta BCP.'
-  };
   feedbackForm: FeedbackRequest = this.emptyFeedback();
   feedbackSubmitting = false;
   feedbackSubmitted = false;
@@ -89,7 +83,6 @@ export class AppComponent implements OnInit, OnDestroy {
   toast = '';
   syncingGmail = false;
   gmailUpdateStatus = '';
-  selectedSpendingRange: 7 | 30 = 30;
   selectedCategory?: CategoryDetailResponse;
   selectedMerchant?: MerchantDetailResponse;
   loadingCategory = false;
@@ -268,16 +261,6 @@ export class AppComponent implements OnInit, OnDestroy {
     this.txForm = this.emptyTransaction();
   }
 
-  importEmail(): void {
-    this.api.importBankEmail(this.importForm.sender, this.importForm.content, this.importForm.date).subscribe({
-      next: r => {
-        this.showToast(`Gasto importado con ${Math.round(r.confidence * 100)}% de confianza`);
-        this.loadDashboard();
-      },
-      error: e => this.showToast(this.message(e))
-    });
-  }
-
   connectGmail(): void { this.gmailConsentOpen = true; }
 
   dismissGmailConsent(): void {
@@ -351,10 +334,6 @@ export class AppComponent implements OnInit, OnDestroy {
     });
   }
 
-  openFeedback(): void {
-    this.go('feedback');
-  }
-
   money(value: number | string | undefined, currency?: string): string {
     const unit=currency||this.dashboard?.currency||'PEN';
     const amount=Number(value||0);
@@ -363,16 +342,12 @@ export class AppComponent implements OnInit, OnDestroy {
     try{return new Intl.NumberFormat('es-PE',{style:'currency',currency:unit}).format(amount);}catch{return `${amount} ${unit}`;}
   }
 
-  selectSpendingRange(range: 7 | 30): void {
-    this.selectedSpendingRange = range;
-  }
-
   hasDailySpending(): boolean {
     return Boolean(this.dashboard && this.dashboard.expenses > 0 && Object.keys(this.dashboard.daily).length > 0);
   }
 
   dailyPoints(): DailySpendingPoint[] {
-    return calculateDailySpending(this.dashboard?.daily ?? {}, this.selectedSpendingRange);
+    return calculateDailySpending(this.dashboard?.daily ?? {}, 30);
   }
 
   linePoints(): string {
@@ -461,10 +436,6 @@ export class AppComponent implements OnInit, OnDestroy {
     this.closeDrawer();
   }
 
-  transactionCount(): number {
-    return this.dashboard?.expenseCount ?? 0;
-  }
-
   averageTicket(): number {
     return this.dashboard?.averageTicket ?? 0;
   }
@@ -517,12 +488,6 @@ export class AppComponent implements OnInit, OnDestroy {
     return tx.merchant?.trim() || tx.description;
   }
 
-  movementTypeLabel(type: string): string {
-    const labels: Record<string, string> = { EXPENSE: 'Gasto', INCOME: 'Ingreso', TRANSFER: 'Transferencia',
-      SAVINGS_WITHDRAWAL: 'Retiro de ahorro', SAVINGS_DEPOSIT: 'Aporte al ahorro', CASH_WITHDRAWAL: 'Retiro en efectivo', REFUND: 'Devolución' };
-    return labels[type] || type;
-  }
-
   movementDate(date: string): string {
     return new Intl.DateTimeFormat('es-PE', { day: 'numeric', month: 'short' })
       .format(new Date(`${date}T12:00:00`));
@@ -548,12 +513,6 @@ export class AppComponent implements OnInit, OnDestroy {
     if (!month || !/^\d{4}-\d{2}$/.test(month)) return 'Este mes';
     return new Intl.DateTimeFormat('es-PE', { month: 'long', year: 'numeric' }).format(new Date(`${month}-15T12:00:00`));
   }
-
-  recurringTotal(): number {
-    return (this.dashboard?.recurring ?? []).reduce((total, tx) => total + Number(tx.amount), 0);
-  }
-
-  dailyPeak(): number { return Math.max(...this.dailyPoints().map(point => point.value), 0); }
 
   private loadApp(): void {
     this.auth.refreshCurrent().subscribe({next:()=>{if(new URLSearchParams(location.search).get('returnUrl')==='/admin'&&this.auth.isAdmin)void this.router.navigateByUrl('/admin');},error:()=>{}});
@@ -737,16 +696,4 @@ export class AppComponent implements OnInit, OnDestroy {
     return error?.error?.message || 'Algo salio mal. Intenta nuevamente.';
   }
 
-  private authMessage(error: any, mode: 'login' | 'register'): string {
-    if (error?.status === 0) {
-      return 'No pudimos conectarnos con Sarela. Intenta nuevamente.';
-    }
-    if (mode === 'login' && error?.status === 401) {
-      return 'No pudimos iniciar sesion. Revisa tu correo y contrasena.';
-    }
-    if (mode === 'register' && (error?.status === 409 || error?.error?.code === 'EMAIL_ALREADY_REGISTERED')) {
-      return 'Ya existe una cuenta con este correo.';
-    }
-    return 'Algo salio mal. Intenta nuevamente.';
-  }
 }

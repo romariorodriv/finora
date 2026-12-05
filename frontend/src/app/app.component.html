@@ -276,12 +276,6 @@
       <div class="update-summary" *ngIf="syncResult && (syncResult.status==='COMPLETED' || syncResult.status==='PARTIAL')">
         Encontramos {{ syncResult.transactionsCreated }} movimientos nuevos. Omitimos {{ syncResult.duplicatesSkipped }} que ya estaban registrados.
       </div>
-      <form class="panel dev-tools" *ngIf="showDevTools" (ngSubmit)="importEmail()">
-        <h3>Herramienta interna de detección</h3><label>Fecha verificada<input type="date" name="verifiedDate" [(ngModel)]="importForm.date" required></label>
-        <label>Remitente <input name="sender" [(ngModel)]="importForm.sender"></label>
-        <label>Contenido <textarea name="content" rows="6" [(ngModel)]="importForm.content"></textarea></label>
-        <button class="primary" type="submit">Revisar movimiento</button>
-      </form>
     </section>
 
     <section *ngIf="view === 'agents'" class="view agent-space">
