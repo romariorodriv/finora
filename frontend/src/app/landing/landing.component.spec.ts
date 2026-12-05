@@ -24,7 +24,7 @@ describe('Public Sarela landing and access flow', () => {
   afterEach(()=>history.replaceState({},'',previousUrl));
   it('shows the landing before access and does not request private data',()=>{
     expect(root().querySelector('app-landing')).not.toBeNull();expect(root().querySelector('.auth')).toBeNull();
-    expect(root().querySelector('h1')?.textContent).toContain('¿En qué se fue');
+    expect(root().querySelector('h1')?.textContent).toContain('Tu dinero. Tus decisiones.');
     expect(services.api.dashboard).not.toHaveBeenCalled();
     expect(root().querySelector('app-landing')?.textContent).not.toContain('S/ 3,240');
   });
@@ -95,7 +95,7 @@ describe('Public Sarela landing and access flow', () => {
   });
   it('lets visitors discover products, calculators, Learn and how Sarela works',()=>{
     const landing=root().querySelector('app-landing') as HTMLElement;
-    for (const href of ['/mis-finanzas.html','/suscripciones.html','/calculadoras.html','/aprende.html']) {
+    for (const href of ['/mis-finanzas.html','/sarela-credit.html','/suscripciones.html','/calculadoras.html','/aprende.html']) {
       expect(landing.querySelector('a[href="'+href+'"]')).withContext(href).not.toBeNull();
     }
     expect(landing.querySelector('#productos .steps-grid')).not.toBeNull();
@@ -110,7 +110,7 @@ describe('Public Sarela landing and access flow', () => {
     const googleMarks=images.filter(image=>image.getAttribute('src')?.includes('google-mark.svg'));
     const learnImages=images.filter(image=>image.closest('.landing-learn-card'));
     expect(googleMarks.length).toBe(3);
-    expect(learnImages.length).toBe(2);
+    expect(learnImages.length).toBe(3);
     // Browser defers off-screen loading=lazy images; decode only eagerly loaded Google icons.
     await Promise.all(googleMarks.map(image=>image.decode()));
     for(const image of googleMarks) expect(image.naturalWidth).toBeGreaterThan(0);

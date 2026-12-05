@@ -13,6 +13,7 @@ const checks = [
   ['products section', /id="productos"/i.test(root)],
   ['how it works section', /id="como-funciona"/i.test(root)],
   ['learning section', /id="aprende"/i.test(root)],
+  ['Credit link', /href="\/sarela-credit\.html"/i.test(root)],
   ['Mis Finanzas link', /href="\/mis-finanzas\.html"/i.test(root)],
   ['Suscripciones link', /href="\/suscripciones\.html"/i.test(root)],
   ['Calculadoras link', /href="\/calculadoras\.html"/i.test(root)],
@@ -23,7 +24,7 @@ const checks = [
   ['component styles in initial HTML', /<style\b[^>]*>[\s\S]*?<\/style>/i.test(index)]
 ];
 for (const [name, ok] of checks) if (!ok) failures.push(name);
-for (const file of ['index.html', 'mis-finanzas.html','suscripciones.html','calculadoras.html','aprende.html','como-funciona.html','seguridad.html','guia-control-de-gastos.html']) {
+for (const file of ['index.html', 'sarela-credit.html', 'mis-finanzas.html','suscripciones.html','calculadoras.html','aprende.html','como-funciona.html','seguridad.html','guia-control-de-gastos.html']) {
   const html = readFileSync(resolve(build,file), 'utf8');
   if (!/<h1\b/i.test(html)) failures.push('H1 missing in '+file);
   if (!/rel="canonical"/i.test(html)) failures.push('Canonical missing in '+file);

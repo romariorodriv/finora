@@ -125,6 +125,7 @@ try {
     /id="productos"/,
     /id="como-funciona"/,
     /id="aprende"/,
+    /href="\/sarela-credit\.html"/,
     /href="\/mis-finanzas\.html"/,
     /href="\/suscripciones\.html"/,
     /href="\/calculadoras\.html"/,

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const slugs = [
-  'mis-finanzas','suscripciones','calculadoras','aprende',
+  'sarela-credit','mis-finanzas','suscripciones','calculadoras','aprende',
   'como-funciona','seguridad','guia-control-de-gastos',
   'calculadora-gastos-hormiga','calculadora-presupuesto',
   'calculadora-suscripciones',
@@ -37,7 +37,7 @@ for(const slug of ['mis-finanzas','suscripciones','calculadoras','aprende']){
 }
 
 const publicLandingLinks = [
-  '/mis-finanzas.html','/suscripciones.html','/calculadoras.html','/aprende.html',
+  '/sarela-credit.html','/mis-finanzas.html','/suscripciones.html','/calculadoras.html','/aprende.html',
   '/como-funciona.html','/guia-salir-de-deudas-peru.html','/guia-donde-se-va-mi-dinero.html','/calculadora-gastos-hormiga.html'
 ];
 for (const target of publicLandingLinks) {
