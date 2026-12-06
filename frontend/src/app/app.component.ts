@@ -1,3 +1,4 @@
+import { DebtAgentComponent } from './agents/debt-agent.component';
 import { CreditAgentComponent } from './agents/credit-agent.component';
 import { Router, RouterOutlet, NavigationEnd } from '@angular/router';
 import { LandingComponent } from './landing/landing.component';
@@ -30,12 +31,12 @@ import {
 
 @Component({
   selector: 'app-root',
-  imports: [CommonModule, FormsModule, IconComponent, FocusTrapDirective, LandingComponent, RouterOutlet, CreditAgentComponent],
+  imports: [CommonModule, FormsModule, IconComponent, FocusTrapDirective, LandingComponent, RouterOutlet, CreditAgentComponent, DebtAgentComponent],
   templateUrl: './app.component.html',
   styleUrls: ['./dashboard/dashboard.styles.css', './app.component.css', './agents/agent-workspace.styles.css', './dashboard/dashboard-theme.css']
 })
 export class AppComponent implements OnInit, OnDestroy {
-  view: 'dashboard' | 'movements' | 'import' | 'feedback' | 'admin' | 'credit' | 'agents' | 'ai' | 'activity' | 'goals' | 'privacy' = 'dashboard';
+  view: 'dashboard' | 'movements' | 'import' | 'feedback' | 'admin' | 'credit' | 'debt' | 'agents' | 'ai' | 'activity' | 'goals' | 'privacy' = 'dashboard';
   readonly futureAgents: {name:string;icon:import('./shared/icon.component').IconName;description:string}[] = [
     {name:'Sarela Debt',icon:'wallet',description:'Planifica cómo reducir tus deudas.'},
     {name:'Sarela Housing',icon:'home',description:'Investiga alternativas de vivienda.'},

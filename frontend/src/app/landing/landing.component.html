@@ -13,10 +13,10 @@
         <div class="hero-copy">
             <p class="eyebrow-pill">INTELIGENCIA FINANCIERA · ACCESO PILOTO</p>
             <h1 id="hero-title">Tu dinero, más claro.<span>Tus decisiones, más inteligentes.</span></h1>
-            <p class="hero-description">Herramientas de inteligencia financiera para tomar decisiones con mayor claridad. Empieza con Sarela Credit, nuestro agente piloto que investiga condiciones públicas de crédito en Perú.</p>
+            <p class="hero-description">Dos especialistas de IA para tus objetivos financieros: investiga alternativas de crédito en Perú y organiza tus deudas con un diagnóstico de tu presupuesto.</p>
             <div class="hero-actions"><button class="google-button primary" type="button"
                     (click)="accessRequested.emit('register')"><img src="images/google-mark.svg" width="24" height="24"
-                        alt="">Comenzar</button><a class="secondary-button" href="#productos">Conocer Credit</a></div>
+                        alt="">Comenzar</button><a class="secondary-button" href="#productos">Conocer los agentes</a></div>
             <p class="consent-note"><app-icon name="lock" [size]="18" />Acceso anticipado · Marcha blanca</p>
         </div>
         <div class="hero-art product-hero" aria-label="Sarela Credit">
@@ -30,23 +30,24 @@
     <section class="how-section section-wrap" id="productos" aria-labelledby="how-title">
         <p class="landing-section-eyebrow">EXPLORA SARELA</p>
         <h2 id="how-title">Nuestras herramientas de IA a tu disposición.</h2>
-        <p class="landing-section-lead">Nuestro primer agente financiero, en acceso piloto.</p>
-        <div class="steps-grid credit-only">
+        <p class="landing-section-lead">Elige el objetivo que necesitas resolver.</p>
+        <div class="steps-grid">
             <article class="step"><img src="images/sarela-credit.webp" width="960" height="640" loading="lazy" decoding="async" alt="Mascota digital de Sarela Credit"><div class="credit-product-copy"><small class="product-status">Acceso piloto</small><h3>Sarela Credit</h3><p>Indica el monto y plazo que necesitas. El agente investiga portales públicos y presenta las condiciones que encuentra con sus fuentes. No evalúa tu elegibilidad ni solicita préstamos.</p><a class="landing-card-link" href="/sarela-credit.html">Conocer Sarela Credit <span aria-hidden="true">→</span></a></div></article>
+            <article class="step"><div class="credit-product-copy"><small class="product-status">Marcha blanca</small><h3>Sarela Debt</h3><p>Organiza tus deudas, registra tus cuotas y conoce cuánto puedes destinar a pagarlas. Empieza con los datos que tengas.</p><button class="primary" type="button" (click)="accessRequested.emit('register')">Ordenar mis deudas</button></div></article>
         </div>
     </section>
     <section class="landing-how-process section-wrap" id="como-funciona" aria-labelledby="process-title">
         <div class="landing-process-heading">
             <p class="landing-section-eyebrow">ASÍ DE SIMPLE</p>
-            <h2 id="process-title">Tú nos cuentas qué necesitas.<br>Sarela investiga por ti.</h2>
-            <p class="landing-section-lead">Explora alternativas de crédito sin tener que revisar cada portal por tu cuenta.</p>
+            <h2 id="process-title">Tú nos cuentas qué necesitas.<br>Sarela te ayuda a avanzar.</h2>
+            <p class="landing-section-lead">Selecciona un objetivo y sigue los pasos de tu especialista.</p>
         </div>
         <div class="landing-process-grid">
-            <div class="process-step"><span class="process-icon"><app-icon name="message" [size]="32" /></span><small>PASO 01</small><h3>Cuéntanos qué necesitas</h3><p>Indica el monto y plazo del crédito que buscas.</p></div>
-            <div class="process-step"><span class="process-icon"><app-icon name="spark" [size]="32" /></span><small>PASO 02</small><h3>Sarela investiga por ti</h3><p>Nuestro agente consulta portales financieros y busca condiciones publicadas.</p></div>
-            <div class="process-step"><span class="process-icon"><app-icon name="rows" [size]="32" /></span><small>PASO 03</small><h3>Explora tus alternativas</h3><p>Revisa la información encontrada y accede a sus fuentes oficiales.</p></div>
+            <div class="process-step"><span class="process-icon"><app-icon name="message" [size]="32" /></span><small>PASO 01</small><h3>Cuéntanos qué necesitas</h3><p>Elige buscar un préstamo u ordenar tus deudas.</p></div>
+            <div class="process-step"><span class="process-icon"><app-icon name="spark" [size]="32" /></span><small>PASO 02</small><h3>Sarela investiga por ti</h3><p>Credit investiga fuentes públicas; Debt organiza los datos que compartes.</p></div>
+            <div class="process-step"><span class="process-icon"><app-icon name="rows" [size]="32" /></span><small>PASO 03</small><h3>Explora tus alternativas</h3><p>Consulta el resumen de tu búsqueda o de tu presupuesto.</p></div>
         </div>
-        <div class="process-actions"><button class="primary discover-button process-start" type="button" (click)="accessRequested.emit('register')">Empezar mi búsqueda <app-icon name="arrow" [size]="20" /></button><p class="flow-note"><app-icon name="info" [size]="18" /><span>No concede préstamos ni evalúa tu elegibilidad. Sarela consulta información pública.</span></p><a class="landing-inline-link" href="/sarela-credit.html">Conocer Sarela Credit <span aria-hidden="true">→</span></a></div>
+        <div class="process-actions"><button class="primary discover-button process-start" type="button" (click)="accessRequested.emit('register')">Empezar ahora <app-icon name="arrow" [size]="20" /></button><p class="flow-note"><app-icon name="info" [size]="18" /><span>No concede préstamos ni evalúa tu elegibilidad. Sarela consulta información pública.</span></p><a class="landing-inline-link" href="/sarela-credit.html">Conocer Sarela Credit <span aria-hidden="true">→</span></a></div>
     </section>
 
     <section class="purpose-section section-wrap" id="proposito" aria-labelledby="purpose-title">
