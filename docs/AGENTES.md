@@ -35,3 +35,6 @@ Las búsquedas de investigación pública pueden iniciarse sin monto, plazo o fi
 
 ## Marcha blanca: cobertura abierta
 La investigación empieza por búsqueda web en Perú, sin techo fijo de entidades o referencias. Amplía categorías hasta saturación o presupuesto. SARELA_INVESTIGATION_SECONDS (300 por defecto), SARELA_MARKET_SECONDS (180) y SARELA_SEARCH_MAX_REQUESTS (12) son presupuestos operativos configurables. Los cinco portales son respaldo si no hay fuentes web. Las citas y extractos del buscador se muestran como referencias no verificadas; no se convierten en montos aprobados ni se navegan dominios desconocidos desde el servidor. La validación independiente de nuevas entidades requiere aislamiento de red o un lector remoto. Las métricas cuentan dominios, no entidades legales únicas; el número de solicitudes no equivale al costo exacto de herramientas o tokens.
+
+## Debt MVP
+Debt se registra en el mismo Orchestrator y TaskManager. Usa datos declarados en PEN, no consulta entidades ni envía información al modelo. Los resultados son temporales. El inicio enruta por palabras clave hacia Credit o Debt; no inicia todos los agentes. No hay importación SBS, memoria persistente, programación ni delegación automática todavía. Requiere despliegue coordinado Python, Java y Angular.

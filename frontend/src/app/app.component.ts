@@ -1,3 +1,5 @@
+import { DebtAgentComponent } from './agents/debt-agent.component';
+import { ViewChild } from '@angular/core';
 import { CreditAgentComponent } from './agents/credit-agent.component';
 import { Router, RouterOutlet, NavigationEnd } from '@angular/router';
 import { LandingComponent } from './landing/landing.component';
@@ -30,14 +32,13 @@ import {
 
 @Component({
   selector: 'app-root',
-  imports: [CommonModule, FormsModule, IconComponent, FocusTrapDirective, LandingComponent, RouterOutlet, CreditAgentComponent],
+  imports: [CommonModule, FormsModule, IconComponent, FocusTrapDirective, LandingComponent, RouterOutlet, CreditAgentComponent, DebtAgentComponent],
   templateUrl: './app.component.html',
   styleUrls: ['./dashboard/dashboard.styles.css', './app.component.css', './agents/agent-workspace.styles.css', './dashboard/dashboard-theme.css']
 })
 export class AppComponent implements OnInit, OnDestroy {
-  view: 'dashboard' | 'movements' | 'import' | 'feedback' | 'admin' | 'credit' | 'agents' | 'ai' | 'activity' | 'goals' | 'privacy' = 'dashboard';
+  view: 'dashboard' | 'movements' | 'import' | 'feedback' | 'admin' | 'credit' | 'debt' | 'agents' | 'ai' | 'activity' | 'goals' | 'privacy' = 'dashboard';
   readonly futureAgents: {name:string;icon:import('./shared/icon.component').IconName;description:string}[] = [
-    {name:'Sarela Debt',icon:'wallet',description:'Planifica cómo reducir tus deudas.'},
     {name:'Sarela Housing',icon:'home',description:'Investiga alternativas de vivienda.'},
     {name:'Sarela Savings',icon:'calendar',description:'Organiza tus metas de ahorro.'},
     {name:'Sarela Invest',icon:'trend',description:'Investiga información de inversiones.'}
@@ -201,6 +202,18 @@ export class AppComponent implements OnInit, OnDestroy {
 
   openAdmin(): void { void this.router.navigateByUrl('/admin'); }
 
+  @ViewChild(CreditAgentComponent) creditAgent?: CreditAgentComponent;
+  goalDraft='';
+  goalHint='';
+  routeGoal():void {
+    const message=this.goalDraft.trim();
+    if(!message)return;
+    const debt=/deud|cuota|refinanci|moros|consolid/i.test(message);
+    const credit=/pr[eé]stamo|cr[eé]dito|financiamiento|dinero/i.test(message);
+    if(debt){this.go('debt');this.goalDraft='';this.goalHint='';}
+    else if(credit){this.go('credit');if(this.creditAgent&&!this.creditAgent.job&&!this.creditAgent.busy&&!this.creditAgent.chatting){this.creditAgent.draft=message;this.creditAgent.send();}this.goalDraft='';this.goalHint='';}
+    else {this.goalHint='¿Quieres buscar un crédito o organizar tus deudas? Elige una opción.';}
+  }
   go(view: typeof this.view): void {
     if (view === 'import' && !this.gmailEnabled) return;
     if (!this.otherProductsEnabled && (view === 'movements' || view === 'agents' || view === 'ai' || view === 'goals')) view = 'credit';

@@ -35,3 +35,5 @@
 /* Credit-only release: keep navigation balanced on small screens. */
 @media(max-width:900px){:host .app.sarela-home-shell.credit-only .mobile-nav{grid-template-columns:repeat(4,minmax(0,1fr))}:host .app.sarela-home-shell.credit-only .mobile-nav button{font-size:10px;overflow-wrap:anywhere}}
 :host .app.sarela-home-shell .credit-home-intro{min-height:240px;align-items:center}
+
+:host .goal-entry{width:100%;min-width:0}:host .goal-compose{display:grid;gap:8px;margin:24px 0}:host .goal-compose>div{display:flex;gap:8px}:host .goal-compose input{flex:1;min-width:0;border:1px solid #cbd9d1;border-radius:10px;padding:12px;font:inherit}:host .goal-options{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}:host .goal-options button{min-height:44px;display:flex;align-items:center;gap:8px}@media(max-width:900px){:host .app.sarela-home-shell.credit-only .mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))}}

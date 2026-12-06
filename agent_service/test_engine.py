@@ -149,3 +149,11 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         result=await research_market({},lookup=lookup,seconds=10,max_requests=12)
         self.assertEqual(result["stop_reason"],"PROVIDER_UNAVAILABLE")
         self.assertEqual(result["search_failures"],2)
+
+    async def test_debt_budget(self):
+        from .agents.debt.specialist import analyze
+        result=await analyze(objective={"income":3500,"expenses":2000,"debts":[{"label":"Banco","balance":5000,"payment":800},{"label":"Familiar","balance":1000,"payment":200}]})
+        self.assertEqual(result["total"],6000)
+        self.assertEqual(result["monthly_margin"],500)
+        result=await analyze(objective={"income":3500,"expenses":2000,"debts":[{"label":"Banco","balance":5000}]})
+        self.assertIsNone(result["monthly_margin"])

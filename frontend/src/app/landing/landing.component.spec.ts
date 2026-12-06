@@ -167,7 +167,7 @@ describe('Public Sarela landing and access flow', () => {
         frame.style.width=width+'px';await new Promise(resolve=>setTimeout(resolve,40));
         expect(doc.documentElement.scrollWidth).withContext('horizontal overflow at '+width).toBeLessThanOrEqual(width+1);
         const steps=Array.from(doc.querySelectorAll('.step')).map(e=>e.getBoundingClientRect());
-        expect(steps.length).toBe(1);
+        expect(steps.length).toBe(2);
         for(const button of Array.from(doc.querySelectorAll('button'))) expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(40);
       }
     } finally {frame.remove();}
