@@ -95,3 +95,26 @@ async def chat(body: ChatRequest, x_sarela_agent_key: str = Header(default=""), 
     _chat_limits[x_sarela_owner]=(started,count+1)
     async with _chat_slots:
         return await intake(body.message,body.objective)
+
+
+class DebtItem(BaseModel):
+    creditor: str = Field(min_length=1,max_length=100)
+    balance: float = Field(ge=0,le=100000000,allow_inf_nan=False)
+    payment: float | None = Field(default=None,ge=0,le=100000000,allow_inf_nan=False)
+    rate: float | None = Field(default=None,ge=0,le=10000,allow_inf_nan=False)
+    due: str | None = Field(default=None,max_length=30)
+
+class DebtRequest(BaseModel):
+    debts: list[DebtItem] = Field(default_factory=list,max_length=100)
+    income: float | None = Field(default=None,ge=0,le=100000000,allow_inf_nan=False)
+    expenses: float | None = Field(default=None,ge=0,le=100000000,allow_inf_nan=False)
+
+@app.post("/internal/v1/debt/analyze")
+async def debt_analyze(body: DebtRequest, x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
+    authorized(x_sarela_agent_key)
+    if not x_sarela_owner:
+        raise HTTPException(400,"Owner required")
+    from .runtime import orchestrator
+    from .agents.debt.specialist import analyze
+    orchestrator.get("debt")
+    return analyze([d.model_dump() for d in body.debts],body.income,body.expenses)
