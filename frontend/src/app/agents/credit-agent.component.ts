@@ -44,12 +44,14 @@ export class CreditAgentComponent implements OnDestroy {
      const current=unique.get(key);
      if(!current||item.published_max>current.published_max)unique.set(key,item);
    }
-   return [...unique.values()].sort((a,b)=>Number(a.relation==='LOWER_MAXIMUM')-Number(b.relation==='LOWER_MAXIMUM')||b.published_max-a.published_max);
+   const matches=new Set((result?.results||[]).filter(x=>x.public_comparison?.amount==='WITHIN_TEXT_RANGE').map(x=>x.bank.trim().toLowerCase()));
+   return [...unique.values()].filter(x=>!matches.has(x.bank.trim().toLowerCase())).sort((a,b)=>Number(a.relation==='LOWER_MAXIMUM')-Number(b.relation==='LOWER_MAXIMUM')||b.published_max-a.published_max);
  }
- get verifiedRanges(){return (this.job?.result?.results||[]).filter(x=>x.status!=='ERROR'&&x.public_comparison?.amount==='WITHIN_TEXT_RANGE'&&!this.amountCards.some(a=>a.bank===x.bank));}
+ get verifiedRanges(){return (this.job?.result?.results||[]).filter(x=>x.status!=='ERROR'&&x.public_comparison?.amount==='WITHIN_TEXT_RANGE');}
  get referenceCards(){
    const seen=new Set<string>();
-   return (this.job?.result?.market_leads||[]).filter(x=>{const key=x.host||x.url;if(!key||seen.has(key))return false;seen.add(key);return true;});
+   const confirmed=new Set((this.job?.result?.results||[]).filter(x=>x.status!=='ERROR'&&x.public_evidence?.length).map(x=>{try{return new URL(x.url).hostname.replace(/^www\./,'');}catch{return '';}}));
+   return (this.job?.result?.market_leads||[]).filter(x=>{const key=x.host||x.url;if(!key||seen.has(key)||confirmed.has(key))return false;seen.add(key);return true;});
  }
  get activities(){return Object.entries(this.job?.activity||{});}
  get reviewed(){return this.activities.filter(([,s])=>s==='REVIEWED'||s==='UNAVAILABLE').length;}

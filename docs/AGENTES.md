@@ -38,3 +38,6 @@ La investigación empieza por búsqueda web en Perú, sin techo fijo de entidade
 
 ## Debt MVP
 Debt se registra en el mismo Orchestrator y TaskManager. Usa datos declarados en PEN, no consulta entidades ni envía información al modelo. Los resultados son temporales. El inicio enruta por palabras clave hacia Credit o Debt; no inicia todos los agentes. No hay importación SBS, memoria persistente, programación ni delegación automática todavía. Requiere despliegue coordinado Python, Java y Angular.
+
+## Credit: verificación progresiva
+Los portales previamente aprobados y el descubrimiento de mercado trabajan en paralelo. Las referencias dinámicas se verifican mediante GET HTTPS con DNS fijado a IP pública, sin redirecciones, formularios ni JavaScript. Las tareas de investigación publican resultados parciales aislados por propietario. Las coincidencias requieren rangos explícitos; no son aprobaciones. El catálogo persistente y la precalificación siguen pendientes. Los assets originales de landing deben incorporarse desde el bundle aprobado, no se sustituyen por imágenes inventadas.

@@ -157,3 +157,32 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["monthly_margin"],500)
         result=await analyze(objective={"income":3500,"expenses":2000,"debts":[{"label":"Banco","balance":5000}]})
         self.assertIsNone(result["monthly_margin"])
+
+    async def test_public_verification_blocks_private_and_unsafe(self):
+        from .agents.credit.verify import target, public_addresses
+        from unittest.mock import patch
+        for url in ("http://example.com","https://127.0.0.1/","https://example.com/login","https://example.com/?token=1"):
+            with self.assertRaises(ValueError): target(url)
+        with patch("socket.getaddrinfo",return_value=[(2,1,6,"",("169.254.169.254",443))]):
+            with self.assertRaises(ValueError): public_addresses("example.com")
+        self.assertEqual(target("https://example.com/credito"),("example.com","/credito"))
+
+    async def test_partial_results_are_owner_scoped(self):
+        import asyncio
+        release=asyncio.Event()
+        async def investigate(report,objective):
+            report.publish({"mode":"discovery","results":[{"bank":"Example"}]})
+            await release.wait()
+            return {"mode":"discovery","results":[{"bank":"Example"}]}
+        registry=Orchestrator()
+        registry.register(Agent("demo","demo",None,lambda r,a,c:r,investigate_objective=investigate))
+        store=TaskManager(registry)
+        job=store.start("alice","demo",{"research_only":True})
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        try:
+            self.assertEqual(store.lookup("alice",job["id"])["result"]["results"][0]["bank"],"Example")
+            with self.assertRaises(KeyError): store.lookup("bob",job["id"])
+        finally:
+            release.set()
+            await asyncio.gather(*store.running)

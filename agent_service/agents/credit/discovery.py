@@ -10,7 +10,9 @@ from .evidence import extract_evidence
 from .planning import plan
 from .market import research_market
 from ...core.budget import investigation_seconds
-from .comparison import summarize_amounts
+from .comparison import summarize_amounts, compare
+from .verify import verify
+from time import monotonic
 from datetime import datetime, timezone
 from ...tools.browser import explore
 from ...core.guardrails import public_request_allowed
@@ -133,44 +135,75 @@ async def _discover(progress=None, objective=None):
     def report(bank,status):
         if progress:
             progress(bank,status)
-    # Search first; use approved local browser only as a fallback.
-    market = await research_market(objective or {},report=report)
-    leads=market["leads"]
+    objective=objective or {}
     results=[]
+    leads=[]
+    market={}
     research_plan={"mode":"OPEN_MARKET","ordered_portals":[]}
-    if not leads:
-        research_plan=await plan(objective,BANKS) if objective else {"mode":"FALLBACK","ordered_portals":list(BANKS)}
-        async def inspect_with_progress(browser,bank,url):
-            report(bank,"INVESTIGATING")
-            result=await bounded_inspect(browser,bank,url,objective)
-            report(bank,"UNAVAILABLE" if result["status"]=="ERROR" else "REVIEWED")
-            return result
-        for bank in research_plan["ordered_portals"]: report(bank,"PENDING")
-        async def fallback():
-            async with async_playwright() as p:
-                browser=await p.chromium.launch(headless=True)
-                try:
-                    entries=[(name,BANKS[name]) for name in research_plan["ordered_portals"]]
-                    for offset in range(0,len(entries),2):
-                        results.extend(await asyncio.gather(*(inspect_with_progress(browser,bank,url) for bank,url in entries[offset:offset+2])))
-                finally:
-                    await browser.close()
-        try:
-            await asyncio.wait_for(fallback(),timeout=min(90,investigation_seconds()-35))
-        except Exception:
-            logger.warning("Credit fallback incomplete")
-    requirements = await summarize(results)
-    return {
-        "research_plan": research_plan,
-        "market_leads": leads,
-        "market_metrics": {k:v for k,v in market.items() if k!="leads"},
-        "amount_summary": summarize_amounts(results, (objective or {}).get("amount")),
-        "candidate_requirements": requirements,
-        "offers_verified": 0,
-        "mode": "discovery" if leads or any(item["status"]!="ERROR" for item in results) else "unavailable",
-        "results": results,
-        "message": "Investigación pública. Las referencias web no han sido verificadas independientemente. No se enviaron solicitudes ni se evaluaron ofertas."
-    }
+    deadline=monotonic()+investigation_seconds()-5
+    def snapshot():
+        return compare({
+            "research_plan":research_plan,
+            "market_leads":leads,
+            "market_metrics":{k:v for k,v in market.items() if k!="leads"},
+            "amount_summary":summarize_amounts(results,objective.get("amount")),
+            "candidate_requirements":[],
+            "offers_verified":0,
+            "mode":"discovery" if leads or any(x["status"]!="ERROR" for x in results) else "unavailable",
+            "results":results,
+            "message":"Condiciones públicas; ninguna entidad evaluó tu solicitud."
+        },objective.get("amount"),objective.get("term_months"))
+    def publish():
+        callback=getattr(progress,"publish",None)
+        if callback: callback(snapshot())
+    # Approved portals start immediately, independently of open-market discovery.
+    async def approved():
+        async with async_playwright() as p:
+            browser=await p.chromium.launch(headless=True)
+            try:
+                async def one(bank,url):
+                    report(bank,"INVESTIGATING")
+                    result=await bounded_inspect(browser,bank,url,objective)
+                    results.append(result)
+                    report(bank,"UNAVAILABLE" if result["status"]=="ERROR" else "REVIEWED")
+                    publish()
+                entries=list(BANKS.items())
+                for offset in range(0,len(entries),2):
+                    await asyncio.gather(*(one(bank,url) for bank,url in entries[offset:offset+2]))
+            finally: await browser.close()
+    async def open_market():
+        nonlocal market,leads
+        market=await research_market(objective,seconds=min(45,max(10,investigation_seconds()-40)),report=report)
+        leads=market["leads"]
+        publish()
+        # Deduplicate exact URLs, prioritize one public product page per host.
+        seen=set()
+        candidates=[]
+        approved_hosts={urlsplit(u).hostname.removeprefix("www.") for u in BANKS.values()}
+        for lead in leads:
+            host=lead.get("host")
+            if not host or host in seen or host in approved_hosts: continue
+            seen.add(host)
+            candidates.append(lead)
+        for offset in range(0,len(candidates),4):
+            if monotonic()+10>=deadline: break
+            async def one(lead):
+                host=lead["host"]
+                report(host,"INVESTIGATING")
+                result=await verify(lead)
+                results.append(result)
+                report(host,"UNAVAILABLE" if result["status"]=="ERROR" else "REVIEWED")
+                publish()
+            await asyncio.gather(*(one(lead) for lead in candidates[offset:offset+4]))
+    async def bounded(coro):
+        try: await asyncio.wait_for(coro,timeout=max(1,deadline-monotonic()))
+        except Exception: logger.warning("Credit research stage incomplete")
+    await asyncio.gather(bounded(approved()),bounded(open_market()))
+    result=snapshot()
+    # Research-only summary needs no extra model round-trip.
+    if not objective.get("research_only"):
+        result["candidate_requirements"]=await summarize(results)
+    return result
 
 
 async def discover(progress=None, objective=None):

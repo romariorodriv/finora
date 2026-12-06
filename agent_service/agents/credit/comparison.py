@@ -56,4 +56,4 @@ def summarize_amounts(results, requested):
             alternatives.append({"bank":item["bank"],"published_max":maximum,"source":evidence["source"],"text":text,
                 "relation":"LOWER_MAXIMUM" if requested is not None and maximum<requested else "MAXIMUM_ONLY"})
     alternatives.sort(key=lambda a:a["published_max"],reverse=True)
-    return {"requested":requested,"alternatives":alternatives[:12],"highest_published":max((a["published_max"] for a in alternatives),default=None)}
+    return {"requested":requested,"alternatives":alternatives,"highest_published":max((a["published_max"] for a in alternatives),default=None)}

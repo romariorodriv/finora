@@ -30,6 +30,10 @@ class TaskManager:
         try:
             def report(name,status):
                 job["activity"][name]=status
+            def publish(result):
+                if job.get("objective",{}).get("research_only"):
+                    job["result"]=copy.deepcopy(result)
+            report.publish=publish
             async with self.slot:
                 job["state"]="INVESTIGATING"
                 investigation = (agent.investigate_objective(report, job["objective"]) if agent.investigate_objective and job.get("objective") else agent.investigate_with_progress(report) if agent.investigate_with_progress else agent.investigate())
