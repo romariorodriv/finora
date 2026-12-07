@@ -1,3 +1,5 @@
+import { DebtAgentComponent } from './agents/debt-agent.component';
+import { ViewChild } from '@angular/core';
 import { CreditAgentComponent } from './agents/credit-agent.component';
 import { Router, RouterOutlet, NavigationEnd } from '@angular/router';
 import { LandingComponent } from './landing/landing.component';
@@ -30,14 +32,13 @@ import {
 
 @Component({
   selector: 'app-root',
-  imports: [CommonModule, FormsModule, IconComponent, FocusTrapDirective, LandingComponent, RouterOutlet, CreditAgentComponent],
+  imports: [CommonModule, FormsModule, IconComponent, FocusTrapDirective, LandingComponent, RouterOutlet, CreditAgentComponent, DebtAgentComponent],
   templateUrl: './app.component.html',
-  styleUrls: ['./dashboard/dashboard.styles.css', './app.component.css', './agents/agent-workspace.styles.css']
+  styleUrls: ['./dashboard/dashboard.styles.css', './app.component.css', './agents/agent-workspace.styles.css', './dashboard/dashboard-theme.css']
 })
 export class AppComponent implements OnInit, OnDestroy {
-  view: 'dashboard' | 'movements' | 'import' | 'feedback' | 'admin' | 'credit' | 'agents' | 'ai' | 'activity' | 'goals' | 'privacy' = 'dashboard';
+  view: 'dashboard' | 'movements' | 'import' | 'feedback' | 'admin' | 'credit' | 'debt' | 'agents' | 'ai' | 'activity' | 'goals' | 'privacy' = 'dashboard';
   readonly futureAgents: {name:string;icon:import('./shared/icon.component').IconName;description:string}[] = [
-    {name:'Sarela Debt',icon:'wallet',description:'Planifica cómo reducir tus deudas.'},
     {name:'Sarela Housing',icon:'home',description:'Investiga alternativas de vivienda.'},
     {name:'Sarela Savings',icon:'calendar',description:'Organiza tus metas de ahorro.'},
     {name:'Sarela Invest',icon:'trend',description:'Investiga información de inversiones.'}
@@ -59,7 +60,11 @@ export class AppComponent implements OnInit, OnDestroy {
   authMode: 'login' | 'register' = 'login';
   linkRequired = false;
   linkPassword = '';
-  get gmailEnabled(): boolean { return !!this.gmail && this.gmail.status !== 'DISABLED'; }
+  // Temporary frontend rollout gate; backend availability is still required when enabled.
+  readonly gmailRolloutEnabled = false;
+  // Keep unfinished products in the codebase but out of the current Credit-only release.
+  readonly otherProductsEnabled = false;
+  get gmailEnabled(): boolean { return this.gmailRolloutEnabled && !!this.gmail && this.gmail.status !== 'DISABLED'; }
   gmailConsentOpen = false;
   gmailConsentLoading = false;
   gmailJobError = '';
@@ -120,7 +125,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if (authResult === 'failed') this.error = 'No pudimos verificar el acceso con Google. Intenta nuevamente.';
     if (authResult === 'cancelled') this.error = 'No autorizaste el acceso. Puedes intentarlo cuando quieras.';
     if (location.pathname === '/admin') this.view = 'admin';
-    if (gmailResult) {
+    if (this.gmailRolloutEnabled && gmailResult) {
       // Defer presentation until the server confirms availability.
       this.pendingGmailResult = gmailResult;
     }
@@ -197,8 +202,21 @@ export class AppComponent implements OnInit, OnDestroy {
 
   openAdmin(): void { void this.router.navigateByUrl('/admin'); }
 
+  @ViewChild(CreditAgentComponent) creditAgent?: CreditAgentComponent;
+  goalDraft='';
+  goalHint='';
+  routeGoal():void {
+    const message=this.goalDraft.trim();
+    if(!message)return;
+    const debt=/deud|cuota|refinanci|moros|consolid/i.test(message);
+    const credit=/pr[eé]stamo|cr[eé]dito|financiamiento|dinero/i.test(message);
+    if(debt){this.go('debt');this.goalDraft='';this.goalHint='';}
+    else if(credit){this.go('credit');if(this.creditAgent&&!this.creditAgent.job&&!this.creditAgent.busy&&!this.creditAgent.chatting){this.creditAgent.draft=message;this.creditAgent.send();}this.goalDraft='';this.goalHint='';}
+    else {this.goalHint='¿Quieres buscar un crédito o organizar tus deudas? Elige una opción.';}
+  }
   go(view: typeof this.view): void {
     if (view === 'import' && !this.gmailEnabled) return;
+    if (!this.otherProductsEnabled && (view === 'movements' || view === 'agents' || view === 'ai' || view === 'goals')) view = 'credit';
     if (this.router.url.startsWith('/admin')) void this.router.navigateByUrl('/');
     this.view = view;
     if (view === 'movements') {
@@ -518,8 +536,10 @@ export class AppComponent implements OnInit, OnDestroy {
   private loadApp(): void {
     this.auth.refreshCurrent().subscribe({next:()=>{if(new URLSearchParams(location.search).get('returnUrl')==='/admin'&&this.auth.isAdmin)void this.router.navigateByUrl('/admin');},error:()=>{}});
     history.replaceState({}, '', location.pathname + location.search);
-    this.loadDashboard();
-    this.loadCategories();
+    if (this.otherProductsEnabled) {
+      this.loadDashboard();
+      this.loadCategories();
+    }
     this.loadGmail();
   }
 
@@ -568,6 +588,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   private loadGmail(): void {
+    if (!this.gmailRolloutEnabled) return;
     this.api.gmailStatus().subscribe({
       next: status => {
         this.gmail = status;

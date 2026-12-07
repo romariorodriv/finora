@@ -4,6 +4,9 @@ from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 from .agents.credit.discovery import discover
 from .runtime import tasks
+from .agents.credit.conversation import intake
+import time
+import asyncio
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -37,13 +40,19 @@ class Finish(BaseModel):
     consent: bool
     term_months: int | None = Field(default=None, ge=1, le=120)
 
+class Objective(BaseModel):
+    amount: float | None = Field(default=None, ge=0.01, le=1000000, allow_inf_nan=False)
+    term_months: int | None = Field(default=None, ge=1, le=120)
+    purpose: str | None = Field(default=None, pattern=r"^(personal|vehicle|business|debt|housing|other)$")
+    research_only: bool = False
+
 @app.post("/internal/v1/credit/jobs")
-async def start_job(x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
+async def start_job(body: Objective | None = None, x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
     authorized(x_sarela_agent_key)
     if not x_sarela_owner:
         raise HTTPException(400,"Owner required")
     try:
-        return tasks.start(x_sarela_owner,"credit")
+        return tasks.start(x_sarela_owner,"credit",body.model_dump(exclude_none=True) if body else None)
     except ValueError:
         raise HTTPException(429,"Agent busy")
 
@@ -51,7 +60,9 @@ async def start_job(x_sarela_agent_key: str = Header(default=""), x_sarela_owner
 async def get_job(job_id: str, x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
     authorized(x_sarela_agent_key)
     try:
-        return tasks.view(tasks.lookup(x_sarela_owner,job_id))
+        job=tasks.lookup(x_sarela_owner,job_id)
+        if job["agent"]!="credit": raise KeyError(job_id)
+        return tasks.view(job)
     except KeyError:
         raise HTTPException(404,"Job not found")
 
@@ -59,8 +70,75 @@ async def get_job(job_id: str, x_sarela_agent_key: str = Header(default=""), x_s
 async def finish_job(job_id: str, body: Finish, x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
     authorized(x_sarela_agent_key)
     try:
-        return tasks.finish(tasks.lookup(x_sarela_owner,job_id),body.amount,body.consent,body.term_months)
+        job=tasks.lookup(x_sarela_owner,job_id)
+        if job["agent"]!="credit": raise KeyError(job_id)
+        return tasks.finish(job,body.amount,body.consent,body.term_months)
     except KeyError:
         raise HTTPException(404,"Job not found")
     except ValueError:
         raise HTTPException(400,"Invalid state or consent")
+
+# Bounded, per-process intake quota. No conversation text is persisted.
+_chat_limits = {}
+_chat_slots = asyncio.Semaphore(2)
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=500)
+    objective: dict = Field(default_factory=dict)
+
+@app.post("/internal/v1/credit/chat")
+async def chat(body: ChatRequest, x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
+    authorized(x_sarela_agent_key)
+    if not x_sarela_owner: raise HTTPException(400,"Owner required")
+    now=time.monotonic()
+    for owner, (started, count) in list(_chat_limits.items()):
+        if now-started>=60: del _chat_limits[owner]
+    started,count=_chat_limits.get(x_sarela_owner,(now,0))
+    if count>=6 or len(_chat_limits)>=256 and x_sarela_owner not in _chat_limits or _chat_slots.locked():
+        raise HTTPException(429,"Intake busy")
+    _chat_limits[x_sarela_owner]=(started,count+1)
+    async with _chat_slots:
+        return await intake(body.message,body.objective)
+
+class DebtItem(BaseModel):
+    label: str = Field(min_length=1,max_length=80)
+    balance: float = Field(gt=0,le=10000000,allow_inf_nan=False)
+    payment: float | None = Field(default=None,ge=0,le=10000000,allow_inf_nan=False)
+
+class DebtObjective(BaseModel):
+    debts: list[DebtItem] = Field(min_length=1,max_length=60)
+    income: float | None = Field(default=None,ge=0,le=10000000,allow_inf_nan=False)
+    expenses: float | None = Field(default=None,ge=0,le=10000000,allow_inf_nan=False)
+
+@app.post("/internal/v1/debt/jobs")
+async def debt_start(body: DebtObjective, x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
+    authorized(x_sarela_agent_key)
+    if not x_sarela_owner: raise HTTPException(400,"Owner required")
+    try:
+        return tasks.start(x_sarela_owner,"debt",{**body.model_dump(),"research_only":True})
+    except ValueError:
+        raise HTTPException(429,"Agent busy")
+
+@app.get("/internal/v1/debt/jobs/{job_id}")
+async def debt_status(job_id: str, x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
+    authorized(x_sarela_agent_key)
+    try:
+        job=tasks.lookup(x_sarela_owner,job_id)
+        if job["agent"]!="debt": raise KeyError(job_id)
+        return tasks.view(job)
+    except KeyError:
+        raise HTTPException(404,"Job not found")
+
+class Followup(BaseModel):
+    message: str = Field(min_length=1,max_length=500)
+
+@app.post("/internal/v1/credit/jobs/{job_id}/ask")
+async def ask_credit(job_id: str, body: Followup, x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
+    authorized(x_sarela_agent_key)
+    try:
+        job=tasks.lookup(x_sarela_owner,job_id)
+        if job["agent"]!="credit" or job["state"]!="COMPLETED": raise KeyError(job_id)
+    except KeyError:
+        raise HTTPException(404,"Job not found")
+    from .agents.credit.followup import answer
+    return {"reply":answer(job,body.message)}

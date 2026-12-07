@@ -4,29 +4,70 @@ import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { Subscription, timer, switchMap, exhaustMap, takeWhile, finalize } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { AgentWorkspaceComponent } from './agent-workspace.component';
 import { IconComponent } from '../shared/icon.component';
 
 interface PublicEvidence {kind:string;text:string;source:string;}
-interface EntityResult {bank:string;status:string;url:string;candidate_fields?:string[];offer_status?:string;evaluation_reason?:string;public_evidence?:PublicEvidence[];observed_at?:string;public_comparison?:{amount:string;term:string};}
-interface Job {id:string;state:string;activity?:Record<string,string>;result?:{results:EntityResult[];candidate_requirements?:string[];offers_verified:number;requested_amount?:number;requested_term_months?:number;message:string};}
+interface EntityResult {bank:string;status:string;url:string;candidate_fields?:string[];offer_status?:string;evaluation_reason?:string;public_evidence?:PublicEvidence[];observed_at?:string;cached?:boolean;directory?:{name:string;source:string;reviewed_at:string};matched_range?:{minimum:number;maximum:number;source:string}|null;public_comparison?:{amount:string;term:string};}
+interface Lead {url:string;title:string;status:string;host?:string;excerpt?:string;}
+interface MarketMetrics {domains_discovered:number;search_requests:number;search_failures:number;stop_reason:string;}
+interface AmountAlternative {bank:string;published_max:number;source:string;text:string;relation:string;}
+interface Job {id:string;state:string;activity?:Record<string,string>;result?:{results:EntityResult[];market_leads?:Lead[];market_metrics?:MarketMetrics;amount_summary?:{highest_published:number|null;alternatives:AmountAlternative[]};candidate_requirements?:string[];offers_verified:number;requested_amount?:number;requested_term_months?:number;message:string};}
 interface Message {role:'agent'|'user';text:string;}
 
 @Component({
- selector:'app-credit-agent',standalone:true,imports:[CommonModule,FormsModule,AgentWorkspaceComponent,IconComponent],
+ selector:'app-credit-agent',standalone:true,imports:[CommonModule,FormsModule,IconComponent],
  templateUrl:'./credit-agent.component.html',styleUrls:['./credit-agent.component.css']
 })
 export class CreditAgentComponent implements OnDestroy {
  job?:Job;busy=false;finishing=false;error='';amount:number|null=null;term:number|null=null;consent=false;
- step:'amount'|'term'|'ready'='amount';
- messages:Message[]=[{role:'agent',text:'Hola. Puedo investigar portales públicos de crédito. ¿Cuánto dinero necesitas en soles?'}];
+ purpose='personal';
+ draft=''; chatting=false; natural=true; intakeReady=false; objective:Record<string,unknown>={};
+ private chatRequest?:Subscription;
+ step:'amount'|'term'|'purpose'|'ready'='amount';
+ messages:Message[]=[{role:'agent',text:'¿Cuánto dinero necesitas?'}];
  private polling?:Subscription;private completion?:Subscription;
  private url=environment.apiBaseUrl+'/agents/credit/jobs';
  private names:Record<string,string>={dni:'DNI',name:'Nombre',email:'Correo',phone:'Celular',birth_date:'Fecha de nacimiento',income:'Ingresos',amount:'Monto',employment:'Situación laboral'};
  constructor(private http:HttpClient){}
+ profileIncome:number|null=null;profileExpenses:number|null=null;profilePayments:number|null=null;
+ profileConsent=false;memoryMessage='';memoryBusy=false; memoryLoaded=false;
+ lastSavedAmount:number|null=null;
+ simulationTea:number|null=null;simulationTerm:number|null=null;
+ followup='';followupReply='';followupBusy=false;
+ private memoryRequest?:Subscription;private followupRequest?:Subscription;
+ private get memoryUrl(){return this.url.replace(/\/jobs$/,'/memory');}
+ get budgetMargin(){const a=this.profileIncome,b=this.profileExpenses,c=this.profilePayments;return a!==null&&b!==null&&c!==null&&[a,b,c].every(x=>Number.isFinite(x)&&x>=0)?a-b-c:null;}
+ get simulationPayment(){const a=this.amount,t=this.simulationTerm,rate=this.simulationTea;if(a===null||t===null||rate===null||!Number.isInteger(t)||t<1||t>120||!Number.isFinite(rate)||rate<0||rate>1000)return null;const monthly=Math.expm1(Math.log1p(rate/100)/12);return monthly===0?a/t:a*monthly/(1-Math.pow(1+monthly,-t));}
+ get simulationTotal(){return this.simulationPayment===null||this.simulationTerm===null?null:this.simulationPayment*this.simulationTerm;}
+ loadMemory(){if(this.memoryBusy)return;this.memoryBusy=true;this.memoryRequest=this.http.get<any>(this.memoryUrl).pipe(finalize(()=>this.memoryBusy=false)).subscribe({next:m=>{this.memoryLoaded=true;if(m){this.profileIncome=m.income;this.profileExpenses=m.expenses;this.profilePayments=m.payments;this.lastSavedAmount=m.amount;this.memoryMessage='Perfil recuperado.';}else this.memoryMessage='Todavía no tienes datos guardados.';},error:()=>this.memoryMessage='No se pudo recuperar el perfil.'});}
+ saveMemory(){if(!this.profileConsent||this.budgetMargin===null||this.memoryBusy)return;this.memoryBusy=true;this.memoryRequest=this.http.put<any>(this.memoryUrl,{income:this.profileIncome,expenses:this.profileExpenses,payments:this.profilePayments,amount:this.amount,termMonths:this.term,purpose:this.purpose,consent:true}).pipe(finalize(()=>this.memoryBusy=false)).subscribe({next:m=>{this.lastSavedAmount=m.amount;this.memoryLoaded=true;this.memoryMessage='Perfil y última búsqueda guardados.';},error:()=>this.memoryMessage='No se pudo guardar.'});}
+ deleteMemory(){if(this.memoryBusy)return;this.memoryBusy=true;this.memoryRequest=this.http.delete(this.memoryUrl).pipe(finalize(()=>this.memoryBusy=false)).subscribe({next:()=>{this.profileIncome=this.profileExpenses=this.profilePayments=this.lastSavedAmount=null;this.profileConsent=false;this.memoryMessage='Datos eliminados.';},error:()=>this.memoryMessage='No se pudo eliminar.'});}
+ askResult(){if(!this.job||this.job.state!=='COMPLETED'||!this.followup.trim()||this.followupBusy)return;this.followupBusy=true;this.followupRequest=this.http.post<{reply:string}>(this.url+'/'+this.job.id+'/ask',{message:this.followup.trim()}).pipe(finalize(()=>this.followupBusy=false)).subscribe({next:r=>this.followupReply=r.reply,error:()=>this.followupReply='La consulta expiró o no está disponible.'});}
+
  comparisonLabel(value:string){return ({WITHIN_TEXT_RANGE:'Dentro del rango citado',OUTSIDE_TEXT_RANGE:'Fuera del rango citado',UNKNOWN:'No verificable'} as Record<string,string>)[value]||'No verificable';}
  evidenceLabel(kind:string){return ({amount:'Monto publicado',term:'Plazo publicado',rate:'Tasa publicada',fee:'Costo publicado'} as Record<string,string>)[kind]||'Información publicada';}
  labels(fields:string[]){return fields.map(f=>this.names[f]||f).join(', ');}
+ readonly quickAmounts=[500,1000,3000,5000];
+ quickSearch(value:number){if(this.busy||this.chatting||this.job)return;this.draft='Necesito un préstamo de S/ '+value;this.send();}
+ get lastMessage(){return [...this.messages].reverse().find(m=>m.role==='agent')?.text||'';}
+ get amountCards(){
+   const result=this.job?.result;
+   const unique=new Map<string,AmountAlternative>();
+   for(const item of result?.amount_summary?.alternatives||[]){
+     const key=item.bank.trim().toLowerCase();
+     const current=unique.get(key);
+     if(!current||item.published_max>current.published_max)unique.set(key,item);
+   }
+   const matches=new Set((result?.results||[]).filter(x=>x.public_comparison?.amount==='WITHIN_TEXT_RANGE').map(x=>x.bank.trim().toLowerCase()));
+   return [...unique.values()].filter(x=>!matches.has(x.bank.trim().toLowerCase())).sort((a,b)=>Number(a.relation==='LOWER_MAXIMUM')-Number(b.relation==='LOWER_MAXIMUM')||b.published_max-a.published_max);
+ }
+ get verifiedRanges(){const seen=new Set<string>();return (this.job?.result?.results||[]).filter(x=>x.status!=='ERROR'&&x.public_comparison?.amount==='WITHIN_TEXT_RANGE').sort((a,b)=>Number(!!b.directory)-Number(!!a.directory)).filter(x=>{const key=x.bank.toLowerCase();if(seen.has(key))return false;seen.add(key);return true;});}
+ get referenceCards(){
+   const seen=new Set<string>();
+   const confirmed=new Set((this.job?.result?.results||[]).filter(x=>x.status!=='ERROR'&&x.public_evidence?.length).map(x=>{try{return new URL(x.url).hostname.replace(/^www\./,'');}catch{return '';}}));
+   return (this.job?.result?.market_leads||[]).filter(x=>{const key=x.host||x.url;if(!key||seen.has(key)||confirmed.has(key))return false;seen.add(key);return true;});
+ }
+ get cachedCount(){return (this.job?.result?.results||[]).filter(x=>x.cached).length;}
  get activities(){return Object.entries(this.job?.activity||{});}
  get reviewed(){return this.activities.filter(([,s])=>s==='REVIEWED'||s==='UNAVAILABLE').length;}
  get evidenceCount(){return (this.job?.result?.results||[]).filter(item=>item.status!=='ERROR'&&!!item.public_evidence?.length).length;}
@@ -34,12 +75,16 @@ export class CreditAgentComponent implements OnDestroy {
  validAmount(){return this.amount!==null&&Number.isFinite(this.amount)&&this.amount>=0.01&&this.amount<=1000000;}
  validTerm(){return this.term!==null&&Number.isInteger(this.term)&&this.term>=1&&this.term<=120;}
  activityLabel(status:string){return ({PENDING:'Pendiente',INVESTIGATING:'Investigando',REVIEWED:'Portal revisado',UNAVAILABLE:'No disponible'} as Record<string,string>)[status]||'Estado no disponible';}
- next(){if(this.step==='amount'&&this.validAmount()){this.messages.push({role:'user',text:'S/ '+this.amount},{role:'agent',text:'¿En cuántos meses te gustaría devolver el préstamo?'});this.step='term';}else if(this.step==='term'&&this.validTerm()){this.messages.push({role:'user',text:this.term+' meses'},{role:'agent',text:'Voy a revisar los portales públicos. El monto y plazo son tu objetivo; todavía no verificamos si una entidad ofrece esas condiciones.'});this.step='ready';this.start();}}
- reset(){if(this.busy||this.finishing)return;this.polling?.unsubscribe();this.job=undefined;this.amount=null;this.term=null;this.consent=false;this.error='';this.step='amount';this.messages=[{role:'agent',text:'¿Cuánto dinero necesitas en soles?'}];}
+ next(){if(this.step==='amount'&&this.validAmount()){this.messages.push({role:'user',text:'S/ '+this.amount},{role:'agent',text:'¿En cuántos meses te gustaría devolver el préstamo?'});this.step='term';}else if(this.step==='term'&&this.validTerm()){this.messages.push({role:'user',text:this.term+' meses'},{role:'agent',text:'Ya tengo el monto y plazo deseados. Todavía no hemos verificado si una entidad ofrece esas condiciones.'});this.step='purpose';this.messages.push({role:'agent',text:'¿Para qué necesitas el crédito?'});}}
+ choosePurpose(){if(this.step!=='purpose')return;this.messages.push({role:'user',text:({personal:'Gastos personales',vehicle:'Vehículo',business:'Negocio',debt:'Consolidar deudas',housing:'Vivienda',other:'Otro'} as Record<string,string>)[this.purpose]},{role:'agent',text:'Organizaré la investigación según tu objetivo y revisaré fuentes públicas.'});this.step='ready';this.start();}
+ send(){const message=this.draft.trim();if(!message||this.chatting||this.busy||this.finishing)return;if(this.job?.state==='COMPLETED'){this.messages.push({role:'user',text:message});this.draft='';this.messages.push({role:'agent',text:'Puedes modificar tu objetivo y realizar una nueva investigación. Por ahora no interpreto preguntas sobre el resumen automáticamente.'});return;}if(this.job)return;this.draft='';this.error='';this.chatting=true;this.intakeReady=false;this.messages.push({role:'user',text:message});this.chatRequest=this.http.post<{objective:Record<string,unknown>;ready:boolean;reply:string;mode:string}>(this.url.replace(/\/jobs$/,'/chat'),{message,objective:this.objective}).pipe(finalize(()=>this.chatting=false)).subscribe({next:r=>{this.objective=r.objective;this.amount=typeof r.objective['amount']==='number'?r.objective['amount']:null;this.term=typeof r.objective['term_months']==='number'?r.objective['term_months']:null;this.purpose=typeof r.objective['purpose']==='string'?r.objective['purpose']:'personal';this.intakeReady=r.ready&&r.mode!=='privacy';this.messages.push({role:'agent',text:r.reply});if(this.intakeReady){this.step='ready';this.start();}},error:()=>{this.draft=message;this.error='No pude entender el mensaje. Intenta con un monto, por ejemplo S/ 500.';}});}
+ confirmObjective(){if(!this.intakeReady||this.chatting||!this.validAmount()||!this.validTerm())return;this.step='ready';this.start();}
+ guided(){this.reset();this.natural=false;}
+ reset(){if(this.busy||this.finishing||this.chatting)return;this.followupRequest?.unsubscribe();this.followup='';this.followupReply='';this.simulationTea=null;this.simulationTerm=null;this.draft='';this.objective={};this.intakeReady=false;this.natural=true;this.polling?.unsubscribe();this.job=undefined;this.amount=null;this.term=null;this.purpose='personal';this.consent=false;this.error='';this.step='amount';this.messages=[{role:'agent',text:'¿Cuánto dinero necesitas?'}];}
  start(){if(this.busy||this.finishing||this.step!=='ready')return;this.error='';this.busy=true;this.job=undefined;
- this.polling=this.http.post<Job>(this.url,{}).pipe(switchMap(initial=>{this.job=initial;return timer(0,2000).pipe(exhaustMap(()=>this.http.get<Job>(this.url+'/'+initial.id)),takeWhile(j=>['QUEUED','INVESTIGATING'].includes(j.state),true));}),finalize(()=>this.busy=false)).subscribe({next:j=>{const previous=this.job?.state;this.job=j;if(j.state==='WAITING_DATA'&&previous!==j.state)this.messages.push({role:'agent',text:'Terminé la revisión de portales. Puedes autorizar que prepare un resumen con tu objetivo, sin enviar tus datos a las entidades.'});if(j.state==='FAILED'&&previous!==j.state)this.messages.push({role:'agent',text:'No pude completar la investigación. Puedes iniciar otra búsqueda.'});},error:e=>this.error=e.status===429?'El agente está ocupado o ya tienes una investigación en curso. Intenta más tarde.':'No se pudo consultar la investigación. Si ya comenzó, puede continuar en el servidor.'});}
+ this.polling=this.http.post<Job>(this.url,{...this.objective,...(!this.natural?{amount:this.amount,term_months:this.term,purpose:this.purpose}:{}),research_only:true}).pipe(switchMap(initial=>{this.job=initial;return timer(0,2000).pipe(exhaustMap(()=>this.http.get<Job>(this.url+'/'+initial.id)),takeWhile(j=>['QUEUED','INVESTIGATING'].includes(j.state),true));}),finalize(()=>this.busy=false)).subscribe({next:j=>{const previous=this.job?.state;this.job=j;if(j.state==='WAITING_DATA'&&previous!==j.state)this.messages.push({role:'agent',text:'Terminé la revisión de portales. Puedes autorizar que prepare un resumen con tu objetivo, sin enviar tus datos a las entidades.'});if(j.state==='COMPLETED'&&previous!==j.state)this.messages.push({role:'agent',text:'Terminé la investigación. Revisa el resumen y las fuentes. Los montos publicados no son aprobaciones.'});if(j.state==='FAILED'&&previous!==j.state)this.messages.push({role:'agent',text:'No pude completar la investigación. Puedes iniciar otra búsqueda.'});},error:e=>this.error=e.status===429?'El agente está ocupado o ya tienes una investigación en curso. Intenta más tarde.':'No se pudo consultar la investigación. Si ya comenzó, puede continuar en el servidor.'});}
  resume(){if(!this.job||this.busy||this.finishing)return;const id=this.job.id;this.error='';this.busy=true;this.polling=timer(0,2000).pipe(exhaustMap(()=>this.http.get<Job>(this.url+'/'+id)),takeWhile(j=>['QUEUED','INVESTIGATING'].includes(j.state),true),finalize(()=>this.busy=false)).subscribe({next:j=>{this.job=j;if(j.state==='WAITING_DATA')this.messages.push({role:'agent',text:'Investigación disponible. Autoriza el resumen para continuar.'});else if(j.state==='FAILED')this.messages.push({role:'agent',text:'No se pudo completar la investigación. Inicia una nueva búsqueda.'});},error:()=>this.error='No se pudo recuperar la tarea. Puede haber expirado.'});}
  finish(){if(!this.job||!this.canFinish)return;this.finishing=true;this.error='';
  this.completion=this.http.post<Job>(this.url+'/'+this.job.id+'/finish',{amount:this.amount,term_months:this.term,consent:true}).pipe(finalize(()=>this.finishing=false)).subscribe({next:j=>{this.job=j;this.consent=false;this.messages.push({role:'user',text:'Autorizo preparar el resumen sin enviar mis datos.'},{role:'agent',text:'Tu resumen está disponible. Ninguna entidad ha evaluado tu solicitud; no hay ofertas personalizadas verificadas.'});},error:()=>this.error='No se pudo preparar el resumen. Consulta el estado antes de reintentar.'});}
- ngOnDestroy(){this.polling?.unsubscribe();this.completion?.unsubscribe();}
+ ngOnDestroy(){this.polling?.unsubscribe();this.completion?.unsubscribe();this.chatRequest?.unsubscribe();this.memoryRequest?.unsubscribe();this.followupRequest?.unsubscribe();}
 }
