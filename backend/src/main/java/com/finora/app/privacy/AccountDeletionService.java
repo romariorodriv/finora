@@ -92,6 +92,8 @@ public class AccountDeletionService {
         sql.update("DELETE FROM gmail_connections WHERE user_id = ?", userId);
 
         // Financial data, feedback and session/link records.
+        sql.update("DELETE FROM credit_memory WHERE user_id = ?", userId);
+        sql.update("DELETE FROM credit_pilot_records WHERE user_id = ?", userId);
         sql.update("DELETE FROM planning_payments WHERE user_id = ?", userId);
         sql.update("DELETE FROM planning_profiles WHERE user_id = ?", userId);
         sql.update("DELETE FROM transactions WHERE user_id = ?", userId);

@@ -1,0 +1,3 @@
+# Integración Credit piloto
+Base: fix/dashboard-only-emerald (e384edf). Se conserva la interfaz general y la búsqueda progresiva, conversación natural y memoria existentes. Se añade snapshot autorizado de una búsqueda completada, simulación ilustrativa, historial y feedback. No se envían perfiles a entidades ni al LLM. No se afirma elegibilidad bancaria. La simulación exige monto, plazo y presupuesto. Los resultados antiguos guardados se mantienen.
+Migraciones: aplicar V2_7__credit_memory.sql si falta y V2_7__credit_pilot.sql (idempotente); conceder permisos al usuario de aplicación. No borrar tablas. Revisar protección y retención de datos antes de invitar 20 usuarios. Pruebas E2E y revisión visual pendientes.

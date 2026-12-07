@@ -1,61 +1,20 @@
 # Arquitectura de Sarela
-
-Sarela usa un monolito modular Spring Boot: es simple de ejecutar como MVP, pero los módulos tienen límites claros para poder separarlos más adelante.
-
 ```mermaid
-flowchart TD
-    UI["Web premium"] --> API["API Spring Boot"]
-    API --> AUTH["Identidad y JWT"]
-    API --> MONEY["Movimientos y dashboard"]
-    API --> GMAIL["OAuth + sincronización Gmail"]
-    GMAIL --> GOOGLE["Google OAuth / Gmail API"]
-    GMAIL --> PARSER["Parser bancario"]
-    PARSER --> MONEY
-    AUTH --> DB[("H2 / PostgreSQL")]
-    MONEY --> DB
-    GMAIL --> DB
+flowchart LR
+ A[Angular] --> B[Spring Boot]
+ B --> D[(PostgreSQL)]
+ B --> G[Google OAuth y Gmail API]
+ B --> P[FastAPI privado]
+ P --> E[Agent Engine]
+ E --> C[Credit]
+ C --> W[Playwright]
+ E --> L[OpenAI opcional]
 ```
-
-## Flujo de Gmail
-
-```mermaid
-sequenceDiagram
-    participant U as Usuario
-    participant F as Sarela
-    participant G as Google
-    U->>F: Conectar Gmail
-    F->>G: OAuth con gmail.readonly
-    G-->>F: Código + state
-    F->>G: Intercambiar código
-    F->>F: Cifrar tokens
-    U->>F: Sincronizar
-    F->>G: Buscar y leer mensajes
-    F->>F: Extraer, clasificar, deduplicar
-    F-->>U: Nuevos movimientos
-```
-
-## Módulos
-
-| Módulo | Responsabilidad |
-|---|---|
-| `auth` y `config` | Registro, login, JWT, BCrypt y reglas de acceso |
-| `transaction` | Persistencia y CRUD de movimientos |
-| `dashboard` | Totales, categorías, proyección y series diarias |
-| `gmail` | OAuth, cifrado, Gmail REST, trazabilidad y sincronización |
-| `importer` | Extracción determinística de monto, comercio y categoría |
-| `assistant` | Respuestas basadas en los datos financieros guardados |
-| `static` | SPA responsive sin proceso de build adicional |
-
-## Controles de seguridad incluidos
-
-- Permiso OAuth de Gmail de solo lectura.
-- `state` aleatorio, hasheado, de un solo uso y con expiración.
-- Access y refresh tokens cifrados con AES-GCM.
-- Contraseñas con BCrypt y API privada con JWT.
-- Separación de registros por `userId`.
-- IDs externos únicos para impedir duplicados.
-- Revocación al desconectar Gmail.
-
-## Siguiente evolución
-
-Para escalar: mover sincronización a una cola, crear parsers versionados por banco, añadir pantalla de revisión para baja confianza y usar IA únicamente como fallback estructurado con datos minimizados.
+## Capas
+- Frontend: app.component mantiene el shell autenticado y navegación; landing, admin, agents y core son módulos separados. AgentWorkspaceComponent es el diseño reutilizable de conversación y trabajo. Dashboard financiero y movimientos son funcionalidades existentes.
+- Middle: Spring Boot organiza auth, transaction, dashboard, gmail, importer, admin, privacy, feedback y agents. Assistant es un endpoint de analítica determinista existente; no es el orquestador LLM. Planning conserva entidades y datos históricos utilizados por esquema y eliminación de cuentas.
+- Agentes: runtime registra Credit; core contiene Agent, Orchestrator, TaskManager, ToolRegistry, LLM y guardrails. El especialista contiene descubrimiento, clasificación y resumen. FastAPI escucha en interfaz privada.
+- Datos: PostgreSQL en producción, H2 local; jobs de agentes en RAM, no persistentes. Gmail tiene su propia cola persistente. No confundir ambos.
+- Infraestructura vigente: frontend estático S3/CloudFront; Spring y FastAPI en Lightsail mediante systemd. Redis, workers distribuidos y scheduler de agentes son propuestas futuras, no servicios actuales.
+## Principios
+Autenticación y propiedad en Spring; clave interna y propietario en FastAPI; datos financieros y Gmail permanecen en backend. Herramientas de agente explícitas, límites de tiempo y pasos, sin envíos de solicitudes crediticias. No se habilitan agentes futuros hasta disponer de implementación real.

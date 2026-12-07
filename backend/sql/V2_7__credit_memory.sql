@@ -1,0 +1,8 @@
+BEGIN;
+CREATE TABLE IF NOT EXISTS credit_memory (
+ user_id BIGINT PRIMARY KEY REFERENCES app_users(id) ON DELETE CASCADE,
+ income NUMERIC(16,2), expenses NUMERIC(16,2), payments NUMERIC(16,2),
+ amount NUMERIC(16,2), term_months INTEGER, purpose VARCHAR(20),
+ updated_at TIMESTAMP WITH TIME ZONE NOT NULL
+);
+COMMIT;

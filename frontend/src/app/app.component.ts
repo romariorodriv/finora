@@ -1,3 +1,6 @@
+import { DebtAgentComponent } from './agents/debt-agent.component';
+import { ViewChild } from '@angular/core';
+import { CreditAgentComponent } from './agents/credit-agent.component';
 import { Router, RouterOutlet, NavigationEnd } from '@angular/router';
 import { LandingComponent } from './landing/landing.component';
 import { IconComponent } from './shared/icon.component';
@@ -29,12 +32,17 @@ import {
 
 @Component({
   selector: 'app-root',
-  imports: [CommonModule, FormsModule, IconComponent, FocusTrapDirective, LandingComponent, RouterOutlet],
+  imports: [CommonModule, FormsModule, IconComponent, FocusTrapDirective, LandingComponent, RouterOutlet, CreditAgentComponent, DebtAgentComponent],
   templateUrl: './app.component.html',
-  styleUrls: ['./dashboard/dashboard.styles.css', './app.component.css']
+  styleUrls: ['./dashboard/dashboard.styles.css', './app.component.css', './agents/agent-workspace.styles.css', './dashboard/dashboard-theme.css']
 })
 export class AppComponent implements OnInit, OnDestroy {
-  view: 'dashboard' | 'movements' | 'import' | 'feedback' | 'admin' = 'dashboard';
+  view: 'dashboard' | 'movements' | 'import' | 'feedback' | 'admin' | 'credit' | 'debt' | 'agents' | 'ai' | 'activity' | 'goals' | 'privacy' = 'dashboard';
+  readonly futureAgents: {name:string;icon:import('./shared/icon.component').IconName;description:string}[] = [
+    {name:'Sarela Housing',icon:'home',description:'Investiga alternativas de vivienda.'},
+    {name:'Sarela Savings',icon:'calendar',description:'Organiza tus metas de ahorro.'},
+    {name:'Sarela Invest',icon:'trend',description:'Investiga información de inversiones.'}
+  ];
   dashboardLoading = false;
   dashboardError = '';
   transactionsLoading = false;
@@ -50,9 +58,13 @@ export class AppComponent implements OnInit, OnDestroy {
   savingTransaction = false;
   deletingTransactionIds = new Set<number>();
   authMode: 'login' | 'register' = 'login';
-  readonly showDevTools = false;
   linkRequired = false;
   linkPassword = '';
+  // Temporary frontend rollout gate; backend availability is still required when enabled.
+  readonly gmailRolloutEnabled = false;
+  // Keep unfinished products in the codebase but out of the current Credit-only release.
+  readonly otherProductsEnabled = false;
+  get gmailEnabled(): boolean { return this.gmailRolloutEnabled && !!this.gmail && this.gmail.status !== 'DISABLED'; }
   gmailConsentOpen = false;
   gmailConsentLoading = false;
   gmailJobError = '';
@@ -62,13 +74,9 @@ export class AppComponent implements OnInit, OnDestroy {
   private gmailPoll?: Subscription;
   private onboardingRequested = false;
   private autoOpenSummary = false;
+  private pendingGmailResult: string | null = null;
   txForm: TransactionRequest = this.emptyTransaction();
   editingId: number | null = null;
-  importForm = {
-    date: '',
-    sender: 'notificaciones@bcp.com.pe',
-    content: 'Realizaste un consumo de S/ 38.90 en Rappi con tu tarjeta BCP.'
-  };
   feedbackForm: FeedbackRequest = this.emptyFeedback();
   feedbackSubmitting = false;
   feedbackSubmitted = false;
@@ -82,7 +90,6 @@ export class AppComponent implements OnInit, OnDestroy {
   toast = '';
   syncingGmail = false;
   gmailUpdateStatus = '';
-  selectedSpendingRange: 7 | 30 = 30;
   selectedCategory?: CategoryDetailResponse;
   selectedMerchant?: MerchantDetailResponse;
   loadingCategory = false;
@@ -118,11 +125,9 @@ export class AppComponent implements OnInit, OnDestroy {
     if (authResult === 'failed') this.error = 'No pudimos verificar el acceso con Google. Intenta nuevamente.';
     if (authResult === 'cancelled') this.error = 'No autorizaste el acceso. Puedes intentarlo cuando quieras.';
     if (location.pathname === '/admin') this.view = 'admin';
-    if (gmailResult) {
-      this.view = 'import';
-      this.showToast(gmailResult === 'connected' ? 'Gmail conectado. La importación está en cola.'
-        : gmailResult === 'cancelled' ? 'Puedes usar Sarela sin autorizar Gmail y conectarlo más adelante.'
-        : 'No se completó la conexión con Gmail. Revisa su estado e intenta nuevamente.');
+    if (this.gmailRolloutEnabled && gmailResult) {
+      // Defer presentation until the server confirms availability.
+      this.pendingGmailResult = gmailResult;
     }
     params.delete('auth'); params.delete('gmail');
     history.replaceState({}, '', location.pathname + (params.toString() ? '?' + params.toString() : '') + location.hash);
@@ -197,7 +202,21 @@ export class AppComponent implements OnInit, OnDestroy {
 
   openAdmin(): void { void this.router.navigateByUrl('/admin'); }
 
+  @ViewChild(CreditAgentComponent) creditAgent?: CreditAgentComponent;
+  goalDraft='';
+  goalHint='';
+  routeGoal():void {
+    const message=this.goalDraft.trim();
+    if(!message)return;
+    const debt=/deud|cuota|refinanci|moros|consolid/i.test(message);
+    const credit=/pr[eé]stamo|cr[eé]dito|financiamiento|dinero/i.test(message);
+    if(debt){this.go('debt');this.goalDraft='';this.goalHint='';}
+    else if(credit){this.go('credit');if(this.creditAgent&&!this.creditAgent.job&&!this.creditAgent.busy&&!this.creditAgent.chatting){this.creditAgent.draft=message;this.creditAgent.send();}this.goalDraft='';this.goalHint='';}
+    else {this.goalHint='¿Quieres buscar un crédito o organizar tus deudas? Elige una opción.';}
+  }
   go(view: typeof this.view): void {
+    if (view === 'import' && !this.gmailEnabled) return;
+    if (!this.otherProductsEnabled && (view === 'movements' || view === 'agents' || view === 'ai' || view === 'goals')) view = 'credit';
     if (this.router.url.startsWith('/admin')) void this.router.navigateByUrl('/');
     this.view = view;
     if (view === 'movements') {
@@ -261,17 +280,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.txForm = this.emptyTransaction();
   }
 
-  importEmail(): void {
-    this.api.importBankEmail(this.importForm.sender, this.importForm.content, this.importForm.date).subscribe({
-      next: r => {
-        this.showToast(`Gasto importado con ${Math.round(r.confidence * 100)}% de confianza`);
-        this.loadDashboard();
-      },
-      error: e => this.showToast(this.message(e))
-    });
-  }
-
-  connectGmail(): void { this.gmailConsentOpen = true; }
+  connectGmail(): void { if (this.gmailEnabled) this.gmailConsentOpen = true; }
 
   dismissGmailConsent(): void {
     this.gmailConsentOpen = false;
@@ -279,7 +288,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   authorizeGmail(): void {
-    if (this.gmailConsentLoading) return;
+    if (!this.gmailEnabled || this.gmailConsentLoading) return;
     this.gmailConsentLoading = true;
     this.api.gmailAuthorizationUrl().pipe(finalize(() => this.gmailConsentLoading = false)).subscribe({
       next: r => location.assign(r.authorizationUrl),
@@ -288,7 +297,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   syncGmail(): void {
-    if (this.syncingGmail || this.importActive()) {
+    if (!this.gmailEnabled || this.syncingGmail || this.importActive()) {
       return;
     }
     this.syncingGmail = true;
@@ -344,10 +353,6 @@ export class AppComponent implements OnInit, OnDestroy {
     });
   }
 
-  openFeedback(): void {
-    this.go('feedback');
-  }
-
   money(value: number | string | undefined, currency?: string): string {
     const unit=currency||this.dashboard?.currency||'PEN';
     const amount=Number(value||0);
@@ -356,16 +361,12 @@ export class AppComponent implements OnInit, OnDestroy {
     try{return new Intl.NumberFormat('es-PE',{style:'currency',currency:unit}).format(amount);}catch{return `${amount} ${unit}`;}
   }
 
-  selectSpendingRange(range: 7 | 30): void {
-    this.selectedSpendingRange = range;
-  }
-
   hasDailySpending(): boolean {
     return Boolean(this.dashboard && this.dashboard.expenses > 0 && Object.keys(this.dashboard.daily).length > 0);
   }
 
   dailyPoints(): DailySpendingPoint[] {
-    return calculateDailySpending(this.dashboard?.daily ?? {}, this.selectedSpendingRange);
+    return calculateDailySpending(this.dashboard?.daily ?? {}, 30);
   }
 
   linePoints(): string {
@@ -454,10 +455,6 @@ export class AppComponent implements OnInit, OnDestroy {
     this.closeDrawer();
   }
 
-  transactionCount(): number {
-    return this.dashboard?.expenseCount ?? 0;
-  }
-
   averageTicket(): number {
     return this.dashboard?.averageTicket ?? 0;
   }
@@ -510,12 +507,6 @@ export class AppComponent implements OnInit, OnDestroy {
     return tx.merchant?.trim() || tx.description;
   }
 
-  movementTypeLabel(type: string): string {
-    const labels: Record<string, string> = { EXPENSE: 'Gasto', INCOME: 'Ingreso', TRANSFER: 'Transferencia',
-      SAVINGS_WITHDRAWAL: 'Retiro de ahorro', SAVINGS_DEPOSIT: 'Aporte al ahorro', CASH_WITHDRAWAL: 'Retiro en efectivo', REFUND: 'Devolución' };
-    return labels[type] || type;
-  }
-
   movementDate(date: string): string {
     return new Intl.DateTimeFormat('es-PE', { day: 'numeric', month: 'short' })
       .format(new Date(`${date}T12:00:00`));
@@ -542,17 +533,13 @@ export class AppComponent implements OnInit, OnDestroy {
     return new Intl.DateTimeFormat('es-PE', { month: 'long', year: 'numeric' }).format(new Date(`${month}-15T12:00:00`));
   }
 
-  recurringTotal(): number {
-    return (this.dashboard?.recurring ?? []).reduce((total, tx) => total + Number(tx.amount), 0);
-  }
-
-  dailyPeak(): number { return Math.max(...this.dailyPoints().map(point => point.value), 0); }
-
   private loadApp(): void {
     this.auth.refreshCurrent().subscribe({next:()=>{if(new URLSearchParams(location.search).get('returnUrl')==='/admin'&&this.auth.isAdmin)void this.router.navigateByUrl('/admin');},error:()=>{}});
     history.replaceState({}, '', location.pathname + location.search);
-    this.loadDashboard();
-    this.loadCategories();
+    if (this.otherProductsEnabled) {
+      this.loadDashboard();
+      this.loadCategories();
+    }
     this.loadGmail();
   }
 
@@ -601,9 +588,21 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   private loadGmail(): void {
+    if (!this.gmailRolloutEnabled) return;
     this.api.gmailStatus().subscribe({
       next: status => {
         this.gmail = status;
+        if (!this.gmailEnabled) {
+          this.gmailConsentOpen = false; this.onboardingRequested = false; this.autoOpenSummary = false;
+          this.pendingGmailResult = null; this.syncResult = undefined; this.gmailPoll?.unsubscribe();
+          if (this.view === 'import') this.view = 'dashboard';
+          return;
+        }
+        if (this.pendingGmailResult) {
+          this.view = 'import';
+          this.showToast(this.pendingGmailResult === 'connected' ? 'Gmail conectado. La importación está en cola.' : 'No se completó la conexión.');
+          this.pendingGmailResult = null;
+        }
         if (this.onboardingRequested) {
           this.onboardingRequested = false;
           const id = this.auth.user?.userId;
@@ -618,6 +617,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   loadGmailJob(): void {
+    if (!this.gmailEnabled) return;
     this.gmailPoll?.unsubscribe();
     this.api.gmailSyncStatus().subscribe({
       next: job => {
@@ -645,13 +645,13 @@ export class AppComponent implements OnInit, OnDestroy {
     return this.importStatusLabel();
   }
   waitingForImport(): boolean {
-    return !!this.gmail?.connected && this.syncResult?.status !== 'COMPLETED' && !(this.dashboard?.transactions?.length);
+    return this.gmailEnabled && !!this.gmail?.connected && this.syncResult?.status !== 'COMPLETED' && !(this.dashboard?.transactions?.length);
   }
   importStatusLabel(): string {
     return ({NOT_STARTED:'Sin iniciar',PENDING:'Pendiente',IMPORTING:'Importando',COMPLETED:'Completada',PARTIAL:'Parcial',ERROR:'Error',CANCELLED:'Detenida'} as Record<string,string>)[this.syncResult?.status || 'NOT_STARTED'];
   }
   importDate(value?: string): string { return value ? new Intl.DateTimeFormat('es-PE',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value)) : '—'; }
-  loadGmailReview(page=0): void { this.api.gmailReview(page).subscribe({next: result => this.gmailReview = result,error: error => this.showToast(this.message(error))}); }
+  loadGmailReview(page=0): void { if (!this.gmailEnabled) return; this.api.gmailReview(page).subscribe({next: result => this.gmailReview = result,error: error => this.showToast(this.message(error))}); }
   requestDataDeletion(): void {
     if (this.deletingAccount) return;
     const answer = window.prompt('Eliminar tu cuenta borrará tus movimientos y datos guardados de manera irreversible. Si regresas, crearás una cuenta nueva sin recuperar el historial. Escribe ELIMINAR para confirmar:');
@@ -730,16 +730,4 @@ export class AppComponent implements OnInit, OnDestroy {
     return error?.error?.message || 'Algo salio mal. Intenta nuevamente.';
   }
 
-  private authMessage(error: any, mode: 'login' | 'register'): string {
-    if (error?.status === 0) {
-      return 'No pudimos conectarnos con Sarela. Intenta nuevamente.';
-    }
-    if (mode === 'login' && error?.status === 401) {
-      return 'No pudimos iniciar sesion. Revisa tu correo y contrasena.';
-    }
-    if (mode === 'register' && (error?.status === 409 || error?.error?.code === 'EMAIL_ALREADY_REGISTERED')) {
-      return 'Ya existe una cuenta con este correo.';
-    }
-    return 'Algo salio mal. Intenta nuevamente.';
-  }
 }

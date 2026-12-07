@@ -26,6 +26,9 @@ public class GmailOAuthService {
     private com.finora.app.gmail.jobs.GmailJobStore jobs;
     @org.springframework.beans.factory.annotation.Autowired public void setJobs(com.finora.app.gmail.jobs.GmailJobStore jobs){this.jobs=jobs;}
     @Value("${app.gmail.initial-sync-days:90}") private int initialDays=90;
+    @Value("${app.gmail.enabled:false}") private boolean enabled=true;
+    public boolean enabled(){return enabled;}
+    public void requireEnabled(){if(!enabled)throw new ApiException(503,"INTEGRATION_DISABLED","Integración no disponible.");}
     private final SecureRandom random=new SecureRandom();
     public GmailOAuthService(GmailOAuthStateRepository states,GmailConnectionRepository connections,GoogleGmailClient gmail,TokenCipher cipher,
         @Value("${app.gmail.client-id:}")String clientId,
@@ -34,7 +37,7 @@ public class GmailOAuthService {
 
     @Transactional
     public GmailDtos.AuthorizationUrlResponse authorizationUrl(Long userId,String browser){
-        ensureConfigured();ensureNotDeleting(userId); byte[] bytes=new byte[32];random.nextBytes(bytes);String state=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        requireEnabled();ensureConfigured();ensureNotDeleting(userId); byte[] bytes=new byte[32];random.nextBytes(bytes);String state=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         GmailOAuthState row=new GmailOAuthState();row.userId=userId;row.stateHash=sha256(state);row.expiresAt=Instant.now().plus(Duration.ofMinutes(10));row.browserHash=sha256(browser);String verifier=com.finora.app.auth.google.AuthSecrets.random();row.encryptedVerifier=cipher.encrypt(verifier);states.save(row);
         String url="https://accounts.google.com/o/oauth2/v2/auth?client_id="+enc(clientId)+"&redirect_uri="+enc(redirectUri)+"&response_type=code&scope="+enc("https://www.googleapis.com/auth/gmail.readonly")+"&access_type=offline&prompt=consent&include_granted_scopes=true&state="+enc(state)+"&code_challenge_method=S256&code_challenge="+com.finora.app.auth.google.AuthSecrets.challenge(verifier);
         return new GmailDtos.AuthorizationUrlResponse(url,true);
@@ -42,6 +45,7 @@ public class GmailOAuthService {
 
     @Transactional
     public String callback(String code,String state,String error,String browser){
+        requireEnabled();
         if(state==null||browser==null)throw new ApiException(400,"GMAIL_OAUTH_INVALID","Inicia la conexión desde este navegador.");
         GmailOAuthState saved=states.locked(sha256(state)).orElseThrow(()->new ApiException(400,"GMAIL_STATE_INVALID","La autorización expiró o no es válida"));
         if(!com.finora.app.auth.google.AuthSecrets.matches(saved.browserHash,browser)||saved.encryptedVerifier==null)
@@ -68,7 +72,7 @@ public class GmailOAuthService {
         return frontendUrl+"/?gmail=connected";
     }
 
-    public GmailDtos.StatusResponse status(Long userId){return connections.findFirstByUserIdAndStatusNotOrderByUpdatedAtDesc(userId,GmailConnection.Status.DISCONNECTED).map(c->new GmailDtos.StatusResponse(c.status==GmailConnection.Status.CONNECTED,gmail.configured(),c.gmailAddress,c.status.name(),c.lastSyncAt,Math.max(1,Math.min(365,initialDays)))).orElse(new GmailDtos.StatusResponse(false,gmail.configured(),null,gmail.configured()?"NOT_CONNECTED":"DEMO",null,Math.max(1,Math.min(365,initialDays))));}
+    public GmailDtos.StatusResponse status(Long userId){if(!enabled)return new GmailDtos.StatusResponse(false,false,null,"DISABLED",null,initialDays);return connections.findFirstByUserIdAndStatusNotOrderByUpdatedAtDesc(userId,GmailConnection.Status.DISCONNECTED).map(c->new GmailDtos.StatusResponse(c.status==GmailConnection.Status.CONNECTED,gmail.configured(),c.gmailAddress,c.status.name(),c.lastSyncAt,Math.max(1,Math.min(365,initialDays)))).orElse(new GmailDtos.StatusResponse(false,gmail.configured(),null,gmail.configured()?"NOT_CONNECTED":"DEMO",null,Math.max(1,Math.min(365,initialDays))));}
 
     @Transactional
     public void disconnect(Long userId){
@@ -81,6 +85,7 @@ public class GmailOAuthService {
     }
 
     public GmailConnection active(Long userId) {
+        requireEnabled();
         var connection = connections.findFirstByUserIdAndStatusNotOrderByUpdatedAtDesc(
             userId, GmailConnection.Status.DISCONNECTED)
             .orElseThrow(() -> new ApiException(404, "GMAIL_NOT_CONNECTED", "Primero conecta una cuenta Gmail"));
@@ -93,6 +98,7 @@ public class GmailOAuthService {
 
     @Transactional(noRollbackFor = ApiException.class)
     public String validAccessToken(GmailConnection c) {
+        requireEnabled();
         if (c.accessTokenExpiresAt != null && c.accessTokenExpiresAt.isAfter(Instant.now().plusSeconds(60)))
             return cipher.decrypt(c.encryptedAccessToken);
         String refresh = cipher.decrypt(c.encryptedRefreshToken);

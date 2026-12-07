@@ -1,0 +1,39 @@
+name: Sarela backend and agent checks
+on:
+  pull_request:
+    paths:
+      - 'agent_service/**'
+      - 'backend/**'
+      - '.github/workflows/sarela-core.yml'
+  push:
+    branches: [main, feature/sarela-credit-agent-v1]
+    paths:
+      - 'agent_service/**'
+      - 'backend/**'
+      - '.github/workflows/sarela-core.yml'
+permissions:
+  contents: read
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r agent_service/requirements.txt
+      - run: python -m compileall -q agent_service
+      - run: python -m unittest agent_service.test_workflow agent_service.test_engine agent_service.test_credit_phase5
+  java:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: mvn -B clean verify

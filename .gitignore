@@ -13,3 +13,18 @@ logs/
 *~
 .idea/
 .vscode/
+
+# Generated artifacts and local environments
+.qa/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.venv-agent/
+frontend/.angular/
+frontend/coverage/
+node_modules/
+*.zip
+
+# Local agent public evidence cache
+/data/credit-catalog.sqlite3*
