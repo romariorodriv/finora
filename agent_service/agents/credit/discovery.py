@@ -14,17 +14,7 @@ from ...core.guardrails import public_request_allowed
 logger = logging.getLogger(__name__)
 _discovery_lock = asyncio.Lock()
 
-BANKS = {
-    "Prestamype": "https://www.prestamype.com/prestamos",
-    "Merite": "https://merite.pe/",
-    "Solventa": "https://solventa.pe/",
-    "Scotiabank": (
-        "https://public.scotiabank.com.pe/doctypes/public/draft/"
-        "cad392e8-d469-4663-9e62-b031214e69a5/"
-        "78ed274c-95d5-4262-82dd-3a963596a740"
-    ),
-    "Wandoo": "https://wandoo.pe/",
-}
+from .provider_catalog import BANKS
 
 # Read public field metadata only; never read values or submit forms.
 FIELD_SCRIPT = """() => Array.from(document.querySelectorAll('input, select, textarea'))

@@ -98,6 +98,7 @@ public class AccountDeletionService {
         // Transaction references to personal rules have now been removed.
         sql.update("DELETE FROM classification_rules WHERE user_id = ?", userId);
         sql.update("DELETE FROM user_feedback WHERE user_id = ?", userId);
+        sql.update("DELETE FROM credit_pilot_records WHERE user_id = ?", userId);
         sql.update("DELETE FROM account_sessions WHERE user_id = ?", userId);
         sql.update("""
             DELETE FROM google_auth_flows WHERE link_user_id = ?
