@@ -209,3 +209,11 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(range_evidence(item,1000),{"minimum":500.0,"maximum":3000.0,"source":"https://example.com/product"})
         compare({"results":[item]},4000,None)
         self.assertIsNone(range_evidence(item,4000))
+
+    async def test_directory_exact_domain_and_grounded_followup(self):
+        from .agents.credit.directory import identity
+        from .agents.credit.followup import answer
+        self.assertEqual(identity("https://www.viabcp.com/creditos")["name"],"BCP")
+        self.assertIsNone(identity("https://viabcp.com.fake.example"))
+        self.assertIn("No podemos confirmar",answer({"result":{"results":[]}},"¿Me aprueban?"))
+        self.assertIn("No hay tasas",answer({"result":{"results":[]}},"¿Qué tasas hay?"))

@@ -59,6 +59,12 @@ public class CreditAgentController {
   public record ChatRequest(@NotBlank @Size(max=500) String message, Map<String,Object> objective) {}
   @PostMapping("/chat")
   public ResponseEntity<?> chat(Authentication auth,@Valid @RequestBody ChatRequest body) { return proxy(auth,"/chat",HttpMethod.POST,body); }
+  public record Followup(@NotBlank @Size(max=500) String message) {}
+  @PostMapping("/jobs/{id}/ask")
+  public ResponseEntity<?> ask(Authentication auth,@PathVariable String id,@Valid @RequestBody Followup body) {
+    if(!id.matches("[A-Za-z0-9_-]{32}")) return ResponseEntity.notFound().build();
+    return job(auth,"/"+id+"/ask",HttpMethod.POST,body);
+  }
   private ResponseEntity<?> job(Authentication auth,String suffix,HttpMethod method,Object body) { return proxy(auth,"/jobs"+suffix,method,body); }
   private ResponseEntity<?> proxy(Authentication auth,String suffix,HttpMethod method,Object body) {
     if(auth==null || !auth.isAuthenticated()) return ResponseEntity.status(401).build();

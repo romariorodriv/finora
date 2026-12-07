@@ -12,6 +12,7 @@ from .market import research_market
 from ...core.budget import investigation_seconds
 from .comparison import summarize_amounts, compare, range_evidence
 from . import catalog
+from .directory import identity, ENTITIES
 from .verify import verify
 from time import monotonic
 from datetime import datetime, timezone
@@ -156,6 +157,8 @@ async def _discover(progress=None, objective=None):
         },objective.get("amount"),objective.get("term_months"))
         for item in result["results"]:
             item["matched_range"]=range_evidence(item,objective.get("amount"))
+            item["directory"]=identity(item["url"])
+            if item["directory"]: item["bank"]=item["directory"]["name"]
         return result
     def publish():
         callback=getattr(progress,"publish",None)
@@ -179,7 +182,7 @@ async def _discover(progress=None, objective=None):
                     await record(result)
                     report(bank,"UNAVAILABLE" if result["status"]=="ERROR" else "REVIEWED")
                     publish()
-                entries=list(BANKS.items())
+                entries=[(name,url) for name,url in ENTITIES.values()]+[(name,url) for name,url in BANKS.items() if name!='Scotiabank']
                 for offset in range(0,len(entries),2):
                     await asyncio.gather(*(one(bank,url) for bank,url in entries[offset:offset+2]))
             finally: await browser.close()
@@ -191,7 +194,7 @@ async def _discover(progress=None, objective=None):
         # Deduplicate exact URLs, prioritize one public product page per host.
         seen=set()
         candidates=[]
-        approved_hosts={urlsplit(u).hostname.removeprefix("www.") for u in BANKS.values()}
+        approved_hosts={urlsplit(u).hostname.removeprefix("www.") for u in BANKS.values()} | set(ENTITIES)
         for lead in leads:
             host=lead.get("host")
             if not host or host in seen or host in approved_hosts: continue

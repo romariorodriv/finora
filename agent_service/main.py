@@ -128,3 +128,17 @@ async def debt_status(job_id: str, x_sarela_agent_key: str = Header(default=""),
         return tasks.view(job)
     except KeyError:
         raise HTTPException(404,"Job not found")
+
+class Followup(BaseModel):
+    message: str = Field(min_length=1,max_length=500)
+
+@app.post("/internal/v1/credit/jobs/{job_id}/ask")
+async def ask_credit(job_id: str, body: Followup, x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
+    authorized(x_sarela_agent_key)
+    try:
+        job=tasks.lookup(x_sarela_owner,job_id)
+        if job["agent"]!="credit" or job["state"]!="COMPLETED": raise KeyError(job_id)
+    except KeyError:
+        raise HTTPException(404,"Job not found")
+    from .agents.credit.followup import answer
+    return {"reply":answer(job,body.message)}
