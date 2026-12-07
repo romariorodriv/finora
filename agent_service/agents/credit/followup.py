@@ -7,7 +7,7 @@ def answer(job,question):
         return "No compartas identificadores ni credenciales. Pregunta por montos, tasas o condiciones."
     rows=job.get("result",{}).get("results",[])
     matches=[r for r in rows if r.get("matched_range") and r.get("status")!="ERROR"]
-    if re.search(r"aproba|segur|garant|prest[aá]n",q):
+    if re.search(r"aprueb|aproba|segur|garant|prest[aá]n",q):
         return "No podemos confirmar aprobación. Cada entidad evalúa ingresos, historial y requisitos. Los rangos publicados solo indican alternativas para consultar."
     if re.search(r"tasa|tcea|tea|barat|costo|inter[eé]s",q):
         rates=[(r["bank"],e["text"],e["source"]) for r in matches for e in r.get("public_evidence",[]) if e.get("kind")=="rate"]

@@ -144,6 +144,9 @@ async def _discover(progress=None, objective=None):
     research_plan={"mode":"OPEN_MARKET","ordered_portals":[]}
     deadline=monotonic()+investigation_seconds()-5
     def snapshot():
+        for item in results:
+            item["directory"]=identity(item["url"])
+            if item["directory"]: item["bank"]=item["directory"]["name"]
         result=compare({
             "research_plan":research_plan,
             "market_leads":leads,
@@ -157,8 +160,6 @@ async def _discover(progress=None, objective=None):
         },objective.get("amount"),objective.get("term_months"))
         for item in result["results"]:
             item["matched_range"]=range_evidence(item,objective.get("amount"))
-            item["directory"]=identity(item["url"])
-            if item["directory"]: item["bank"]=item["directory"]["name"]
         return result
     def publish():
         callback=getattr(progress,"publish",None)

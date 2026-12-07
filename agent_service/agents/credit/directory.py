@@ -11,7 +11,10 @@ ENTITIES={
  "cajaarequipa.pe":("Caja Arequipa","https://www.cajaarequipa.pe/personas/creditos/"),
 }
 def identity(url):
-    try: host=(urlsplit(url).hostname or "").removeprefix("www.")
+    try:
+        parsed=urlsplit(url)
+        if parsed.scheme!="https" or parsed.username or parsed.password or parsed.port not in (None,443): return None
+        host=(parsed.hostname or "").removeprefix("www.")
     except ValueError: return None
     if host not in ENTITIES: return None
     name,product=ENTITIES[host]
