@@ -17,8 +17,11 @@ import org.springframework.web.client.RestClientResponseException;
 public class CreditAgentController {
   private final String url, key;
   private final RestClient client;
+  private final CreditPilotRepository pilot;
+  private final com.fasterxml.jackson.databind.ObjectMapper mapper;
   public CreditAgentController(@Value("${SARELA_AGENT_URL:}") String url,
-      @Value("${SARELA_AGENT_INTERNAL_KEY:}") String key) {
+      @Value("${SARELA_AGENT_INTERNAL_KEY:}") String key, CreditPilotRepository pilot, com.fasterxml.jackson.databind.ObjectMapper mapper) {
+    this.pilot=pilot; this.mapper=mapper;
     this.url=url; this.key=key;
     var factory=new SimpleClientHttpRequestFactory();
     factory.setConnectTimeout(5000); factory.setReadTimeout(150000);
@@ -38,8 +41,14 @@ public class CreditAgentController {
     }
   }
 
+  public record Profile(@NotNull @DecimalMin("0.01") @DecimalMax("1000000") java.math.BigDecimal income,
+      @NotNull @DecimalMin("0") @DecimalMax("1000000") java.math.BigDecimal expenses,
+      @NotNull @DecimalMin("0") @DecimalMax("1000000") java.math.BigDecimal debts,
+      @NotNull @Pattern(regexp="DEPENDENT|INDEPENDENT|OTHER") String employment,
+      @Min(0) @Max(720) @com.fasterxml.jackson.annotation.JsonProperty("tenure_months") Integer tenureMonths,
+      @NotNull @Pattern(regexp="YES|NO|UNKNOWN") @com.fasterxml.jackson.annotation.JsonProperty("late_payments") String latePayments) {}
   public record Finish(@NotNull @DecimalMin("0.01") @DecimalMax("1000000") java.math.BigDecimal amount,
-      @AssertTrue boolean consent, @Min(1) @Max(120) @com.fasterxml.jackson.annotation.JsonProperty("term_months") Integer termMonths) {}
+      @AssertTrue boolean consent, @Min(1) @Max(120) @com.fasterxml.jackson.annotation.JsonProperty("term_months") Integer termMonths, @Valid Profile profile) {}
   @PostMapping("/jobs")
   public ResponseEntity<?> start(Authentication auth) { return job(auth, "", HttpMethod.POST, null); }
   @GetMapping("/jobs/{id}")
@@ -60,6 +69,20 @@ public class CreditAgentController {
         .header("X-Sarela-Agent-Key",key).header("X-Sarela-Owner",auth.getName());
       if(body!=null) request.contentType(MediaType.APPLICATION_JSON).body(body);
       String result=request.retrieve().body(String.class);
+      if(body instanceof Finish f && f.profile()!=null){
+        try {
+          var json=mapper.readTree(result);
+          if("COMPLETED".equals(json.path("state").asText())){
+            String jobId=json.path("id").asText();
+            Long userId=(Long)auth.getPrincipal();
+            var row=pilot.findByUserIdAndJobId(userId,jobId).orElseGet(CreditPilotRecord::new);
+            row.userId=userId;row.jobId=jobId;row.profileJson=mapper.writeValueAsString(f.profile());
+            row.resultJson=result;pilot.save(row);
+          }
+        } catch(com.fasterxml.jackson.core.JsonProcessingException ex){
+          return ResponseEntity.status(502).build();
+        }
+      }
       return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_JSON).body(result);
     } catch(RestClientResponseException ex) {
       int status=ex.getStatusCode().value();

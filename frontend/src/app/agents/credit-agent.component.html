@@ -1,12 +1,22 @@
 <app-agent-workspace title="Sarela Credit" eyebrow="ESPECIALISTA FINANCIERO · PILOTO" description="Investiga alternativas de crédito sin solicitar ni contratar préstamos.">
  <div workspace-actions><button type="button" class="credit-secondary" (click)="reset()" [disabled]="busy||finishing">Nueva búsqueda</button></div>
  <div workspace-chat class="credit-chat">
-  <p class="credit-note">Conversación guiada · No es un chat de IA libre.</p>
+  <p class="credit-note">Piloto personalizado · Conversación guiada y simulación financiera.</p>
   <div class="credit-messages" aria-live="polite"><div *ngFor="let message of messages" class="credit-message" [class.user]="message.role==='user'"><small>{{message.role==='agent'?'Sarela Credit':'Tú'}}</small><p>{{message.text}}</p></div></div>
   <form *ngIf="step==='amount'" (ngSubmit)="next()" class="credit-compose"><label for="credit-amount">Monto en soles</label><div><input id="credit-amount" name="amount" type="number" min="0.01" max="1000000" step="0.01" [(ngModel)]="amount" required placeholder="Ej. 3000"/><button type="submit" class="credit-primary" [disabled]="!validAmount()">Enviar</button></div></form>
-  <form *ngIf="step==='term'" (ngSubmit)="next()" class="credit-compose"><label for="credit-term">Plazo deseado en meses</label><div><input id="credit-term" name="term" type="number" min="1" max="120" step="1" [(ngModel)]="term" required placeholder="Ej. 12"/><button type="submit" class="credit-primary" [disabled]="!validTerm()">Investigar</button></div></form>
+  <form *ngIf="step==='term'" (ngSubmit)="next()" class="credit-compose"><label for="credit-term">Plazo deseado en meses</label><div><input id="credit-term" name="term" type="number" min="1" max="120" step="1" [(ngModel)]="term" required placeholder="Ej. 12"/><button type="submit" class="credit-primary" [disabled]="!validTerm()">Continuar</button></div></form>
+  <form *ngIf="step==='profile'" (ngSubmit)="submitProfile()" class="credit-compose">
+    <label>Ingreso mensual neto (S/)<input type="number" name="income" [(ngModel)]="profile.income" min="0.01" max="1000000" required /></label>
+    <label>Gastos esenciales (S/)<input type="number" name="expenses" [(ngModel)]="profile.expenses" min="0" max="1000000" required /></label>
+    <label>Cuotas de deudas (S/)<input type="number" name="debts" [(ngModel)]="profile.debts" min="0" max="1000000" required /></label>
+    <label>Situación laboral<select name="employment" [(ngModel)]="profile.employment"><option value="DEPENDENT">Dependiente</option><option value="INDEPENDENT">Independiente</option><option value="OTHER">Otra</option></select></label>
+    <label *ngIf="profile.employment!=='OTHER'">Antigüedad laboral (meses, opcional)<input type="number" name="tenure" [(ngModel)]="profile.tenure_months" min="0" max="720" /></label>
+    <label>¿Retrasos de pago declarados?<select name="late" [(ngModel)]="profile.late_payments"><option value="UNKNOWN">Prefiero no indicar</option><option value="YES">Sí</option><option value="NO">No</option></select></label>
+    <p>Los datos se usan para una simulación y no se comparten con prestamistas. El resumen y perfil se guardarán solo si autorizas al finalizar. Puedes borrar cada búsqueda.</p>
+    <button class="credit-primary" type="submit" [disabled]="!validProfile()">Investigar portales</button>
+  </form>
   <p *ngIf="busy" class="credit-note" role="status">{{job?.state==='QUEUED'?'En cola de investigación.':'Investigación en curso.'}} Puedes visitar otras secciones.</p>
-  <div *ngIf="job?.state==='WAITING_DATA'" class="credit-approval"><h3>Tu autorización</h3><label><input type="checkbox" [(ngModel)]="consent" [disabled]="finishing"/> Autorizo preparar un resumen sin enviar mis datos a financieras.</label><button class="credit-primary" type="button" (click)="finish()" [disabled]="!canFinish">{{finishing?'Preparando…':'Preparar resumen'}}</button></div>
+  <div *ngIf="job?.state==='WAITING_DATA'" class="credit-approval"><h3>Tu autorización</h3><label><input type="checkbox" [(ngModel)]="consent" [disabled]="finishing"/> Autorizo calcular y guardar mi perfil declarado y resumen en Sarela, sin enviar mis datos a financieras.</label><button class="credit-primary" type="button" (click)="finish()" [disabled]="!canFinish">{{finishing?'Preparando…':'Preparar resumen'}}</button></div>
   <p *ngIf="error" class="credit-error" role="alert">{{error}}</p><button *ngIf="error && job && !busy && !finishing" class="credit-secondary" type="button" (click)="resume()">Consultar estado</button><button *ngIf="error && !job && !busy && step==='ready'" class="credit-secondary" type="button" (click)="start()">Reintentar investigación</button>
  </div>
  <div workspace-work class="credit-work">
@@ -18,6 +28,27 @@
   <ng-container *ngIf="job?.result as result"><h3>{{job?.state==='COMPLETED'?'Resumen de investigación':'Portales consultados'}}</h3><p class="credit-note">Ofertas personalizadas verificadas: {{result.offers_verified}}. Ninguna entidad ha evaluado tu solicitud.</p><p class="credit-note">Portales con evidencia de condiciones: {{evidenceCount}} de {{result.results.length}}.</p><p class="credit-note">Posibles requisitos: {{labels(result.candidate_requirements || []) || 'No identificados'}}</p>
    <article class="credit-entity" *ngFor="let item of result.results"><strong>{{item.bank}}</strong><span>{{item.status==='ERROR'?'Portal no disponible':'Portal investigado'}}</span><p>Oferta no evaluada. {{item.evaluation_reason || 'Canal pendiente de validación.'}}</p><p *ngIf="item.candidate_fields?.length">Campos candidatos: {{labels(item.candidate_fields || [])}}</p><div *ngIf="item.public_evidence?.length; else noEvidence"><p><strong>Información pública encontrada</strong></p><div *ngFor="let evidence of item.public_evidence"><p><strong>{{evidenceLabel(evidence.kind)}}:</strong> {{evidence.text}}</p><a [href]="evidence.source" target="_blank" rel="noopener noreferrer">Ver fuente</a></div><p *ngIf="item.observed_at">Consultado: {{item.observed_at | date:'medium'}}</p><p>Texto publicado por la entidad; puede corresponder a otro producto o condiciones. No confirma tu elegibilidad.</p><div *ngIf="item.public_comparison as comparison"><p><strong>Monto solicitado:</strong> {{comparisonLabel(comparison.amount)}}</p><p><strong>Plazo solicitado:</strong> {{comparisonLabel(comparison.term)}}</p><p>Comparación independiente de frases; no confirma que exista un producto con ambas condiciones.</p></div></div><ng-template #noEvidence><p>No se identificaron condiciones públicas suficientes para comparar.</p></ng-template><a [href]="item.url" target="_blank" rel="noopener noreferrer">Consultar portal oficial ↗</a></article>
   </ng-container>
+  <section *ngIf="job?.result?.affordability as estimate" class="credit-entity">
+    <h3>Simulación de capacidad de pago</h3>
+    <p>TEA supuesta: {{estimate.annual_rate}}%. No es una tasa ofrecida ni incluye seguros o comisiones.</p>
+    <p>Cuota estimada: S/ {{estimate.monthly_payment | number:'1.2-2'}}</p>
+    <p>Disponible tras gastos y cuotas: S/ {{estimate.available_after | number:'1.2-2'}}</p>
+    <p>Deudas sobre ingreso: {{estimate.debt_ratio_percent}}%</p>
+    <p *ngIf="estimate.available_after<0">La simulación excede tu presupuesto declarado.</p>
+  </section>
+  <section *ngIf="job?.state==='COMPLETED'" class="credit-entity">
+    <h3>Cuéntanos cómo te fue</h3>
+    <label>Utilidad (1 a 5)<select [(ngModel)]="rating"><option *ngFor="let n of [1,2,3,4,5]" [ngValue]="n">{{n}}</option></select></label>
+    <label>Resultado declarado<select [(ngModel)]="outcome"><option value="NOT_CONTACTED">Aún no contacté</option><option value="CONTACTED">Contacté una entidad</option><option value="OFFER_RECEIVED">Recibí una oferta</option><option value="NO_OFFER">No recibí oferta</option><option value="FUNDED">Obtuve financiamiento</option></select></label>
+    <label>Comentario (opcional, no incluyas DNI ni datos bancarios)<textarea [(ngModel)]="comment" maxlength="500"></textarea></label>
+    <button class="credit-primary" (click)="sendFeedback()">Guardar feedback</button><p role="status">{{feedbackMessage}}</p>
+  </section>
+  <section class="credit-entity">
+    <h3>Mis búsquedas guardadas</h3><p>{{historyError}}</p>
+    <div *ngFor="let row of history"><span>{{row.createdAt | date:'medium'}}</span>
+    <button class="credit-secondary" [disabled]="busy||finishing" (click)="openHistory(row)">Abrir</button>
+    <button class="credit-secondary" [disabled]="busy||finishing" (click)="deleteHistory(row)">Eliminar</button></div>
+  </section>
   <p class="credit-privacy"><app-icon name="shield" [size]="20"/> No enviamos el monto ni el plazo a las entidades. No realizamos solicitudes de crédito.</p>
  </div>
 </app-agent-workspace>
