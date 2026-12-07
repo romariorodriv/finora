@@ -4,11 +4,10 @@ import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { Subscription, timer, switchMap, exhaustMap, takeWhile, finalize } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { AgentWorkspaceComponent } from './agent-workspace.component';
 import { IconComponent } from '../shared/icon.component';
 
 interface PublicEvidence {kind:string;text:string;source:string;}
-interface EntityResult {bank:string;status:string;url:string;candidate_fields?:string[];offer_status?:string;evaluation_reason?:string;public_evidence?:PublicEvidence[];observed_at?:string;public_comparison?:{amount:string;term:string};}
+interface EntityResult {bank:string;status:string;url:string;candidate_fields?:string[];offer_status?:string;evaluation_reason?:string;public_evidence?:PublicEvidence[];observed_at?:string;cached?:boolean;matched_range?:{minimum:number;maximum:number;source:string}|null;public_comparison?:{amount:string;term:string};}
 interface Lead {url:string;title:string;status:string;host?:string;excerpt?:string;}
 interface MarketMetrics {domains_discovered:number;search_requests:number;search_failures:number;stop_reason:string;}
 interface AmountAlternative {bank:string;published_max:number;source:string;text:string;relation:string;}
@@ -16,7 +15,7 @@ interface Job {id:string;state:string;activity?:Record<string,string>;result?:{r
 interface Message {role:'agent'|'user';text:string;}
 
 @Component({
- selector:'app-credit-agent',standalone:true,imports:[CommonModule,FormsModule,AgentWorkspaceComponent,IconComponent],
+ selector:'app-credit-agent',standalone:true,imports:[CommonModule,FormsModule,IconComponent],
  templateUrl:'./credit-agent.component.html',styleUrls:['./credit-agent.component.css']
 })
 export class CreditAgentComponent implements OnDestroy {
@@ -53,6 +52,7 @@ export class CreditAgentComponent implements OnDestroy {
    const confirmed=new Set((this.job?.result?.results||[]).filter(x=>x.status!=='ERROR'&&x.public_evidence?.length).map(x=>{try{return new URL(x.url).hostname.replace(/^www\./,'');}catch{return '';}}));
    return (this.job?.result?.market_leads||[]).filter(x=>{const key=x.host||x.url;if(!key||seen.has(key)||confirmed.has(key))return false;seen.add(key);return true;});
  }
+ get cachedCount(){return (this.job?.result?.results||[]).filter(x=>x.cached).length;}
  get activities(){return Object.entries(this.job?.activity||{});}
  get reviewed(){return this.activities.filter(([,s])=>s==='REVIEWED'||s==='UNAVAILABLE').length;}
  get evidenceCount(){return (this.job?.result?.results||[]).filter(item=>item.status!=='ERROR'&&!!item.public_evidence?.length).length;}

@@ -186,3 +186,26 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         finally:
             release.set()
             await asyncio.gather(*store.running)
+
+    async def test_catalog_public_only_persistence_and_expiry(self):
+        from .agents.credit import catalog
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        with TemporaryDirectory() as directory:
+            path=Path(directory)/"catalog.db"
+            item={"bank":"Example","url":"https://example.com/credit","status":"CHANNEL_REVIEW_REQUIRED","public_evidence":[{"kind":"amount","text":"Desde S/ 500 hasta S/ 3000","source":"https://example.com/credit"}],"owner":"private","objective":{"amount":1000}}
+            catalog.save(item,path,now=100000)
+            rows=catalog.load(path,now=100001)
+            self.assertEqual(len(rows),1)
+            self.assertTrue(rows[0]["cached"])
+            self.assertNotIn("owner",rows[0])
+            self.assertNotIn("objective",rows[0])
+            self.assertEqual(catalog.load(path,now=100000+catalog.TTL+1),[])
+
+    async def test_matched_range_links_to_exact_evidence(self):
+        from .agents.credit.comparison import compare,range_evidence
+        item={"status":"CHANNEL_REVIEW_REQUIRED","public_evidence":[{"kind":"amount","text":"Desde S/ 500 hasta S/ 3000","source":"https://example.com/product"}]}
+        compare({"results":[item]},1000,None)
+        self.assertEqual(range_evidence(item,1000),{"minimum":500.0,"maximum":3000.0,"source":"https://example.com/product"})
+        compare({"results":[item]},4000,None)
+        self.assertIsNone(range_evidence(item,4000))

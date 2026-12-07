@@ -10,7 +10,8 @@ from .evidence import extract_evidence
 from .planning import plan
 from .market import research_market
 from ...core.budget import investigation_seconds
-from .comparison import summarize_amounts, compare
+from .comparison import summarize_amounts, compare, range_evidence
+from . import catalog
 from .verify import verify
 from time import monotonic
 from datetime import datetime, timezone
@@ -136,13 +137,13 @@ async def _discover(progress=None, objective=None):
         if progress:
             progress(bank,status)
     objective=objective or {}
-    results=[]
+    results=await asyncio.to_thread(catalog.load)
     leads=[]
     market={}
     research_plan={"mode":"OPEN_MARKET","ordered_portals":[]}
     deadline=monotonic()+investigation_seconds()-5
     def snapshot():
-        return compare({
+        result=compare({
             "research_plan":research_plan,
             "market_leads":leads,
             "market_metrics":{k:v for k,v in market.items() if k!="leads"},
@@ -153,9 +154,20 @@ async def _discover(progress=None, objective=None):
             "results":results,
             "message":"Condiciones públicas; ninguna entidad evaluó tu solicitud."
         },objective.get("amount"),objective.get("term_months"))
+        for item in result["results"]:
+            item["matched_range"]=range_evidence(item,objective.get("amount"))
+        return result
     def publish():
         callback=getattr(progress,"publish",None)
         if callback: callback(snapshot())
+    if results: publish()
+    async def record(item):
+        if item.get("status")!="ERROR":
+            results[:]=[x for x in results if x["url"]!=item["url"]]
+            results.append(item)
+            await asyncio.to_thread(catalog.save,item)
+        elif not any(x["url"]==item["url"] for x in results):
+            results.append(item)
     # Approved portals start immediately, independently of open-market discovery.
     async def approved():
         async with async_playwright() as p:
@@ -164,7 +176,7 @@ async def _discover(progress=None, objective=None):
                 async def one(bank,url):
                     report(bank,"INVESTIGATING")
                     result=await bounded_inspect(browser,bank,url,objective)
-                    results.append(result)
+                    await record(result)
                     report(bank,"UNAVAILABLE" if result["status"]=="ERROR" else "REVIEWED")
                     publish()
                 entries=list(BANKS.items())
@@ -191,7 +203,7 @@ async def _discover(progress=None, objective=None):
                 host=lead["host"]
                 report(host,"INVESTIGATING")
                 result=await verify(lead)
-                results.append(result)
+                await record(result)
                 report(host,"UNAVAILABLE" if result["status"]=="ERROR" else "REVIEWED")
                 publish()
             await asyncio.gather(*(one(lead) for lead in candidates[offset:offset+4]))

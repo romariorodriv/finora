@@ -57,3 +57,16 @@ def summarize_amounts(results, requested):
                 "relation":"LOWER_MAXIMUM" if requested is not None and maximum<requested else "MAXIMUM_ONLY"})
     alternatives.sort(key=lambda a:a["published_max"],reverse=True)
     return {"requested":requested,"alternatives":alternatives,"highest_published":max((a["published_max"] for a in alternatives),default=None)}
+
+# Extract a single explicit range with its original source. Never combine separate
+# rate/term observations into a personalized product or rank by unverified price.
+def range_evidence(item, amount):
+    if amount is None or item.get("public_comparison",{}).get("amount")!="WITHIN_TEXT_RANGE": return None
+    for e in item.get("public_evidence",[]):
+        if e.get("kind")!="amount" or not e.get("source"): continue
+        matches=list(AMOUNT.finditer(e.get("text","")))
+        if len(matches)!=1: continue
+        low,high=(Decimal(x.replace(",","")) for x in matches[0].groups())
+        if 0<low<=Decimal(str(amount))<=high:
+            return {"minimum":float(low),"maximum":float(high),"source":e["source"]}
+    return None

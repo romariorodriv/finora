@@ -25,3 +25,6 @@ frontend/.angular/
 frontend/coverage/
 node_modules/
 *.zip
+
+# Local agent public evidence cache
+/data/credit-catalog.sqlite3*
