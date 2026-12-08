@@ -5,7 +5,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from playwright.async_api import async_playwright, Error, TimeoutError
 
-from .classification import summarize
+from .classification import summarize, candidates
 from .evidence import extract_evidence
 from .planning import plan
 from .market import research_market
@@ -152,7 +152,7 @@ async def _discover(progress=None, objective=None):
             "market_leads":leads,
             "market_metrics":{k:v for k,v in market.items() if k!="leads"},
             "amount_summary":summarize_amounts(results,objective.get("amount")),
-            "candidate_requirements":[],
+            "candidate_requirements":sorted({field for item in results if item.get("status") != "ERROR" for field in candidates(item)}),
             "offers_verified":0,
             "mode":"discovery" if leads or any(x["status"]!="ERROR" for x in results) else "unavailable",
             "results":results,
@@ -216,9 +216,8 @@ async def _discover(progress=None, objective=None):
         except Exception: logger.warning("Credit research stage incomplete")
     await asyncio.gather(bounded(approved()),bounded(open_market()))
     result=snapshot()
-    # Research-only summary needs no extra model round-trip.
-    if not objective.get("research_only"):
-        result["candidate_requirements"]=await summarize(results)
+    # Classify observed requirements for every credit investigation.
+    result["candidate_requirements"]=await summarize(results)
     return result
 
 
