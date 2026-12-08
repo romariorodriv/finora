@@ -101,6 +101,11 @@ public class CreditAgentController {
     if(!id.matches("[A-Za-z0-9_-]{32}")) return ResponseEntity.notFound().build();
     return job(auth,"/"+id+"/application-plan",HttpMethod.GET,null);
   }
+  @PostMapping("/jobs/{id}/application-execute")
+  public ResponseEntity<?> applicationExecute(Authentication auth,@PathVariable String id){
+    if(!id.matches("[A-Za-z0-9_-]{32}")) return ResponseEntity.notFound().build();
+    return job(auth,"/"+id+"/application-execute",HttpMethod.POST,null);
+  }
   private ResponseEntity<?> job(Authentication auth,String suffix,HttpMethod method,Object body) { return proxy(auth,"/jobs"+suffix,method,body); }
   private ResponseEntity<?> proxy(Authentication auth,String suffix,HttpMethod method,Object body) {
     if(auth==null || !auth.isAuthenticated()) return ResponseEntity.status(401).build();

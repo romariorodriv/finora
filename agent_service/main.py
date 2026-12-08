@@ -177,3 +177,18 @@ async def credit_application_plan(job_id: str, x_sarela_agent_key: str = Header(
         raise HTTPException(404,"Job not found")
     from .agents.credit.application import prepare
     return prepare(job)
+
+# Execution is intentionally fail-closed until a reviewed connector AND durable
+# application ledger are installed. Never accept personal data at this boundary
+# in the current pilot.
+@app.post("/internal/v1/credit/jobs/{job_id}/application-execute")
+async def credit_application_execute(job_id: str, x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
+    authorized(x_sarela_agent_key)
+    try:
+        job=tasks.lookup(x_sarela_owner,job_id)
+        if job["agent"]!="credit" or job["state"]!="COMPLETED": raise KeyError(job_id)
+    except KeyError:
+        raise HTTPException(404,"Job not found")
+    from .agents.credit.application_executor import available
+    return {"job_id":job_id,"status":"EXECUTION_DISABLED","available_connectors":len(available(job)),
+            "submitted_count":0,"message":"No hay ejecución bancaria habilitada en esta versión."}
