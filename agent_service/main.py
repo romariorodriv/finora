@@ -45,7 +45,7 @@ class Finish(BaseModel):
 class Objective(BaseModel):
     amount: float | None = Field(default=None, ge=0.01, le=1000000, allow_inf_nan=False)
     term_months: int | None = Field(default=None, ge=1, le=120)
-    purpose: str | None = Field(default=None, pattern=r"^(personal|vehicle|business|debt|housing|other)$")
+    purpose: str | None = Field(default=None, pattern=r"^(personal|vehicle|business|debt|housing|other|card)$")
     research_only: bool = False
 
 @app.post("/internal/v1/credit/jobs")
