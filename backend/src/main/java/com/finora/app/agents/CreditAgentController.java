@@ -96,6 +96,11 @@ public class CreditAgentController {
       return response;
     } catch(com.fasterxml.jackson.core.JsonProcessingException ex){return ResponseEntity.status(502).build();}
   }
+  @GetMapping("/jobs/{id}/application-plan")
+  public ResponseEntity<?> applicationPlan(Authentication auth,@PathVariable String id){
+    if(!id.matches("[A-Za-z0-9_-]{32}")) return ResponseEntity.notFound().build();
+    return job(auth,"/"+id+"/application-plan",HttpMethod.GET,null);
+  }
   private ResponseEntity<?> job(Authentication auth,String suffix,HttpMethod method,Object body) { return proxy(auth,"/jobs"+suffix,method,body); }
   private ResponseEntity<?> proxy(Authentication auth,String suffix,HttpMethod method,Object body) {
     if(auth==null || !auth.isAuthenticated()) return ResponseEntity.status(401).build();

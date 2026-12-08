@@ -166,3 +166,14 @@ async def pilot_snapshot(job_id: str, body: PilotSnapshot, x_sarela_agent_key: s
     snapshot["result"]["simulation_amount"]=body.amount
     snapshot["result"]["simulation_term_months"]=body.term_months
     return snapshot
+
+@app.get("/internal/v1/credit/jobs/{job_id}/application-plan")
+async def credit_application_plan(job_id: str, x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
+    authorized(x_sarela_agent_key)
+    try:
+        job=tasks.lookup(x_sarela_owner,job_id)
+        if job["agent"]!="credit" or job["state"]!="COMPLETED": raise KeyError(job_id)
+    except KeyError:
+        raise HTTPException(404,"Job not found")
+    from .agents.credit.application import prepare
+    return prepare(job)
