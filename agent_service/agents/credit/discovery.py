@@ -207,6 +207,18 @@ async def _discover(progress=None, objective=None):
                 host=lead["host"]
                 report(host,"INVESTIGATING")
                 result=await verify(lead)
+                # Reuse the DNS-pinned browser for dynamically discovered public forms.
+                from .autonomous_browser import inspect as inspect_forms
+                try:
+                    forms=await asyncio.wait_for(inspect_forms(lead["url"]),timeout=20)
+                    result["observed_forms"]=forms
+                    if forms:
+                        result["status"]="CHANNEL_REVIEW_REQUIRED"
+                        result["observed_at"]=datetime.now(timezone.utc).isoformat()
+                        result["fields"]=[{"name": key,"label": key,"type":"text","required":False}
+                            for key in sorted({key for form in forms for key in form["fields"]})]
+                except Exception:
+                    result["inspection_partial"]=True
                 await record(result)
                 report(host,"UNAVAILABLE" if result["status"]=="ERROR" else "REVIEWED")
                 publish()
