@@ -21,6 +21,14 @@ public class CreditFollowupController {
   @NotNull @Pattern(regexp="NOT_VERIFIED|USER_REPORTED_WAITING_EMAIL|USER_REPORTED_OFFER|USER_REPORTED_NO_OFFER|USER_REPORTED_MORE_DATA") String status,
   @AssertTrue boolean consent){}
  public record View(UUID id,String provider,String status,Instant updatedAt,String message){}
+ public record Channel(String provider,String status,String officialGuide,String message){}
+ @GetMapping("/channels")
+ public ResponseEntity<?> channels(Authentication a){
+  if(owner(a)==null)return ResponseEntity.status(401).build();
+  return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(List.of(
+    new Channel("BCP","USER_ACTION_REQUIRED","https://www.viabcp.com/ayuda-bcp/prestamos/como-se-si-tengo-un-prestamo-pre-aprobado-en-bcp","BCP publica una guía para consultar préstamos preaprobados en Mi Espacio BCP. Completa la consulta directamente en el canal oficial. Sarela aún no puede automatizarla.")
+  ));
+ }
  static String message(String provider,String status){
   return switch(status){
    case "USER_REPORTED_WAITING_EMAIL" -> provider+": indicaste que responderá por correo. Sigue pendiente; Sarela no está leyendo tu correo.";
