@@ -39,15 +39,15 @@
     <div *ngIf="job?.state==='COMPLETED' && !checkingEligibility" class="credit-eligibility"><p>¿Quieres saber si calificas en estas entidades?</p><button class="credit-primary" type="button" (click)="beginEligibility()">Consultar si califico</button></div>
     <section *ngIf="checkingEligibility" class="credit-entity" aria-label="Evaluación de crédito">
       <strong>Evaluación de crédito</strong>
-      <p *ngIf="applicationBusy" role="status">Revisando canales de evaluación…</p>
+      <p *ngIf="applicationBusy" role="status">Buscando formularios de evaluación en las páginas de las entidades…</p>
       <p *ngIf="applicationError" role="alert">{{applicationError}}</p>
       <button *ngIf="applicationError && !applicationBusy" class="credit-secondary" type="button" (click)="beginEligibility()">Reintentar</button>
       <ng-container *ngIf="applicationPlan as plan">
-        <div class="credit-summary"><div><small>Entidades revisadas para consulta</small><strong>{{plan.entities_total}}</strong></div><div><small>Ofertas confirmadas</small><strong>{{plan.confirmed_count}}</strong></div></div>
+        <div class="credit-summary"><div><small>Entidades revisadas para consulta</small><strong>{{plan.entities_total}}</strong></div><div><small>Entidades con formularios</small><strong>{{plan.forms_found ?? 0}}</strong></div></div>
         <p role="status">{{plan.message}}</p>
-        <div *ngFor="let entity of plan.entities | slice:0:(showApplicationDetails?100:3)" class="credit-result-row"><span>{{entity.provider}}</span><small>No evaluado</small></div>
+        <div *ngFor="let entity of plan.entities | slice:0:(showApplicationDetails?100:3)" class="credit-result-row"><span>{{entity.provider}}</span><small>{{applicationStatus(entity.status)}}</small></div>
         <button *ngIf="plan.entities.length>3" class="credit-secondary" type="button" (click)="showApplicationDetails=!showApplicationDetails">{{showApplicationDetails?'Ver menos':'Ver estados por entidad'}}</button>
-        <p class="credit-note">No evaluado no significa rechazado. Consultas enviadas: {{plan.submitted_count}}.</p>
+        <p class="credit-note">Aún no se han realizado consultas personales. Encontrar un formulario no significa que califiques.</p>
       </ng-container>
     </section>
     <details *ngIf="amount!==null && showTools"><summary>Simular cuota y comprobar mi presupuesto</summary>

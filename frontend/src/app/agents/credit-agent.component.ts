@@ -11,8 +11,9 @@ interface EntityResult {bank:string;status:string;url:string;candidate_fields?:s
 interface Lead {url:string;title:string;status:string;host?:string;excerpt?:string;}
 interface MarketMetrics {domains_discovered:number;search_requests:number;search_failures:number;stop_reason:string;}
 interface AmountAlternative {bank:string;published_max:number;source:string;text:string;relation:string;}
-interface ApplicationEntity {provider:string;status:string;range_matches:boolean;channel:string;required_fields:string[];submitted:boolean;message:string;}
-interface ApplicationPlan {job_id:string;stage:string;entities:ApplicationEntity[];entities_total:number;ready_count:number;submitted_count:number;confirmed_count:number;message:string;}
+interface ApplicationForm {kind:string;fields:string[];requires_intervention:boolean;}
+interface ApplicationEntity {forms?:ApplicationForm[];provider:string;status:string;range_matches:boolean;channel:string;required_fields:string[];submitted:boolean;message:string;}
+interface ApplicationPlan {forms_found?:number;job_id:string;stage:string;entities:ApplicationEntity[];entities_total:number;ready_count:number;submitted_count:number;confirmed_count:number;message:string;}
 interface CreditChannel {provider:string;status:string;officialGuide:string;message:string;}
 interface CreditFollowup {id:string;provider:string;status:string;updatedAt:string;message:string;}
 interface PilotRow {jobId:string;profileJson:string;resultJson:string;createdAt:string;rating?:number;outcome?:string;comment?:string;}
@@ -46,6 +47,7 @@ export class CreditAgentComponent implements OnDestroy {
  beginEligibility(){if(this.job?.state!=='COMPLETED'||this.busy||this.applicationBusy)return;this.checkingEligibility=true;this.applicationBusy=true;this.applicationError='';this.applicationPlan=undefined;this.showApplicationDetails=false;
  this.applicationRequest=this.http.get<ApplicationPlan>(this.url+'/'+this.job.id+'/application-plan').pipe(finalize(()=>this.applicationBusy=false)).subscribe({next:r=>this.applicationPlan=r,error:()=>this.applicationError='No pude revisar los canales de evaluación. Si tu búsqueda expiró, inicia otra.'});}
  get relevantChannels(){const hosts=new Set([...(this.job?.result?.results||[]).map(x=>x.url),...(this.job?.result?.market_leads||[]).map(x=>x.url)].map(url=>{try{return new URL(url).hostname.replace(/^www\./,'');}catch{return '';}}));return this.channels.filter(c=>{try{return hosts.has(new URL(c.officialGuide).hostname.replace(/^www\./,''));}catch{return false;}});}
+ applicationStatus(status:string){return ({FORM_FOUND:'Formulario encontrado',FORM_NOT_FOUND:'Formulario no encontrado',CHANNEL_UNAVAILABLE:'No disponible',CHANNEL_NOT_INSPECTED:'Canal no verificado'} as Record<string,string>)[status]||'No evaluado';}
  showResearch=false;showTools=false;
  get pendingResponses(){return this.followups.filter(x=>x.status==='USER_REPORTED_WAITING_EMAIL'||x.status==='USER_REPORTED_MORE_DATA').length;}
  get reportedOffers(){return this.followups.filter(x=>x.status==='USER_REPORTED_OFFER').length;}

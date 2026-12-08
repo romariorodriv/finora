@@ -175,8 +175,15 @@ async def credit_application_plan(job_id: str, x_sarela_agent_key: str = Header(
         if job["agent"]!="credit" or job["state"]!="COMPLETED": raise KeyError(job_id)
     except KeyError:
         raise HTTPException(404,"Job not found")
-    from .agents.credit.application import prepare
-    return prepare(job)
+    from .agents.credit.autonomous_browser import discover_forms
+    if job.get("application_scan_running"): raise HTTPException(429,"Scan in progress")
+    if "application_scan" in job: return job["application_scan"]
+    job["application_scan_running"]=True
+    try:
+        job["application_scan"]=await discover_forms(job)
+        return job["application_scan"]
+    finally:
+        job.pop("application_scan_running",None)
 
 # Execution is intentionally fail-closed until a reviewed connector AND durable
 # application ledger are installed. Never accept personal data at this boundary

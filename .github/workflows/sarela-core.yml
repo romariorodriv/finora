@@ -22,8 +22,9 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m pip install -r agent_service/requirements.txt
+      - run: python -m playwright install --with-deps chromium
       - run: python -m compileall -q agent_service
-      - run: python -m unittest agent_service.test_workflow agent_service.test_engine agent_service.test_credit_phase5 agent_service.test_credit_application agent_service.test_credit_executor
+      - run: python -m unittest agent_service.test_workflow agent_service.test_engine agent_service.test_credit_phase5 agent_service.test_credit_application agent_service.test_credit_executor agent_service.test_credit_browser
   java:
     runs-on: ubuntu-latest
     defaults:
