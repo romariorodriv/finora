@@ -5,12 +5,13 @@ fixtures. Live discovery is read-only, DNS-pinned, and cannot turn a discovered
 form into an authorized recipient by itself.
 """
 import asyncio
+import os
 import ipaddress
 import re
 from urllib.parse import urlsplit
 from playwright.async_api import async_playwright
 from .application import prepare, SEEDS, host
-from .verify import public_addresses
+from .verify import public_addresses, target
 from ...core import llm
 
 FIELDS = {
@@ -66,19 +67,21 @@ def candidate_urls(job):
     result=job.get("result") or {}
     seen=set()
     urls=[]
-    # Only known identity hosts are contacted by this browser in production.
-    # Unknown web leads are retained in the report but not visited by Chromium.
+    # The search results drive discovery; seeds are display names only.
+    # Every URL is independently validated again before launching Chromium.
     for item in [*result.get("results",[]),*result.get("market_leads",[])]:
         url=item.get("url","")
         domain=host(url)
-        if not domain or domain not in SEEDS or domain in seen: continue
+        if not domain or domain in seen: continue
         p=urlsplit(url)
-        if p.query or p.fragment: continue
+        try: target(url)
+        except (ValueError, TypeError): continue
         seen.add(domain)
         urls.append(url)
-    return urls[:10]
+    return urls
 
 async def inspect(url):
+    target(url)
     p=urlsplit(url)
     addresses=await asyncio.wait_for(asyncio.to_thread(public_addresses,p.hostname),timeout=4)
     # Pin exact hostname; disallow third-party requests and browser background traffic.
@@ -119,17 +122,13 @@ async def discover_forms(job, inspector=None):
     sem=asyncio.Semaphore(2)
     async def one(url):
         async with sem:
-            try: return SEEDS[host(url)],await asyncio.wait_for(inspector(url),timeout=20),True
-            except Exception: return SEEDS[host(url)],[],False
+            try: return SEEDS.get(host(url),host(url)),await asyncio.wait_for(inspector(url),timeout=20),True
+            except Exception: return SEEDS.get(host(url),host(url)),[],False
     observations={}
-    async def collect():
-        for future in asyncio.as_completed([one(url) for url in urls]):
-            provider,forms,ok=await future
-            observations[provider.casefold()]=(forms,ok)
     # All tasks are awaited/cancelled by gather in a bounded scope.
     tasks=[asyncio.create_task(one(url)) for url in urls]
     try:
-        for future in asyncio.as_completed(tasks,timeout=55):
+        for future in asyncio.as_completed(tasks,timeout=max(10,min(240,int(os.getenv('SARELA_FORM_SCAN_SECONDS','55'))))):
             provider,forms,ok=await future
             observations[provider.casefold()]=(forms,ok)
     except asyncio.TimeoutError: pass
@@ -148,7 +147,7 @@ async def discover_forms(job, inspector=None):
         row["required_fields"]=sorted({k for f in forms for k in f["fields"]})
         row["status"]="FORM_FOUND" if forms else ("FORM_NOT_FOUND" if ok else "CHANNEL_UNAVAILABLE")
         count+=int(bool(forms))
-    plan.update(stage="FORM_DISCOVERY_COMPLETE",forms_found=count,
+    plan.update(stage="FORM_DISCOVERY_COMPLETE",forms_found=count, inspected_count=len(observations), candidate_count=len(urls), required_fields=sorted({k for row in plan["entities"] for k in row["required_fields"]}),
         message=f"Encontré formularios en {count} entidades. Todavía no se ha enviado ninguna evaluación; un formulario encontrado no confirma que el canal permita una postulación delegada.")
     return plan
 
