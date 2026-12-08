@@ -11,6 +11,7 @@ interface EntityResult {bank:string;status:string;url:string;candidate_fields?:s
 interface Lead {url:string;title:string;status:string;host?:string;excerpt?:string;}
 interface MarketMetrics {domains_discovered:number;search_requests:number;search_failures:number;stop_reason:string;}
 interface AmountAlternative {bank:string;published_max:number;source:string;text:string;relation:string;}
+interface CreditFollowup {id:string;provider:string;status:string;updatedAt:string;message:string;}
 interface PilotRow {jobId:string;profileJson:string;resultJson:string;createdAt:string;rating?:number;outcome?:string;comment?:string;}
 interface PilotEstimate {annual_rate:number;monthly_payment:number;available_after:number;debt_ratio_percent:number;}
 interface Job {id:string;state:string;activity?:Record<string,string>;result?:{results:EntityResult[];market_leads?:Lead[];market_metrics?:MarketMetrics;amount_summary?:{highest_published:number|null;alternatives:AmountAlternative[]};candidate_requirements?:string[];offers_verified:number;affordability?:PilotEstimate;simulation_amount?:number;simulation_term_months?:number;requested_amount?:number;requested_term_months?:number;message:string};}
@@ -30,7 +31,19 @@ export class CreditAgentComponent implements OnDestroy {
  private polling?:Subscription;private completion?:Subscription;
  private url=environment.apiBaseUrl+'/agents/credit/jobs';
  private names:Record<string,string>={dni:'DNI',name:'Nombre',email:'Correo',phone:'Celular',birth_date:'Fecha de nacimiento',income:'Ingresos',amount:'Monto',employment:'Situación laboral'};
- constructor(private http:HttpClient){this.loadPilot();}
+ constructor(private http:HttpClient){this.loadPilot();this.loadFollowups();}
+ followups:CreditFollowup[]=[];followupProvider='';followupStatus='NOT_VERIFIED';followupConsent=false;trackingBusy=false;trackingError='';trackingMessage='';
+ readonly trackingProviders=['BCP','Interbank','BBVA','Scotiabank','Mibanco','Caja Arequipa','Prestamype','Merite','Solventa','Wandoo'];
+ readonly trackingStatuses=[{value:'NOT_VERIFIED',label:'Quiero consultar esta entidad'},{value:'USER_REPORTED_WAITING_EMAIL',label:'Me responderán por correo'},{value:'USER_REPORTED_OFFER',label:'Recibí una oferta'},{value:'USER_REPORTED_NO_OFFER',label:'No hay oferta disponible'},{value:'USER_REPORTED_MORE_DATA',label:'Me solicitaron más datos'}];
+ private trackingRequest?:Subscription;
+ private trackingLoad?:Subscription;
+ private get trackingUrl(){return environment.apiBaseUrl+'/agents/credit/followup';}
+ loadFollowups(){this.trackingLoad?.unsubscribe();this.trackingLoad=this.http.get<CreditFollowup[]>(this.trackingUrl).subscribe({next:r=>this.followups=r,error:()=>this.trackingError='No se pudo recuperar el seguimiento.'});}
+ trackEntity(){if(!this.followupProvider||!this.followupConsent||this.trackingBusy)return;this.trackingBusy=true;this.trackingError='';this.trackingMessage='';this.trackingRequest=this.http.put<CreditFollowup>(this.trackingUrl,{provider:this.followupProvider,status:this.followupStatus,consent:true}).pipe(finalize(()=>this.trackingBusy=false)).subscribe({next:r=>{this.trackingMessage=r.message;this.followupConsent=false;this.loadFollowups();},error:()=>this.trackingError='No se pudo guardar el seguimiento.'});}
+ editTracking(row:CreditFollowup){this.followupProvider=row.provider;this.followupStatus=row.status;this.followupConsent=false;}
+ removeTracking(row:CreditFollowup){if(this.trackingBusy)return;this.trackingBusy=true;this.trackingRequest=this.http.delete(this.trackingUrl+'/'+row.id).pipe(finalize(()=>this.trackingBusy=false)).subscribe({next:()=>{this.trackingMessage='Seguimiento eliminado.';this.loadFollowups();},error:()=>this.trackingError='No se pudo eliminar el seguimiento.'});}
+ trackingLabel(status:string){return this.trackingStatuses.find(s=>s.value===status)?.label??'Pendiente';}
+
  pilotRows:PilotRow[]=[];pilotMessage='';pilotBusy=false;pilotConsent=false;pilotSaved=false;
  employment='DEPENDENT';tenure:number|null=null;late='UNKNOWN';pilotRating=5;pilotOutcome='NOT_CONTACTED';pilotComment='';
  private pilotRequest?:Subscription;
@@ -99,5 +112,5 @@ export class CreditAgentComponent implements OnDestroy {
  resume(){if(!this.job||this.busy||this.finishing)return;const id=this.job.id;this.error='';this.busy=true;this.polling=timer(0,2000).pipe(exhaustMap(()=>this.http.get<Job>(this.url+'/'+id)),takeWhile(j=>['QUEUED','INVESTIGATING'].includes(j.state),true),finalize(()=>this.busy=false)).subscribe({next:j=>{this.job=j;if(j.state==='WAITING_DATA')this.messages.push({role:'agent',text:'Investigación disponible. Autoriza el resumen para continuar.'});else if(j.state==='FAILED')this.messages.push({role:'agent',text:'No se pudo completar la investigación. Inicia una nueva búsqueda.'});},error:()=>this.error='No se pudo recuperar la tarea. Puede haber expirado.'});}
  finish(){if(!this.job||!this.canFinish)return;this.finishing=true;this.error='';
  this.completion=this.http.post<Job>(this.url+'/'+this.job.id+'/finish',{amount:this.amount,term_months:this.term,consent:true}).pipe(finalize(()=>this.finishing=false)).subscribe({next:j=>{this.job=j;this.consent=false;this.messages.push({role:'user',text:'Autorizo preparar el resumen sin enviar mis datos.'},{role:'agent',text:'Tu resumen está disponible. Ninguna entidad ha evaluado tu solicitud; no hay ofertas personalizadas verificadas.'});},error:()=>this.error='No se pudo preparar el resumen. Consulta el estado antes de reintentar.'});}
- ngOnDestroy(){this.pilotRequest?.unsubscribe();this.polling?.unsubscribe();this.completion?.unsubscribe();this.chatRequest?.unsubscribe();this.memoryRequest?.unsubscribe();this.followupRequest?.unsubscribe();}
+ ngOnDestroy(){this.trackingLoad?.unsubscribe();this.trackingRequest?.unsubscribe();this.pilotRequest?.unsubscribe();this.polling?.unsubscribe();this.completion?.unsubscribe();this.chatRequest?.unsubscribe();this.memoryRequest?.unsubscribe();this.followupRequest?.unsubscribe();}
 }

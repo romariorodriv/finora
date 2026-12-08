@@ -47,6 +47,19 @@
     <div *ngIf="pilotSaved"><h3>Tu opinión</h3><label>Utilidad (1 a 5)<select [(ngModel)]="pilotRating"><option *ngFor="let n of [1,2,3,4,5]" [ngValue]="n">{{n}}</option></select></label><label>Resultado declarado<select [(ngModel)]="pilotOutcome"><option value="NOT_CONTACTED">Aún no contacté</option><option value="CONTACTED">Contacté una entidad</option><option value="OFFER_RECEIVED">Recibí una oferta</option><option value="NO_OFFER">No recibí oferta</option><option value="FUNDED">Obtuve financiamiento</option></select></label><label>Comentario (sin datos personales)<textarea [(ngModel)]="pilotComment" maxlength="500"></textarea></label><button class="credit-primary" (click)="feedbackPilot()" [disabled]="pilotBusy">Guardar feedback</button></div>
   </details>
   <details class="credit-entity"><summary>Mis búsquedas guardadas</summary><p *ngIf="!pilotRows.length">Todavía no hay búsquedas guardadas.</p><div *ngFor="let row of pilotRows"><span>{{row.createdAt | date:'medium'}}</span> <button class="credit-secondary" (click)="openPilot(row)" [disabled]="busy||chatting||finishing||pilotBusy">Abrir</button> <button class="credit-secondary" (click)="deletePilot(row)" [disabled]="pilotBusy||busy">Eliminar</button></div></details><p *ngIf="pilotMessage" role="status">{{pilotMessage}}</p>
+  <details class="credit-entity">
+    <summary>Seguimiento de mis evaluaciones (beta)</summary>
+    <p class="credit-note">Puedo recordar las respuestas que recibas de las entidades. Las consultas automáticas y la lectura de correo todavía no están habilitadas.</p>
+    <div class="credit-fields">
+      <label>Entidad<select [(ngModel)]="followupProvider"><option value="">Seleccionar entidad</option><option *ngFor="let provider of trackingProviders" [value]="provider">{{provider}}</option></select></label>
+      <label>Estado de tu consulta<select [(ngModel)]="followupStatus"><option *ngFor="let status of trackingStatuses" [value]="status.value">{{status.label}}</option></select></label>
+    </div>
+    <label><input type="checkbox" [(ngModel)]="followupConsent"/> Autorizo guardar este estado en mi cuenta. No se envían datos a la entidad.</label>
+    <button class="credit-primary" type="button" (click)="trackEntity()" [disabled]="trackingBusy||!followupConsent||!followupProvider">Guardar seguimiento</button>
+    <p *ngIf="trackingMessage" role="status">{{trackingMessage}}</p><p *ngIf="trackingError" class="credit-error" role="alert">{{trackingError}}</p>
+    <h3>Mis evaluaciones</h3><p *ngIf="!followups.length">Aún no tienes evaluaciones registradas.</p>
+    <article *ngFor="let item of followups" class="credit-entity"><strong>{{item.provider}}</strong><p>{{trackingLabel(item.status)}} · {{item.updatedAt | date:'short'}}</p><p>{{item.message}}</p><div class="credit-quick"><button class="credit-secondary" type="button" (click)="editTracking(item)" [disabled]="trackingBusy">Actualizar respuesta</button><button class="credit-secondary" type="button" (click)="removeTracking(item)" [disabled]="trackingBusy">Eliminar</button></div></article>
+  </details>
   <p class="credit-privacy"><app-icon name="shield" [size]="18"/> No compartas DNI, claves ni tarjetas. No solicitamos préstamos.</p>
  </div>
 </section>
