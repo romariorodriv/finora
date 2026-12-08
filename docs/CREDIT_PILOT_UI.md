@@ -1,0 +1,2 @@
+# Credit pilot UX freeze
+Search first, then compact evidence summary and one eligibility CTA. Expanded research retains citations; secondary tools grouped in one disclosure. Eligibility CTA only after completed research and explicitly reports no automated bank evaluation; official guide only for relevant discovered domain. No personal data collected or transmitted. No bank connectors or Gmail monitoring enabled. Validate research, CTA, reset, mobile, follow-up and history before pilot.
