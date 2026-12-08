@@ -13,12 +13,14 @@ def normalized_host(url):
     except ValueError: return None
 
 async def research_market(objective, *, lookup=search, seconds=None, max_requests=None, report=None):
-    purpose={"business":"negocio microempresa","vehicle":"vehicular","housing":"vivienda","debt":"compra de deuda","personal":"personal","other":"personal"}.get(objective.get("purpose"),"personal")
+    purpose={"business":"negocio microempresa","vehicle":"vehicular","housing":"vivienda","debt":"compra de deuda","personal":"personal","other":"personal","card":"tarjetas de crédito"}.get(objective.get("purpose"),"personal")
     amount=objective.get("amount")
     focus=f" monto S/ {amount:g} y montos menores" if amount else " montos mínimos y máximos"
     deadline=time.monotonic()+(market_seconds() if seconds is None else seconds)
     budget=search_budget() if max_requests is None else max_requests
     categories=["bancos","cajas municipales y rurales","financieras","fintech préstamos en línea","cooperativas registradas","microfinanzas","entidades regionales","préstamos pequeños y primer crédito"]
+    if objective.get("purpose")=="card":
+        categories=["bancos","financieras","cajas","emisores de tarjetas de crédito","tarjetas sin membresía","tarjetas garantizadas"]
     unique={}; hosts=set(); stagnant=0; requests=0; failures=0; stop="REQUEST_BUDGET"
     if report: report("Búsqueda abierta en Perú","INVESTIGATING")
     while requests<budget:
