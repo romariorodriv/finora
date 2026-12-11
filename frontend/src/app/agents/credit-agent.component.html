@@ -78,6 +78,8 @@
       <div *ngFor="let form of item.observed_forms" class="credit-result-row">
         <span>{{formLabel(form.kind)}}<br>
           <small *ngIf="form.evidence as evidence">{{evidence.heading}} {{evidence.buttons.join(' · ')}}</small>
+          <small *ngIf="form.verification_status as verification">{{formVerificationLabel(verification)}}</small>
+          <small *ngIf="form.requires_intervention">Requiere intervención</small>
           <small>Campos obligatorios: {{form.required_fields?.join(', ') || 'sin confirmar'}}</small>
         </span>
         <a *ngIf="form.source" [href]="form.source" target="_blank" rel="noopener noreferrer">Origen</a>

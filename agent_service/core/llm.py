@@ -3,6 +3,7 @@ import asyncio
 import json
 import os
 import urllib.request
+from .research import provider_usage
 
 def configured():
     return bool(os.getenv("OPENAI_API_KEY", "").strip())
@@ -19,11 +20,7 @@ def complete(messages, *, model=None, timeout=7, **options):
     with urllib.request.urlopen(request,timeout=timeout) as response:
         data = json.loads(response.read(2_000_001))
     message = data["choices"][0]["message"]
-    usage = data.get("usage") or {}
-    return {**message, "_usage": {
-        key: value for key, value in usage.items()
-        if key in {"prompt_tokens", "completion_tokens", "total_tokens"} and type(value) is int
-    }}
+    return {**message, "_usage": provider_usage(data), "_model": data.get("model", payload["model"])}
 
 async def ask(messages, *, timeout=7, **options):
     return await asyncio.wait_for(asyncio.to_thread(complete,messages,timeout=timeout,**options),timeout=timeout+1)

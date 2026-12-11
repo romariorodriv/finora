@@ -18,6 +18,79 @@ def choice(name, arguments, turn):
 
 
 class BrowserEngineTests(unittest.IsolatedAsyncioTestCase):
+    async def test_model_opens_local_panel_with_network_frozen(self):
+        markup = b"""<h1>Personal credit</h1>
+          <button type="button" aria-controls="panel" aria-expanded="false">See public requirements</button>
+          <button type="button" onclick="fetch('/unsafe')">Apply now</button>
+          <form><button type="button" aria-controls="panel" aria-expanded="false">Continue</button></form>
+          <section id="panel" hidden></section>
+          <script>
+          document.querySelector('button').onclick = () => {
+            const panel = document.querySelector('#panel');
+            panel.hidden = false;
+            panel.innerHTML = '<form><label>Correo<input required type="email"></label><button>Solicitar</button></form>';
+            fetch('/persist-choice').catch(() => {});
+            setTimeout(() => {
+              fetch('/late-effect').catch(() => {});
+              fetch('/write', {method:'POST'}).catch(() => {});
+              const frame = document.createElement('iframe'); frame.src = '/unexpected'; document.body.append(frame);
+            }, 75);
+          };
+          </script>"""
+        requests = []
+
+        def transport(url, _origin, method, _ip):
+            requests.append((urlsplit(url).path, method))
+            return 200, {"content-type": "text/html"}, markup
+
+        async def model(messages, **_kwargs):
+            data = json.loads(messages[-1]["content"])
+            if messages[-1]["role"] == "tool":
+                self.assertTrue(any(field["type"] == "email" for form in data["forms"] for field in form["fields"]))
+                self.assertEqual(data["controls"], [])
+                return {}
+            control, = data["page"]["controls"]
+            self.assertEqual(control["label"], "See public requirements")
+            return choice("expand_public_section", {"element_id": control["id"]}, 1)
+
+        engine = BrowserEngine(resolve=lambda _: ["93.184.216.34"], fetch=transport, sandbox=False)
+        try:
+            scan = await engine.explore("https://example.org/", {}, instructions="Inspect requirements", ask=model)
+            self.assertEqual(scan.status, "FINISHED")
+            self.assertEqual(scan.model["executed"], ["expand_public_section"])
+            self.assertEqual(len(scan.pages), 1)
+            self.assertEqual(scan.pages[0]["forms"][-1]["fields"][0]["label"], "Correo")
+            self.assertEqual(requests, [("/", "GET")])
+            self.assertGreaterEqual(scan.blocked_resources["fetch:INTERACTION_OFFLINE"], 3)
+            self.assertGreaterEqual(scan.blocked_resources["document:INTERACTION_OFFLINE"], 1)
+        finally:
+            await engine.close()
+
+    async def test_model_cannot_reuse_an_element_from_another_document(self):
+        def transport(url, *_args):
+            root = urlsplit(url).path == "/"
+            markup = (b'<a href="/info">Info</a>' if root else b'') + b'<details><summary>Details</summary></details>'
+            return 200, {"content-type": "text/html"}, markup
+
+        old_id = None
+
+        async def model(messages, **_kwargs):
+            nonlocal old_id
+            data = json.loads(messages[-1]["content"])
+            if old_id is None:
+                old_id = data["page"]["controls"][0]["id"]
+                return choice("follow_public_link", {"index": data["page"]["links"][0]["index"]}, 1)
+            self.assertNotEqual(old_id, data["controls"][0]["id"])
+            return choice("expand_public_section", {"element_id": old_id}, 2)
+
+        engine = BrowserEngine(resolve=lambda _: ["93.184.216.34"], fetch=transport, sandbox=False)
+        try:
+            scan = await engine.explore("https://example.org/", {}, instructions="Inspect requirements", ask=model)
+            self.assertEqual(scan.status, "INVALID_TOOL")
+            self.assertEqual(scan.model["executed"], ["follow_public_link"])
+        finally:
+            await engine.close()
+
     async def test_model_chooses_different_observed_links_after_navigation_error(self):
         pages = {
             "/": """<h1>Public catalogue</h1><a href="/about">About</a>

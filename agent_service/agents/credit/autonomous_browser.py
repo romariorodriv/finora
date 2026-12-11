@@ -27,7 +27,7 @@ def describe(forms, origin):
         if "has_restricted_action" not in form and host(form.get("action", "")) != host(origin):
             continue
         observed, required = set(), set()
-        intervention = False
+        intervention = form.get("requires_intervention", False)
         for field in form.get("fields", []):
             label, field_type = field.get("label", ""), field.get("type", "")
             if field_type in {"password", "file"} or re.search(BLOCKED, label, re.I):
@@ -43,14 +43,23 @@ def describe(forms, origin):
             elif field.get("required"):
                 intervention = True
         kind = form_kind(form)
+        if kind in {"LOGIN", "IDENTITY_VERIFICATION", "CONTRACT_RISK"}:
+            intervention = True
+        related = kind in EVALUATION_FORMS or kind == "CREDIT_SIMULATOR"
+        verified_purpose = related and form.get("explicit") and bool(observed) and not intervention
         candidates.append({
             "kind": kind, "source": form.get("source", origin), "fields": sorted(observed),
+            "product_context": form.get("heading") or form.get("title") or "",
             "required_fields": sorted(required), "authorized_fields": [],
             "evidence": {"heading": form.get("heading", ""), "buttons": form.get("buttons", [])[:4],
                          "fields": [{"label": field["label"], "type": field["type"],
                                      "required": bool(field.get("required"))}
                                     for field in form.get("fields", [])[:12]]},
             "model_suggestion": form.get("model_suggestion"),
+            "verification_status": ("PUBLIC_PURPOSE_VERIFIED" if verified_purpose else
+                                    "POSSIBLY_CREDIT_RELATED" if related else "OBSERVED"),
+            "execution_authorized": False,
+            "possible_next_steps": ["REVIEW_PUBLIC_SOURCE"],
             "requires_intervention": intervention or form.get("has_restricted_action", False),
         })
     return candidates

@@ -1,7 +1,9 @@
 """Shared read-only Playwright capability for registered specialists."""
 import asyncio
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from hashlib import sha256
 from http.client import HTTPException
 import logging
 from pathlib import Path
@@ -9,6 +11,7 @@ import ssl
 import re
 from time import monotonic
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 from playwright.async_api import Error, TimeoutError as PlaywrightTimeout, async_playwright
 
@@ -20,8 +23,33 @@ from ..core.tools import Tool, ToolRegistry
 logger = logging.getLogger(__name__)
 _CHALLENGE = re.compile(r"\b(?:recaptcha|hcaptcha|turnstile|captcha|otp|one-time-code)\b|c[o\u00f3]digo de verificaci[o\u00f3]n", re.I)
 _PRIVATE = re.compile(r"https?://\S+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?<!\d)\d{8,}(?!\d)", re.I)
-_OBSERVE = """() => {
-  const visible = el => Boolean(el.getClientRects().length);
+_CONTROLS = """el => {
+  if (!el.getClientRects().length || el.matches(':disabled,[aria-disabled=true]') ||
+      el.closest('form,[role=form],a[href],[inert]') || el.getAttribute('form') !== null) return null;
+  if (el.matches('details:not([open]) > summary:first-of-type') &&
+      !el.querySelector('a,button,input,select,textarea,[role=button]')) return 'disclosure';
+  if (!el.matches('button[type=button]')) return null;
+  const root = el.getRootNode();
+  const id = el.getAttribute('popovertarget') || el.getAttribute('aria-controls');
+  const panel = id && root.getElementById(id);
+  if (!panel || panel === el || panel.contains(el)) return null;
+  if (panel.matches('[popover]:not(:popover-open)') &&
+      (el.getAttribute('popovertargetaction') || 'toggle') !== 'hide') return 'popover';
+  if (!panel.getClientRects().length &&
+      (el.matches('[aria-expanded=false]') ||
+       (el.matches('[role=tab][aria-selected=false]') && panel.matches('[role=tabpanel]'))))
+    return 'local_panel';
+  return null;
+}"""
+
+_OBSERVE = """({stamp, prefix}) => {
+  const classify = CONTROL_POLICY;
+  const visible = el => {
+    const disclosure = el.closest('details:not([open])');
+    const summary = el.closest('summary');
+    return (!disclosure || summary?.parentElement === disclosure)
+      && Boolean(el.getClientRects().length) && getComputedStyle(el).visibility === 'visible';
+  };
   const label = el => (Array.from(el.labels || []).map(l => l.innerText).join(' ')
     || el.getAttribute('aria-label') || el.placeholder || el.name || '').slice(0, 120);
   const fields = block => Array.from(block.querySelectorAll('input,select,textarea,[role=combobox]'))
@@ -49,13 +77,24 @@ _OBSERVE = """() => {
     if (standalone.length) forms.push({fields:standalone, buttons:buttons(document),
        method:'', action:'', context:'', explicit:false});
   }
-  return { title:document.title.slice(0,160), heading:heading.slice(0,240), text:(document.body?.innerText || '').slice(0,16000),
+  const controls = [];
+  for (const el of select('summary,button[type=button]').filter(visible).slice(0,100)) {
+    const kind = classify(el);
+    const label = (el.getAttribute('aria-label') || el.innerText || '').trim().slice(0,100);
+    if (!kind || !label || controls.length >= 10) continue;
+    const id = prefix + controls.length;
+    el.setAttribute(stamp, id);
+    controls.push({id, kind, label});
+  }
+  let text = document.body?.innerText || '';
+  if (text.length > 16000) text = text.slice(0, Math.max(0, text.lastIndexOf('\\n', 16000)));
+  return { title:document.title.slice(0,160), heading:heading.slice(0,240), text,
     links:select('a[href]').filter(visible).slice(0,120)
       .map(a=>({url:a.href,label:(a.innerText || a.getAttribute('aria-label') || '').trim().slice(0,120)})),
-    forms, buttons:buttons(document),
+    forms, controls,
     challenge:select('iframe[src],input[autocomplete],input[name],[data-sitekey]').slice(0,100)
       .map(el=>[el.getAttribute('src'),el.autocomplete,el.name,el.hasAttribute('data-sitekey')?'captcha':''].join(' '))};
-}"""
+}""".replace("CONTROL_POLICY", _CONTROLS)
 
 
 def redact(text):
@@ -97,6 +136,7 @@ class Exploration:
     elapsed_ms: int = 0
     wait_ms: int = 0
     resource_blocks: int = 0
+    blocked_resources: Counter = field(default_factory=Counter)
     diagnostics: list = field(default_factory=list)
     model: dict = field(default_factory=dict)
     active_contexts: int = 0
@@ -195,9 +235,10 @@ class BrowserEngine:
             if not result.model:
                 result.model = {"status": "NOT_REACHED", "calls": 0, "responses": 0,
                                 "selected": [], "executed": [], "tokens": 0, "usage_reports": 0}
-            logger.info("public_browser domain=%s status=%s pages=%d requests=%d blocked=%d bytes=%d wait_ms=%d elapsed_ms=%d contexts=%d service_memory_bytes=%s errors=%s model=%s",
+            logger.info("public_browser domain=%s status=%s pages=%d requests=%d blocked=%d blocked_types=%s bytes=%d wait_ms=%d elapsed_ms=%d contexts=%d service_memory_bytes=%s errors=%s model=%s",
                         domain or "-", result.status, len(result.pages), result.requests, result.resource_blocks,
-                        result.bytes_received, result.wait_ms, result.elapsed_ms, result.active_contexts, result.memory_bytes,
+                        dict(result.blocked_resources), result.bytes_received, result.wait_ms, result.elapsed_ms,
+                        result.active_contexts, result.memory_bytes,
                         result.diagnostics or result.errors, result.model)
         return result
 
@@ -206,6 +247,7 @@ class BrowserEngine:
         page = await context.new_page()
         visited = set()
         candidates = {}
+        next_link = 0
         main_destination = origin
         current_origin = origin
         pins = {target(origin)[0]: ip}
@@ -213,6 +255,13 @@ class BrowserEngine:
         failure = None
         pending_redirect = None
         observation = {}
+        current_forms = []
+        records = set()
+        controls = {}
+        revision = 0
+        evidence_revision = 0
+        sealed = False
+        stamp = "data-sarela-" + uuid4().hex
         request_limit = integer_env("SARELA_BROWSER_REQUESTS", 64, 8, 128)
         navigation_ms = 1000 * integer_env("SARELA_BROWSER_NAV_SECONDS", 8, 3, 12)
 
@@ -225,23 +274,41 @@ class BrowserEngine:
                 result.diagnostics.append({"stage": "document" if main else "resource",
                                            "code": code, "http_status": status})
 
+        def blocked(resource_type, reason):
+            result.resource_blocks += 1
+            result.blocked_resources[f"{resource_type}:{reason}"] += 1
+
         async def route_public(route):
             nonlocal challenge, pending_redirect
             request = route.request
+            category = request.resource_type
+            if sealed:
+                blocked(category, "INTERACTION_OFFLINE")
+                await route.abort()
+                return
             navigation = request.is_navigation_request()
+            try:
+                own_page = request.frame.page == page
+            except Error:
+                own_page = False
+            if not own_page:
+                blocked(category, "POPUP")
+                await route.abort()
+                return
             main = navigation and request.frame == page.main_frame
             if navigation and _CHALLENGE.search(request.url):
                 challenge = challenge_code(request.url)
-            if (not public_request_allowed(request.url, current_origin, request.method)
-                    or request.resource_type not in {"document", "script", "stylesheet", "xhr", "fetch"}
-                    or (main and request.url != main_destination)):
-                result.resource_blocks += 1
+            reason = ("DESTINATION_POLICY" if not public_request_allowed(request.url, current_origin, request.method)
+                      else "RESOURCE_TYPE" if category not in {"document", "script", "stylesheet"}
+                      else "DOCUMENT_NOT_SELECTED" if main and request.url != main_destination else None)
+            if reason:
+                blocked(category, reason)
                 if main:
                     fail("DESTINATION_REJECTED")
                 await route.abort()
                 return
             if result.requests >= request_limit or result.bytes_received >= 12_000_000:
-                result.resource_blocks += 1
+                blocked(category, "BUDGET")
                 fail("BUDGET_EXHAUSTED", main=main)
                 await route.abort()
                 return
@@ -264,12 +331,20 @@ class BrowserEngine:
                     return
                 if status >= 400:
                     fail(http_error(status), status, main=main)
+                elif navigation and headers.get("content-type", "").split(";")[0].lower() not in {
+                    "text/html", "application/xhtml+xml",
+                }:
+                    blocked(category, "NON_HTML_DOCUMENT")
+                    fail("NON_HTML_DOCUMENT", main=main)
+                    await route.abort()
+                    return
                 await route.fulfill(status=status, headers=headers, body=body)
             except (ssl.SSLError, OSError, HTTPException, ValueError, Error) as exc:
                 code = ("TLS_FAILURE" if isinstance(exc, ssl.SSLError) else
                         "NAVIGATION_TIMEOUT" if isinstance(exc, TimeoutError) else
                         str(exc) if str(exc) in {"UNSUPPORTED_ENCODING", "RESOURCE_TOO_LARGE"} else
                         "RESOURCE_UNAVAILABLE")
+                blocked(category, code)
                 fail(code, main=main)
                 try:
                     await route.abort()
@@ -278,9 +353,16 @@ class BrowserEngine:
 
         await context.route("**/*", route_public)
         await context.route_web_socket("**/*", lambda socket: socket.close())
+        page.on("popup", lambda popup: popup.close())
 
         async def navigate(url):
-            nonlocal main_destination, current_origin, failure, pending_redirect, page
+            nonlocal main_destination, current_origin, failure, pending_redirect, page, sealed
+            if sealed:
+                # Retire the interacted document before reopening the transport.
+                await page.close(run_before_unload=False)
+                page = await context.new_page()
+                page.on("popup", lambda popup: popup.close())
+                sealed = False
             for _ in range(4):
                 if url in visited:
                     fail("REDIRECT_LOOP")
@@ -325,6 +407,7 @@ class BrowserEngine:
             nonlocal observation
             response = await navigate(url)
             if not response:
+                controls.clear()
                 observation = {"navigation_error": failure or "NAVIGATION_ERROR", "links": links_for_model(),
                                "requires_intervention": bool(challenge)}
                 return observation
@@ -335,21 +418,31 @@ class BrowserEngine:
                 await page.wait_for_load_state("networkidle", timeout=1200)
             except Error:
                 pass
+            return await collect(url, http_status)
+
+        async def collect(url, http_status):
+            nonlocal observation, revision, evidence_revision, current_forms, next_link
+            revision += 1
+            controls.clear()
+            candidates.clear()
             observations = []
             for frame in page.frames[:8]:
                 if not public_request_allowed(frame.url, current_origin, "GET"):
                     continue
                 try:
-                    observed = await asyncio.wait_for(frame.evaluate(_OBSERVE), timeout=1)
+                    observed = await asyncio.wait_for(frame.evaluate(_OBSERVE, {
+                        "stamp": stamp, "prefix": f"control_{revision}_{len(observations)}_",
+                    }), timeout=1)
                 except (TimeoutError, Error):
                     result.errors.append("FRAME_UNAVAILABLE")
                     continue
                 observations.append((frame.url, observed))
+                for control in observed["controls"]:
+                    controls[control["id"]] = (frame, control)
 
-            forms, texts, buttons = [], [], []
+            forms, texts = [], []
             for source, observed in observations:
                 texts.append({"source": source, "text": redact(observed["text"])})
-                buttons.extend(redact(button) for button in observed["buttons"])
                 for form in observed["forms"]:
                     forms.append({
                         "source": source, "has_restricted_action": bool(
@@ -364,7 +457,8 @@ class BrowserEngine:
                     if (len(candidates) < 40 and link["label"]
                             and allowed_link(link["url"], current_origin)
                             and not any(known["url"] == link["url"] for known in candidates.values())):
-                        candidates[len(candidates)] = {"url": link["url"], "label": redact(link["label"])}
+                        candidates[next_link] = {"url": link["url"], "label": redact(link["label"])}
+                        next_link += 1
             signal = challenge or next((code for _, observed in observations
                 if (code := challenge_code(" ".join(observed["challenge"]) + " " + observed["text"]))), None)
             intervention = bool(signal)
@@ -372,14 +466,29 @@ class BrowserEngine:
                 fail(signal)
             record = {"url": url, "http_status": http_status, "documents": texts, "forms": forms[:20],
                       "requires_intervention": intervention}
-            result.pages.append(record)
+            fingerprint = sha256(repr(record).encode()).digest()
+            if fingerprint not in records:
+                records.add(fingerprint)
+                evidence_revision += 1
+                # Keep the most recent state per document and retain evidence exposed in earlier states.
+                for old in result.pages:
+                    if old["url"] == url:
+                        for key in ("documents", "forms"):
+                            for value in record[key]:
+                                if value not in old[key]:
+                                    old[key].append(value)
+                        break
+                else:
+                    result.pages.append(record)
+            current_forms = forms[:20]
             observation = {
                 "title": redact(observations[0][1]["title"]) if observations else "",
-                "text": "\n".join(item["text"] for item in texts)[:2400],
+                "text": "\n".join(item["text"] for item in texts)[:1800],
                 "forms": [{"index": index, "fields": form["fields"][:12], "buttons": form["buttons"][:8],
                            "context": form["context"], "heading": form["heading"]}
                           for index, form in enumerate(forms[:6])],
-                "buttons": buttons[:12], "links": links_for_model(),
+                "controls": [{**control, "label": redact(control["label"])}
+                             for _, control in list(controls.values())[:12]], "links": links_for_model(),
                 "requires_intervention": intervention,
             }
             return observation
@@ -389,6 +498,11 @@ class BrowserEngine:
                      "path": redact(urlsplit(link["url"]).path)}
                     for index, link in candidates.items() if link["url"] not in visited
                     and allowed_link(link["url"], current_origin)][:20]
+
+        def model_state(observation_only=False):
+            if observation_only:
+                return {key: value for key, value in observation.items() if key != "text"}
+            return f"evidence_{evidence_revision}_document_{len(visited)}"
 
         initial = await visit(origin)
         if initial.get("requires_intervention"):
@@ -401,53 +515,97 @@ class BrowserEngine:
         async def follow(index):
             return await visit(candidates[index]["url"])
 
-        async def inspect_page():
-            return observation
-
         async def examine_forms():
-            return {"forms": observation.get("forms", []), "buttons": observation.get("buttons", [])}
+            return {"forms": observation.get("forms", [])}
 
         async def find_on_page(term):
-            return {"matches": [line[:300] for line in observation.get("text", "").splitlines()
-                                if term.casefold() in line.casefold()][:6]}
+            documents = next((item["documents"] for item in result.pages if item["url"] == page.url), [])
+            needle = " ".join(term.casefold().split())
+            return {"matches": [{"source": doc["source"], "text": line[:360]}
+                                for doc in documents for line in doc["text"].splitlines()
+                                if needle in " ".join(line.casefold().split())][:4]}
+
+        async def expand(element_id):
+            nonlocal sealed
+            frame, control = controls[element_id]
+            locator = frame.locator(f'[{stamp}="{element_id}"]')
+            if await locator.count() != 1:
+                return {"action_status": "STALE_ELEMENT"}
+            handle = None
+            try:
+                handle = await locator.element_handle(timeout=350)
+                if not handle or await handle.evaluate(_CONTROLS) != control["kind"]:
+                    return {"action_status": "STALE_ELEMENT"}
+                sealed = True
+                await handle.click(timeout=750, no_wait_after=True)
+            except Error:
+                return {"action_status": "INTERACTION_BLOCKED"}
+            finally:
+                if handle:
+                    await handle.dispose()
+            # Give locally rendered panels a bounded opportunity to appear.
+            await asyncio.sleep(.20)
+            if page.url != current_origin:
+                return {"action_status": "UNEXPECTED_DOCUMENT", "requires_intervention": True}
+            return await collect(current_origin, result.pages[-1]["http_status"])
+
+        async def refresh():
+            if page.url != current_origin or not result.pages:
+                return {"action_status": "DOCUMENT_UNAVAILABLE"}
+            await asyncio.sleep(.35)
+            return await collect(current_origin, result.pages[-1]["http_status"])
 
         async def stop():
             return {"intervention_requested": True}
 
         async def label_form(index, kind):
-            result.pages[-1]["forms"][index]["model_suggestion"] = kind
+            form = current_forms[index]
+            for record in result.pages:
+                for stored in record["forms"]:
+                    if {key: value for key, value in stored.items() if key != "model_suggestion"} == form:
+                        stored["model_suggestion"] = kind
+                        break
             return {"observed_form": index, "suggestion": kind}
 
         no_arguments = {"type": "object", "properties": {}, "additionalProperties": False}
-        capabilities = [
-            Tool("inspect_page", "Read the current public observation", no_arguments, inspect_page, lambda args: not args),
+        observations = [
             Tool("examine_forms", "Read observed fields and button labels", no_arguments, examine_forms, lambda args: not args),
+            Tool("wait_for_dom_change", "Refresh once if a public panel is still rendering", no_arguments,
+                 refresh, lambda args: not args),
             Tool("find_on_page", "Find text within the current observation", {
                 "type": "object", "properties": {"term": {"type": "string"}},
                 "required": ["term"], "additionalProperties": False,
             }, find_on_page, lambda args: set(args) == {"term"} and isinstance(args["term"], str)
                 and 2 <= len(args["term"].strip()) <= 60),
+            Tool("request_intervention", "Stop when safe public observation cannot continue",
+                 no_arguments, stop, lambda args: not args),
+        ]
+        navigation = [
+            Tool("expand_public_section", "Open an observed local panel offline, with no external requests",
+                 {"type": "object", "properties": {"element_id": {"type": "string"}},
+                  "required": ["element_id"], "additionalProperties": False},
+                 expand, lambda args: set(args) == {"element_id"} and isinstance(args["element_id"], str)
+                 and any(item["id"] == args["element_id"] for item in observation.get("controls", []))),
             Tool("follow_public_link", "Open an observed read-only link by its index",
                  {"type": "object", "properties": {"index": {"type": "integer"}},
                   "required": ["index"], "additionalProperties": False}, follow,
                  lambda args: set(args) == {"index"} and type(args["index"]) is int
                  and any(link["index"] == args["index"] for link in links_for_model())),
-            Tool("request_intervention", "Stop when safe public observation cannot continue",
-                 no_arguments, stop, lambda args: not args),
         ]
         if form_types:
-            capabilities.append(Tool("label_form", "Suggest a purpose for an observed form without authorizing it", {
+            observations.append(Tool("label_form", "Suggest a purpose for an observed form without authorizing it", {
                 "type": "object", "properties": {"index": {"type": "integer"},
                 "kind": {"type": "string", "enum": list(form_types)}},
                 "required": ["index", "kind"], "additionalProperties": False,
             }, label_form, lambda args: set(args) == {"index", "kind"} and type(args["index"]) is int
                 and 0 <= args["index"] < len(observation.get("forms", [])) and args["kind"] in form_types))
-        tools = ToolRegistry(capabilities)
+        tools = ToolRegistry(observations + navigation)
         decision = await run_loop(
-            instructions + " Use only observed same-origin links. Finish when evidence is sufficient. "
-            "Never submit, enter data, click buttons, or attempt a challenge.",
+            instructions + " Follow observed public links or open an offered offline control by ID. "
+            "Finish when evidence is sufficient. Do not repeat probes, submit, enter data, or attempt challenges.",
             {"objective": objective, "page": initial}, tools, model=model, ask=ask,
             max_steps=steps, timeout=max(0.01, min(60, deadline - monotonic())),
+            working_state=lambda observation=False: model_state(observation),
             stop_when=lambda item: "USER_ACTION_REQUIRED" if
             item.get("requires_intervention") or item.get("intervention_requested") else None,
         )

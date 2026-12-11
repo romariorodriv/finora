@@ -13,4 +13,4 @@ def market_seconds():
     return min(investigation_seconds()-30,integer_env("SARELA_MARKET_SECONDS",180,20,1100))
 
 def search_budget():
-    return integer_env("SARELA_SEARCH_MAX_REQUESTS",12,1,60)
+    return integer_env("SARELA_SEARCH_MAX_REQUESTS",5,1,60)

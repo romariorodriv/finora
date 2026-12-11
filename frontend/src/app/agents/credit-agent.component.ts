@@ -11,7 +11,7 @@ interface EntityResult {bank:string;status:string;url:string;candidate_fields?:s
 interface Lead {url:string;title:string;status:string;host?:string;excerpt?:string;source_kind?:string;}
 interface MarketMetrics {domains_discovered:number;search_requests:number;search_failures:number;stop_reason:string;}
 interface AmountAlternative {bank:string;published_max:number;source:string;text:string;relation:string;}
-interface ApplicationForm {kind:string;fields:string[];requires_intervention:boolean;required_fields?:string[];source?:string;evidence?:{heading:string;buttons:string[]};}
+interface ApplicationForm {kind:string;fields:string[];requires_intervention:boolean;required_fields?:string[];source?:string;verification_status?:string;evidence?:{heading:string;buttons:string[]};}
 interface ApplicationEntity {forms?:ApplicationForm[];provider:string;status:string;range_matches:boolean;channel:string;required_fields:string[];submitted:boolean;message:string;}
 interface ApplicationPlan {forms_found?:number;inspected_count?:number;job_id:string;stage:string;entities:ApplicationEntity[];entities_total:number;ready_count:number;submitted_count:number;confirmed_count:number;message:string;}
 interface CreditChannel {provider:string;status:string;officialGuide:string;message:string;}
@@ -73,6 +73,8 @@ export class CreditAgentComponent implements OnDestroy {
      STEP_LIMIT: 'Límite de pasos', USER_ACTION_REQUIRED: 'Requiere intervención',
      MODEL_NOT_CONFIGURED: 'Modelo no configurado', MODEL_API_ERROR: 'Proveedor de IA no disponible',
      MODEL_TIMEOUT: 'El modelo no respondió a tiempo', BUDGET_EXHAUSTED: 'Presupuesto agotado',
+     AI_BUDGET_EXHAUSTED: 'Se alcanzó el presupuesto de IA', NO_PROGRESS: 'Sin nuevos hallazgos en la página',
+     SEARCH_NOT_CONFIGURED: 'Búsqueda web sin configurar', EVIDENCE_SUFFICIENT: 'Se alcanzaron los criterios de investigación',
      HTTP_FORBIDDEN: 'Acceso no permitido (403)', HTTP_NOT_FOUND: 'Página inexistente (404)',
      HTTP_RATE_LIMITED: 'Límite del portal (429)', HTTP_SERVER_ERROR: 'Error del portal (5xx)',
      DNS_FAILURE: 'No se pudo resolver el dominio', TLS_FAILURE: 'Falló la conexión segura',
@@ -98,9 +100,17 @@ export class CreditAgentComponent implements OnDestroy {
      SEARCH: 'Buscador', NEWSLETTER: 'Suscripción', COOKIE_PREFERENCES: 'Preferencias de cookies',
      LOGIN: 'Acceso', CONTACT: 'Contacto', CREDIT_SIMULATOR: 'Simulador de crédito',
      CREDIT_PREQUALIFICATION: 'Posible precalificación', CREDIT_APPLICATION: 'Posible solicitud',
+     CREDIT_EVALUATION: 'Canal de evaluación crediticia',
      IDENTITY_VERIFICATION: 'Verificación de identidad', CONTRACT_RISK: 'Acción contractual',
      UNKNOWN: 'Finalidad pendiente de verificar'
    } as Record<string, string>)[kind] ?? 'Finalidad pendiente de verificar';
+ }
+ formVerificationLabel(status: string): string {
+   return ({
+     PUBLIC_PURPOSE_VERIFIED: 'Finalidad respaldada por evidencia pública',
+     POSSIBLY_CREDIT_RELATED: 'Relación con el crédito por verificar',
+     OBSERVED: 'Control observado'
+   } as Record<string, string>)[status] ?? '';
  }
 
  get progressLabel(): string {

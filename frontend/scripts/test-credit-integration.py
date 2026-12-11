@@ -231,15 +231,21 @@ def main():
 
     def transport(url, _origin, _method, _ip):
         markup = ('<a href="/options">Ver opciones</a>' if urlsplit(url).path == "/" else
-            '<p>Desde S/ 500 hasta S/ 3,000</p><form><label>Correo<input type="email" required>'
-            '</label><label>DNI<input name="dni"></label><button>Precalificar crédito</button></form>')
+            '<p>Desde S/ 500 hasta S/ 3,000</p><details><summary>Requisitos</summary>'
+            '<form><label>Correo<input type="email" required></label><label>DNI<input name="dni">'
+            '</label><button>Precalificar crédito</button></form></details>')
         return 200, {"content-type": "text/html; charset=utf-8"}, markup.encode()
 
     async def model(messages, **_options):
         context = json.loads(messages[-1]["content"])
-        if context.get("links") or (context.get("page") or {}).get("links"):
+        state = context.get("page", context)
+        if links := state.get("links"):
             return {"tool_calls": [{"id": "fixture-link", "type": "function",
-                      "function": {"name": "follow_public_link", "arguments": '{"index":0}'}}]}
+                      "function": {"name": "follow_public_link", "arguments": json.dumps({"index": links[0]["index"]})}}]}
+        if controls := state.get("controls"):
+            return {"tool_calls": [{"id": "fixture-control", "type": "function",
+                      "function": {"name": "expand_public_section",
+                                   "arguments": json.dumps({"element_id": controls[0]["id"]})}}]}
         return {}
 
     with ExitStack() as stack:

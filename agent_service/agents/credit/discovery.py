@@ -14,6 +14,7 @@ from .evidence import extract_evidence
 from .market import plan_candidates, research_market
 from ...core.budget import investigation_seconds, market_seconds, search_budget
 from ...core.guardrails import target
+from ...core.research import ResearchPlan, UsageBudget, current_budget
 from ...tools.browser import redact, shared_browser
 
 logger = logging.getLogger(__name__)
@@ -50,16 +51,20 @@ async def inspect(url, objective, *, engine=None):
     )
     result["navigation"] = {
         "domains_visited": scan.domains_visited, "pages_inspected": len(scan.pages),
+        "page_urls": [page["url"] for page in scan.pages],
         "stop_reason": scan.status, "errors": scan.errors,
         "requests": scan.requests, "bytes_received": scan.bytes_received, "elapsed_ms": scan.elapsed_ms,
         "model": scan.model, "diagnostics": scan.diagnostics, "resource_blocks": scan.resource_blocks,
+        "blocked_resources": dict(scan.blocked_resources),
         "active_contexts": scan.active_contexts, "service_memory_bytes": scan.memory_bytes,
     }
     if not scan.pages:
         return result
     result.update(status="CHANNEL_REVIEW_REQUIRED", observed_at=datetime.now(timezone.utc).isoformat())
     for page in scan.pages:
-        result["observed_forms"].extend(describe(page["forms"], url))
+        result["observed_forms"].extend(describe([
+            {**form, "requires_intervention": page["requires_intervention"]} for form in page["forms"]
+        ], url))
         for form in page["forms"]:
             result["fields"].extend(form["fields"])
         for document in page["documents"]:
@@ -68,17 +73,37 @@ async def inspect(url, objective, *, engine=None):
         (row["kind"], row["text"], row["source"]): row for row in result["public_evidence"]
     }.values())[:20]
     result["fields"] = result["fields"][:60]
+    result["observed_forms"] = list({
+        (form["source"], form["kind"], repr(form["evidence"])): form for form in result["observed_forms"]
+    }.values())
     return result
 
 
 async def _discover(progress=None, objective=None):
+    usage = UsageBudget()
+    token = current_budget.set(usage)
+    try:
+        return await _run_discovery(progress, objective, usage)
+    finally:
+        current_budget.reset(token)
+
+
+async def _run_discovery(progress, objective, usage):
     started = monotonic()
     objective = objective or {}
+    time_limit = investigation_seconds() - 15
+    search_requests = search_budget()
+    stages = ("discover_sources", "prioritize_products", "inspect_public_evidence", "summarize_evidence")
+    plan = ResearchPlan(objective, frozenset(stages), {"product_domains": 3, "credit_channels": 1},
+                        ("PUBLIC_WEB", "READ_ONLY", "NO_PERSONAL_DATA"), stages,
+                        limits={"seconds": time_limit, "search_calls": search_requests,
+                                "provider_calls": usage.calls, "tokens": usage.tokens, "seed_pages": 24})
     results = await asyncio.to_thread(catalog.load)
     leads = []
     market = {}
     visited = []
-    deadline = monotonic() + investigation_seconds() - 15
+    inspected_urls = set()
+    deadline = started + time_limit
     stop_reason = "FINISHED"
     fallback_reason = None
     rejections = {}
@@ -91,8 +116,9 @@ async def _discover(progress=None, objective=None):
                 item["bank"] = item["directory"]["name"]
         reports = [item["navigation"] for item in visited]
         result = compare({
-            "research_plan": {"mode": "OPEN_MARKET", "directory_fallback": bool(fallback_reason),
+            "research_plan": {**plan.snapshot(), "mode": "OPEN_MARKET", "directory_fallback": bool(fallback_reason),
                               "fallback_reason": fallback_reason, "candidate_rejections": rejections},
+            "research_usage": usage.snapshot(),
             "completion": completion,
             "market_leads": [{**lead, "url": "" if lead.get("destination_status") else lead["url"],
                               "title": redact(lead.get("title", "")), "excerpt": redact(lead.get("excerpt", ""))}
@@ -141,23 +167,28 @@ async def _discover(progress=None, objective=None):
 
     if progress:
         progress("Buscando fuentes de crédito", "INVESTIGATING")
+    plan.enter("discover_sources")
     search_seconds = min(45, market_seconds())
-    search_requests = search_budget()
     primary_end = monotonic()
-    market = await research_market(objective, seconds=search_seconds * .7,
-                                   max_requests=max(1, search_requests * 2 // 3), report=progress)
+    market = await research_market(plan.objective, seconds=search_seconds * .55,
+                                   max_requests=min(2, search_requests), report=progress, yield_candidates=True)
     search_spent = monotonic() - primary_end
+    market["elapsed_before_navigation_ms"] = round(search_spent * 1000)
     leads = market["leads"]
 
     async def refine():
         nonlocal leads, search_spent
         requests = search_requests - market.get("search_requests", search_requests)
         seconds = min(search_seconds - search_spent, deadline - monotonic())
-        if requests <= 0 or seconds < 2 or market.get("search_errors", {}).get("SEARCH_NOT_CONFIGURED"):
-            return
+        if requests <= 0 or seconds < 2 or market.get("stop_reason") in {
+            "SEARCH_NOT_CONFIGURED", "AI_BUDGET_EXHAUSTED",
+        } or market.get("refinement_stop_reason") not in {None, "READY_TO_NAVIGATE"}:
+            return False
+        plan.enter("discover_sources")
         started = monotonic()
         followup = await research_market(objective, seconds=seconds, max_requests=requests,
-                                        report=progress, refinement=True)
+                                        report=progress, refinement=True, prior_leads=leads, yield_candidates=True,
+                                        prior_queries=[row["id"] for row in market.get("queries", [])], gaps=plan.gaps)
         search_spent += monotonic() - started
         known = {(item["url"], item.get("excerpt", "")) for item in leads}
         leads += [item for item in followup["leads"] if (item["url"], item.get("excerpt", "")) not in known]
@@ -167,6 +198,8 @@ async def _discover(progress=None, objective=None):
         market["search_errors"] = dict(Counter(market.get("search_errors", {}))
                                        + Counter(followup.get("search_errors", {})))
         market["refinement_stop_reason"] = followup.get("stop_reason")
+        market["queries"] = market.get("queries", []) + followup.get("queries", [])
+        return followup.get("search_requests", 0) > 0
 
     async def scan(bank, url):
         if progress:
@@ -174,6 +207,13 @@ async def _discover(progress=None, objective=None):
         item = await inspect(url, objective)
         item["bank"] = bank
         visited.append(item)
+        inspected_urls.update(item["navigation"].get("page_urls", ()))
+        plan.observe(
+            product_domains=len({target(row["url"])[0].removeprefix("www.") for row in visited
+                                 if any(value["kind"] == "amount" for value in row["public_evidence"])}),
+            credit_channels=len({form["source"] for row in visited for form in row["observed_forms"]
+                                 if form["kind"] in EVALUATION_FORMS}),
+        )
         if item["status"] != "ERROR":
             results[:] = [row for row in results if row["url"] != url]
             results.append(item)
@@ -184,6 +224,7 @@ async def _discover(progress=None, objective=None):
             progress(bank, "REVIEWED" if item["status"] != "ERROR" else "UNAVAILABLE")
         publish()
 
+    plan.enter("prioritize_products")
     entries, rejections = plan_candidates(leads, objective)
     if not entries:
         await refine()
@@ -195,7 +236,7 @@ async def _discover(progress=None, objective=None):
     eligible_urls = {url for _, url in entries}
     results[:] = [item for item in results if item["url"] in eligible_urls]
     publish()
-    limit = max(8, search_budget() * 2)
+    limit = plan.limits["seed_pages"]
     if len(entries) > limit and stop_reason != "DIRECTORY_FALLBACK":
         stop_reason = "PAGE_BUDGET"
     try:
@@ -203,43 +244,59 @@ async def _discover(progress=None, objective=None):
             progress("Investigando productos y requisitos", "INVESTIGATING")
         async with asyncio.timeout(max(0.01, deadline - monotonic())):
             async def scan_entries(batch):
-                for offset in range(0, len(batch), 2):
-                    await asyncio.gather(*(scan(bank, url) for bank, url in batch[offset:offset + 2]))
+                plan.enter("inspect_public_evidence")
+                queue = list(batch)
+                while queue:
+                    primary = queue.pop(0)
+                    host = target(primary[1])[0].removeprefix("www.")
+                    partner = next((index for index, (_, url) in enumerate(queue)
+                                    if target(url)[0].removeprefix("www.") != host), None)
+                    wave = [primary] if partner is None else [primary, queue.pop(partner)]
+                    await asyncio.gather(*(scan(bank, url) for bank, url in wave if url not in inspected_urls))
+                    if not plan.gaps:
+                        return
 
             await scan_entries(entries[:limit])
-            if not fallback_reason and len(visited) < limit and snapshot()["mode"] != "discovery":
-                await refine()
+            considered = {url for _, url in entries}
+            while not fallback_reason and len(visited) < limit and plan.gaps and await refine():
+                plan.enter("prioritize_products")
                 alternatives, rejections = plan_candidates(leads, objective)
-                considered = {url for _, url in entries}
                 counts = Counter(target(item["url"])[0].removeprefix("www.") for item in visited)
                 pending = []
                 for bank, url in alternatives:
                     if url not in considered and counts[bank] < 3:
                         pending.append((bank, url))
                         counts[bank] += 1
+                considered.update(url for _, url in pending)
                 await scan_entries(pending[:limit - len(visited)])
     except TimeoutError:
         stop_reason = "TIME_LIMIT"
     if progress:
         progress("Preparando resultados", "INVESTIGATING")
+    plan.enter("summarize_evidence")
+    if not plan.gaps and stop_reason in {"FINISHED", "PAGE_BUDGET"}:
+        stop_reason = "EVIDENCE_SUFFICIENT"
     has_evidence = snapshot()["mode"] == "discovery"
-    completion = ("BUDGET_EXHAUSTED" if stop_reason in {"TIME_LIMIT", "PAGE_BUDGET"} else
+    if (stop_reason == "FINISHED" and plan.gaps and any(
+            item["navigation"]["stop_reason"] == "AI_BUDGET_EXHAUSTED" for item in visited)):
+        stop_reason = "AI_BUDGET_EXHAUSTED"
+    completion = ("BUDGET_EXHAUSTED" if stop_reason in {"TIME_LIMIT", "PAGE_BUDGET", "AI_BUDGET_EXHAUSTED"} else
                   "USER_ACTION_REQUIRED" if not has_evidence and any(
                       item["navigation"]["stop_reason"] == "USER_ACTION_REQUIRED" for item in visited) else
                   "SERVICE_UNAVAILABLE" if visited and all(item["navigation"]["stop_reason"] in {
                       "BROWSER_LAUNCH_FAILED", "BROWSER_SANDBOX_FAILED"} for item in visited) else
                   "NAVIGATION_DEGRADED" if not any(item["status"] != "ERROR" for item in visited) else
                   "INSUFFICIENT_SOURCES" if not has_evidence else
-                  "PARTIAL" if any(item["status"] == "ERROR" or item["navigation"].get("errors")
+                  "PARTIAL" if plan.gaps or any(item["status"] == "ERROR" or item["navigation"].get("errors")
                                    for item in visited) else "COMPLETED")
     result = snapshot()
     result["candidate_requirements"] = await summarize(results)
-    logger.info("credit_research status=%s stop=%s fallback=%s references=%d rejections=%s search_errors=%s "
-                "domains=%d pages=%d forms=%d model_calls=%d elapsed_ms=%d",
-                completion, stop_reason, fallback_reason, len(leads), rejections, market.get("search_errors", {}),
+    logger.info("credit_research id=%s status=%s stop=%s fallback=%s references=%d rejections=%s search_errors=%s "
+                "domains=%d pages=%d forms=%d model_calls=%d elapsed_ms=%d elapsed_before_navigation_ms=%d usage=%s",
+                usage.id, completion, stop_reason, fallback_reason, len(leads), rejections, market.get("search_errors", {}),
                 result["browser_metrics"]["domains_visited"], result["browser_metrics"]["pages_inspected"],
                 result["browser_metrics"]["forms_found"], result["browser_metrics"]["model_calls"],
-                round((monotonic() - started) * 1000))
+                round((monotonic() - started) * 1000), market["elapsed_before_navigation_ms"], result["research_usage"])
     return result
 
 

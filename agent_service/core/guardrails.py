@@ -12,6 +12,11 @@ _SENSITIVE_PATH = re.compile(
     r"login|registro|register|solicitud|apply|submit|auth|otp|pago|contrat|signup|"
     r"session|logout|confirm|acept|consent|delete|reset", re.I
 )
+_UNSAFE_RESOURCE = re.compile(
+    r"(?:^|/)(?:crear|create|enviar|send|save|guardar|update|actualizar|remove|eliminar|"
+    r"execute|ejecutar|activate|activar|unsubscribe|download|descarga)(?:[/._-]|$)|"
+    r"\.(?:pdf|zip|exe|msi|dmg|docx?|xlsx?|csv)(?:$|/)|(?<!\d)\d{8,}(?!\d)", re.I
+)
 
 
 def target(url):
@@ -24,7 +29,8 @@ def target(url):
             or parts.port not in (None, 443) or parts.query or parts.fragment):
         raise ValueError("Unsafe URL")
     decoded = unquote(path)
-    if "%" in decoded or _SENSITIVE_PATH.search(decoded) or re.search(r"[\\\x00-\x1f]", decoded):
+    if ("%" in decoded or _SENSITIVE_PATH.search(decoded) or _UNSAFE_RESOURCE.search(decoded)
+            or re.search(r"[\\\x00-\x1f]", decoded)):
         raise ValueError("Restricted path")
     return host, path
 
