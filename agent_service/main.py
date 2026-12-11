@@ -9,12 +9,19 @@ from .agents.credit.affordability import estimate
 from .agents.credit.conversation import intake
 import time
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 from .tools.browser import close_shared_browser
 
 
 @asynccontextmanager
 async def lifespan(_app):
+    for name in ("agent_service.tools.browser", "agent_service.tools.web_search", "agent_service.agents.credit.discovery"):
+        logger = logging.getLogger(name)
+        logger.setLevel(logging.INFO)
+        if not logger.handlers:
+            logger.handlers.extend(logging.getLogger("uvicorn.error").handlers or [logging.StreamHandler()])
+        logger.propagate = False
     try:
         yield
     finally:

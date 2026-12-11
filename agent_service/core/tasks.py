@@ -40,12 +40,17 @@ class TaskManager:
                 result=await asyncio.wait_for(investigation,timeout=investigation_seconds())
             job["result"]=result
             if job.get("objective",{}).get("research_only"):
-                job["state"]="COMPLETED" if result.get("mode")=="discovery" or result.get("market_leads") else "FAILED"
+                job["state"]="COMPLETED" if result.get("mode")=="discovery" else "FAILED"
             else:
                 job["state"]="WAITING_DATA" if result.get("mode")=="discovery" else "FAILED"
         except asyncio.CancelledError:
             job["state"]="FAILED"
             raise
+        except TimeoutError:
+            job["state"] = "FAILED"
+            if "result" in job:
+                job["result"]["completion"] = "BUDGET_EXHAUSTED"
+                job["result"].get("browser_metrics", {})["stop_reason"] = "TIME_LIMIT"
         except Exception:
             logging.getLogger(__name__).warning("Agent investigation failed: %s",agent.name)
             job["state"]="FAILED"

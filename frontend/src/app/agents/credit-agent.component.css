@@ -6,4 +6,15 @@
 
 .credit-fields{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));margin:12px 0}.credit-fields label{display:grid;gap:4px;font-size:13px}.credit-fields input{min-width:0;width:100%;box-sizing:border-box;border:1px solid #cbd9d1;border-radius:8px;padding:10px;font:inherit;background:white;color:#0c1a30}.credit-simple details>form{margin:12px 0}.credit-simple details>p{margin:8px 0}
 
-.credit-compact-list{display:grid;gap:8px}.credit-compact-list>div{display:grid;gap:3px;padding:12px 0;border-bottom:1px solid #e0e7e2}.credit-compact-list small{color:#52635b;font-size:12px}.credit-eligibility{display:grid;gap:8px;background:#f0f5f2;border-radius:14px;padding:16px}.credit-eligibility p{margin:0;font-weight:650}.credit-conversation{display:grid;gap:12px}.credit-more{border-top:1px solid #e0e7e2;padding-top:8px}.credit-more>.credit-entity{margin:10px 0}.credit-results .credit-message{max-width:100%;box-sizing:border-box}.credit-message .credit-entity{margin-top:8px}.credit-message .credit-note{font-size:12px}
+.credit-eligibility{display:grid;gap:8px;background:#f0f5f2;border-radius:14px;padding:16px}.credit-eligibility p{margin:0;font-weight:650}.credit-conversation{display:grid;gap:12px}.credit-more{border-top:1px solid #e0e7e2;padding-top:8px}.credit-more>.credit-entity{margin:10px 0}.credit-results .credit-message{max-width:100%;box-sizing:border-box}.credit-message .credit-entity{margin-top:8px}.credit-message .credit-note{font-size:12px}
+.credit-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));gap:8px;margin:10px 0}
+.credit-metrics>div{padding:8px 10px;border-radius:10px;background:#f4f7f6}
+.credit-metrics dt{font-size:12px;color:#405568}.credit-metrics dd{margin:2px 0;font-weight:700}
+.credit-metrics>dt{grid-column:1/-1;margin:0}.credit-metrics>dt+dd{grid-column:1/-1}
+.credit-conversation,.credit-compose{scroll-margin-bottom:calc(100px + env(safe-area-inset-bottom))}
+@media(max-width:600px){
+  .credit-simple .credit-chat,.credit-simple .credit-results{gap:10px}
+  .credit-simple .credit-header{margin-bottom:10px}
+  .credit-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .credit-simple .credit-compose input{font-size:16px}
+}

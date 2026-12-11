@@ -7,11 +7,11 @@ import { environment } from '../../environments/environment';
 import { IconComponent } from '../shared/icon.component';
 
 interface PublicEvidence {kind:string;text:string;source:string;}
-interface EntityResult {bank:string;status:string;url:string;candidate_fields?:string[];offer_status?:string;evaluation_reason?:string;public_evidence?:PublicEvidence[];observed_at?:string;cached?:boolean;directory?:{name:string;source:string;reviewed_at:string};matched_range?:{minimum:number;maximum:number;source:string}|null;public_comparison?:{amount:string;term:string};navigation?:{pages_inspected?:number;errors:string[];stop_reason:string};}
-interface Lead {url:string;title:string;status:string;host?:string;excerpt?:string;}
+interface EntityResult {bank:string;status:string;url:string;candidate_fields?:string[];offer_status?:string;evaluation_reason?:string;public_evidence?:PublicEvidence[];observed_at?:string;cached?:boolean;directory?:{name:string;source:string;reviewed_at:string};matched_range?:{minimum:number;maximum:number;source:string}|null;public_comparison?:{amount:string;term:string};observed_forms?:ApplicationForm[];navigation?:{pages_inspected?:number;errors:string[];stop_reason:string};}
+interface Lead {url:string;title:string;status:string;host?:string;excerpt?:string;source_kind?:string;}
 interface MarketMetrics {domains_discovered:number;search_requests:number;search_failures:number;stop_reason:string;}
 interface AmountAlternative {bank:string;published_max:number;source:string;text:string;relation:string;}
-interface ApplicationForm {kind:string;fields:string[];requires_intervention:boolean;}
+interface ApplicationForm {kind:string;fields:string[];requires_intervention:boolean;required_fields?:string[];source?:string;evidence?:{heading:string;buttons:string[]};}
 interface ApplicationEntity {forms?:ApplicationForm[];provider:string;status:string;range_matches:boolean;channel:string;required_fields:string[];submitted:boolean;message:string;}
 interface ApplicationPlan {forms_found?:number;inspected_count?:number;job_id:string;stage:string;entities:ApplicationEntity[];entities_total:number;ready_count:number;submitted_count:number;confirmed_count:number;message:string;}
 interface CreditChannel {provider:string;status:string;officialGuide:string;message:string;}
@@ -23,13 +23,19 @@ interface BrowserMetrics {
   domains_visited: number;
   pages_inspected: number;
   forms_found: number;
+  evaluation_forms?: number;
+  simulators?: number;
+  contacts?: number;
+  products_observed?: number;
+  model_calls?: number;
+  model_actions?: number;
   observed_fields: string[];
   required_fields: string[];
   authorized_fields: string[];
   navigation_errors: number;
   stop_reason: string;
 }
-interface Job {id:string;state:string;activity?:Record<string,string>;result?:{results:EntityResult[];market_leads?:Lead[];market_metrics?:MarketMetrics;browser_metrics?:BrowserMetrics;amount_summary?:{highest_published:number|null;alternatives:AmountAlternative[]};candidate_requirements?:string[];offers_verified:number;affordability?:PilotEstimate;simulation_amount?:number;simulation_term_months?:number;requested_amount?:number;requested_term_months?:number;message:string};}
+interface Job {id:string;state:string;activity?:Record<string,string>;result?:{results:EntityResult[];completion?:string;research_plan?:{fallback_reason?:string;candidate_rejections?:Record<string,number>};market_leads?:Lead[];market_metrics?:MarketMetrics;browser_metrics?:BrowserMetrics;amount_summary?:{highest_published:number|null;alternatives:AmountAlternative[]};candidate_requirements?:string[];offers_verified:number;affordability?:PilotEstimate;simulation_amount?:number;simulation_term_months?:number;requested_amount?:number;requested_term_months?:number;message:string};}
 interface Message {role:'agent'|'user';text:string;}
 
 @Component({
@@ -58,18 +64,54 @@ export class CreditAgentComponent implements OnDestroy {
  beginEligibility(){if(this.job?.state!=='COMPLETED'||this.busy||this.applicationBusy)return;this.checkingEligibility=true;this.applicationBusy=true;this.applicationError='';this.applicationPlan=undefined;this.showApplicationDetails=false;
  this.applicationRequest=this.http.get<ApplicationPlan>(this.url+'/'+this.job.id+'/application-plan').pipe(finalize(()=>this.applicationBusy=false)).subscribe({next:r=>this.applicationPlan=r,error:()=>this.applicationError='No pude revisar los canales de evaluación. Si tu búsqueda expiró, inicia otra.'});}
  get relevantChannels(){const hosts=new Set([...(this.job?.result?.results||[]).map(x=>x.url),...(this.job?.result?.market_leads||[]).map(x=>x.url)].map(url=>{try{return new URL(url).hostname.replace(/^www\./,'');}catch{return '';}}));return this.channels.filter(c=>{try{return hosts.has(new URL(c.officialGuide).hostname.replace(/^www\./,''));}catch{return false;}});}
- applicationStatus(status:string){return ({USER_ACTION_REQUIRED:'Requiere intervención',FORM_FOUND:'Formulario encontrado',FORM_NOT_FOUND:'Formulario no encontrado',CHANNEL_UNAVAILABLE:'No disponible',CHANNEL_NOT_INSPECTED:'Canal no verificado'} as Record<string,string>)[status]||'No evaluado';}
+ applicationStatus(status:string){return ({USER_ACTION_REQUIRED:'Requiere intervención',UNVERIFIED_FORMS:'Controles sin canal confirmado',FORM_FOUND:'Formulario encontrado',FORM_NOT_FOUND:'Formulario no encontrado',CHANNEL_UNAVAILABLE:'No disponible',CHANNEL_NOT_INSPECTED:'Canal no verificado'} as Record<string,string>)[status]||'No evaluado';}
  showResearch=false;showTools=false;
  scanStopLabel(reason: string): string {
    return ({
      FINISHED: 'Terminó la investigación', PAGE_BUDGET: 'Límite de páginas',
      TIME_LIMIT: 'Límite de tiempo', DIRECTORY_FALLBACK: 'Se consultó el directorio de respaldo',
      STEP_LIMIT: 'Límite de pasos', USER_ACTION_REQUIRED: 'Requiere intervención',
-     NOT_USED: 'Modelo no configurado', NO_LINKS: 'Sin enlaces públicos para continuar',
+     MODEL_NOT_CONFIGURED: 'Modelo no configurado', MODEL_API_ERROR: 'Proveedor de IA no disponible',
+     MODEL_TIMEOUT: 'El modelo no respondió a tiempo', BUDGET_EXHAUSTED: 'Presupuesto agotado',
+     HTTP_FORBIDDEN: 'Acceso no permitido (403)', HTTP_NOT_FOUND: 'Página inexistente (404)',
+     HTTP_RATE_LIMITED: 'Límite del portal (429)', HTTP_SERVER_ERROR: 'Error del portal (5xx)',
+     DNS_FAILURE: 'No se pudo resolver el dominio', TLS_FAILURE: 'Falló la conexión segura',
+     NAVIGATION_TIMEOUT: 'El portal no respondió a tiempo', REDIRECT_BLOCKED: 'Redirección bloqueada',
+     BROWSER_SANDBOX_FAILED: 'Chromium aislado no disponible', BROWSER_LAUNCH_FAILED: 'No se pudo iniciar Chromium',
+     CAPTCHA_DETECTED: 'CAPTCHA detectado', OTP_DETECTED: 'Verificación por código detectada',
+     INSUFFICIENT_SOURCES: 'Sin fuentes suficientes', NAVIGATION_DEGRADED: 'Navegación degradada',
+     SERVICE_UNAVAILABLE: 'Servicio no disponible', COMPLETED: 'Investigación completada',
+     PARTIAL: 'Investigación parcial', NO_ELIGIBLE_REFERENCES: 'Ninguna referencia apta para navegar',
+     PROVIDER_UNAVAILABLE: 'Proveedor de búsqueda no disponible', NOT_USED: 'Modelo no configurado', NO_LINKS: 'Sin enlaces públicos para continuar',
+     UNSUPPORTED_QUERY: 'URL con parámetros no aptos', COMPARATOR: 'Comparador tratado como referencia',
+     EDITORIAL: 'Fuente editorial tratada como referencia', DOMAIN_PRODUCT_BUDGET: 'Límite de fichas por dominio',
+     RESOURCE_TOO_LARGE: 'Recurso demasiado grande', UNSUPPORTED_ENCODING: 'Codificación del recurso no admitida',
+     REDIRECT_LOOP: 'Redirección repetida', REDIRECT_LIMIT: 'Demasiadas redirecciones', NAVIGATION_ERROR: 'Error de navegación',
+     RESOURCE_UNAVAILABLE: 'Recurso no disponible', FRAME_UNAVAILABLE: 'Marco no disponible',
+     HTTP_AUTH_REQUIRED: 'El portal requiere autenticación', HTTP_CLIENT_ERROR: 'El portal rechazó la consulta',
      UNAVAILABLE: 'Portal no disponible', DESTINATION_REJECTED: 'Destino bloqueado',
      INVALID_TOOL: 'Acción del modelo rechazada', FAILED: 'Falló el ciclo de navegación'
    } as Record<string, string>)[reason] ?? 'Investigación parcial';
  }
+ formLabel(kind: string): string {
+   return ({
+     SEARCH: 'Buscador', NEWSLETTER: 'Suscripción', COOKIE_PREFERENCES: 'Preferencias de cookies',
+     LOGIN: 'Acceso', CONTACT: 'Contacto', CREDIT_SIMULATOR: 'Simulador de crédito',
+     CREDIT_PREQUALIFICATION: 'Posible precalificación', CREDIT_APPLICATION: 'Posible solicitud',
+     IDENTITY_VERIFICATION: 'Verificación de identidad', CONTRACT_RISK: 'Acción contractual',
+     UNKNOWN: 'Finalidad pendiente de verificar'
+   } as Record<string, string>)[kind] ?? 'Finalidad pendiente de verificar';
+ }
+
+ get progressLabel(): string {
+   if (this.chatting) return 'Interpretando tu solicitud';
+   const activity = this.job?.activity ?? {};
+   if (activity['Preparando resultados']) return 'Preparando resultados';
+   if (activity['Investigando productos y requisitos']) return 'Investigando productos, requisitos y formularios';
+   if (activity['Buscando fuentes de crédito']) return 'Buscando fuentes de crédito';
+   return 'Esperando el inicio de la investigación';
+ }
+
  get pendingResponses(){return this.followups.filter(x=>x.status==='USER_REPORTED_WAITING_EMAIL'||x.status==='USER_REPORTED_MORE_DATA').length;}
  get reportedOffers(){return this.followups.filter(x=>x.status==='USER_REPORTED_OFFER').length;}
  chooseChannel(channel:CreditChannel){this.followupProvider=channel.provider;this.followupStatus='NOT_VERIFIED';this.followupConsent=false;this.showTracking=true;}
@@ -118,27 +160,24 @@ export class CreditAgentComponent implements OnDestroy {
    const result=this.job?.result;
    const unique=new Map<string,AmountAlternative>();
    for(const item of result?.amount_summary?.alternatives||[]){
-     const key=item.bank.trim().toLowerCase();
+     const key=item.source;
      const current=unique.get(key);
      if(!current||item.published_max>current.published_max)unique.set(key,item);
    }
-   const matches=new Set((result?.results||[]).filter(x=>x.public_comparison?.amount==='WITHIN_TEXT_RANGE').map(x=>x.bank.trim().toLowerCase()));
-   return [...unique.values()].filter(x=>!matches.has(x.bank.trim().toLowerCase())).sort((a,b)=>Number(a.relation==='LOWER_MAXIMUM')-Number(b.relation==='LOWER_MAXIMUM')||b.published_max-a.published_max);
+   const matches=new Set((result?.results||[]).filter(x=>x.public_comparison?.amount==='WITHIN_TEXT_RANGE').map(x=>x.matched_range?.source ?? x.url));
+   return [...unique.values()].filter(x=>!matches.has(x.source)).sort((a,b)=>Number(a.relation==='LOWER_MAXIMUM')-Number(b.relation==='LOWER_MAXIMUM')||b.published_max-a.published_max);
  }
- get verifiedRanges(){const seen=new Set<string>();return (this.job?.result?.results||[]).filter(x=>x.status!=='ERROR'&&x.public_comparison?.amount==='WITHIN_TEXT_RANGE').sort((a,b)=>Number(!!b.directory)-Number(!!a.directory)).filter(x=>{const key=x.bank.toLowerCase();if(seen.has(key))return false;seen.add(key);return true;});}
+ get verifiedRanges(){const seen=new Set<string>();return (this.job?.result?.results||[]).filter(x=>x.status!=='ERROR'&&x.public_comparison?.amount==='WITHIN_TEXT_RANGE').sort((a,b)=>Number(!!b.directory)-Number(!!a.directory)).filter(x=>{const key=x.matched_range?.source ?? x.url;if(seen.has(key))return false;seen.add(key);return true;});}
  get referenceCards(){
    const seen=new Set<string>();
    const confirmed=new Set((this.job?.result?.results||[]).filter(x=>x.status!=='ERROR'&&x.public_evidence?.length).map(x=>{try{return new URL(x.url).hostname.replace(/^www\./,'');}catch{return '';}}));
    return (this.job?.result?.market_leads||[]).filter(x=>{const key=x.host||x.url;if(!key||seen.has(key)||confirmed.has(key))return false;seen.add(key);return true;});
  }
  get cachedCount(){return (this.job?.result?.results||[]).filter(x=>x.cached).length;}
- get activities(){return Object.entries(this.job?.activity||{});}
- get reviewed(){return this.activities.filter(([,s])=>s==='REVIEWED'||s==='UNAVAILABLE').length;}
  get evidenceCount(){return (this.job?.result?.results||[]).filter(item=>item.status!=='ERROR'&&!!item.public_evidence?.length).length;}
  get canFinish(){return this.job?.state==='WAITING_DATA'&&this.consent&&this.validAmount()&&this.validTerm()&&!this.finishing;}
  validAmount(){return this.amount!==null&&Number.isFinite(this.amount)&&this.amount>=0.01&&this.amount<=1000000;}
  validTerm(){return this.term!==null&&Number.isInteger(this.term)&&this.term>=1&&this.term<=120;}
- activityLabel(status:string){return ({PENDING:'Pendiente',INVESTIGATING:'Investigando',REVIEWED:'Portal revisado',UNAVAILABLE:'No disponible'} as Record<string,string>)[status]||'Estado no disponible';}
  next(){if(this.step==='amount'&&this.validAmount()){this.messages.push({role:'user',text:'S/ '+this.amount},{role:'agent',text:'¿En cuántos meses te gustaría devolver el préstamo?'});this.step='term';}else if(this.step==='term'&&this.validTerm()){this.messages.push({role:'user',text:this.term+' meses'},{role:'agent',text:'Ya tengo el monto y plazo deseados. Todavía no hemos verificado si una entidad ofrece esas condiciones.'});this.step='purpose';this.messages.push({role:'agent',text:'¿Para qué necesitas el crédito?'});}}
  choosePurpose(){if(this.step!=='purpose')return;this.messages.push({role:'user',text:({personal:'Gastos personales',vehicle:'Vehículo',business:'Negocio',debt:'Consolidar deudas',housing:'Vivienda',other:'Otro',card:'Tarjeta de crédito'} as Record<string,string>)[this.purpose]},{role:'agent',text:'Organizaré la investigación según tu objetivo y revisaré fuentes públicas.'});this.step='ready';this.start();}
  send(){const message=this.draft.trim();if(!message||this.chatting||this.busy||this.finishing)return;if(this.job?.state==='COMPLETED'){this.draft='';if(/calific|preaprob|elegib|consultar.*(banco|entidad)/i.test(message)){this.beginEligibility();return;}this.followup=message;this.askResult();return;}if(this.job)return;this.draft='';this.error='';this.chatting=true;this.intakeReady=false;this.messages.push({role:'user',text:message});this.chatRequest=this.http.post<{objective:Record<string,unknown>;ready:boolean;reply:string;mode:string}>(this.url.replace(/\/jobs$/,'/chat'),{message,objective:this.objective}).pipe(finalize(()=>this.chatting=false)).subscribe({next:r=>{this.objective=r.objective;this.amount=typeof r.objective['amount']==='number'?r.objective['amount']:null;this.term=typeof r.objective['term_months']==='number'?r.objective['term_months']:null;this.purpose=typeof r.objective['purpose']==='string'?r.objective['purpose']:'personal';this.intakeReady=r.ready&&r.mode!=='privacy';this.messages.push({role:'agent',text:r.reply});if(this.intakeReady){this.step='ready';this.start();}},error:()=>{this.draft=message;this.error='No pude entender el mensaje. Intenta con un monto, por ejemplo S/ 500.';}});}

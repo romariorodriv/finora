@@ -3,6 +3,7 @@ import asyncio
 import re
 
 from .application import prepare, SEEDS, host
+from .classification import EVALUATION_FORMS, form_kind
 from ...core.budget import integer_env
 from ...core.guardrails import target
 
@@ -41,17 +42,15 @@ def describe(forms, origin):
                     required.add(matches[0])
             elif field.get("required"):
                 intervention = True
-        buttons = " ".join(form.get("buttons", [])).lower()
-        kind = "UNKNOWN"
-        if re.search(r"contratar|desembols|aceptar oferta|firmar", buttons):
-            kind = "CONTRACT_RISK"
-        elif re.search(r"precalific|preaprob|consultar|evaluar", buttons):
-            kind = "CONSULT_CANDIDATE"
-        elif re.search(r"solicitar|postular", buttons):
-            kind = "APPLICATION_CANDIDATE"
+        kind = form_kind(form)
         candidates.append({
             "kind": kind, "source": form.get("source", origin), "fields": sorted(observed),
             "required_fields": sorted(required), "authorized_fields": [],
+            "evidence": {"heading": form.get("heading", ""), "buttons": form.get("buttons", [])[:4],
+                         "fields": [{"label": field["label"], "type": field["type"],
+                                     "required": bool(field.get("required"))}
+                                    for field in form.get("fields", [])[:12]]},
+            "model_suggestion": form.get("model_suggestion"),
             "requires_intervention": intervention or form.get("has_restricted_action", False),
         })
     return candidates
@@ -74,12 +73,15 @@ async def discover_forms(job, inspector):
     plan = prepare(job)
     result = job.get("result") or {}
     urls = candidate_urls(job)
-    observations = {
-        host(item["url"]): (item.get("observed_forms", []), True,
-                            item.get("navigation", {}).get("stop_reason"))
-        for item in result.get("results", [])
-        if item.get("navigation", {}).get("pages_inspected")
-    }
+    observations = {}
+    for item in result.get("results", []):
+        navigation = item.get("navigation", {})
+        if not navigation.get("pages_inspected"):
+            continue
+        domain = host(item["url"])
+        forms, _, reason = observations.get(domain, ([], True, None))
+        reason = "USER_ACTION_REQUIRED" if "USER_ACTION_REQUIRED" in (reason, navigation.get("stop_reason")) else navigation.get("stop_reason")
+        observations[domain] = (forms + item.get("observed_forms", []), True, reason)
 
     async def one(domain, url):
         try:
@@ -115,12 +117,14 @@ async def discover_forms(job, inspector):
             required_fields=sorted({key for form in forms for key in form.get("required_fields", [])}),
             stop_reason=reason,
             status="USER_ACTION_REQUIRED" if reason == "USER_ACTION_REQUIRED" else
-                   "FORM_FOUND" if forms else "FORM_NOT_FOUND" if ok else "CHANNEL_UNAVAILABLE",
+                   "FORM_FOUND" if any(form["kind"] in EVALUATION_FORMS for form in forms) else
+                   "UNVERIFIED_FORMS" if forms else "FORM_NOT_FOUND" if ok else "CHANNEL_UNAVAILABLE",
         )
     forms_found = sum(len(item[0]) for item in observations.values())
+    evaluation_forms = sum(form["kind"] in EVALUATION_FORMS for item in observations.values() for form in item[0])
     plan.update(
         stage="FORM_DISCOVERY_COMPLETE", forms_found=forms_found, inspected_count=sum(item[1] for item in observations.values()),
-        candidate_count=len(urls), stop_reason=stop,
+        candidate_count=len(urls), stop_reason=stop, evaluation_forms=evaluation_forms,
         candidate_fields=sorted({key for row in plan["entities"] for key in row.get("candidate_fields", [])}),
         required_fields=sorted({key for row in plan["entities"] for key in row["required_fields"]}),
         authorized_fields=[],

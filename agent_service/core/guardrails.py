@@ -5,7 +5,7 @@ import re
 import socket
 import ssl
 from time import monotonic
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qsl, unquote, urljoin, urlsplit
 
 _HOST = re.compile(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 _SENSITIVE_PATH = re.compile(
@@ -38,6 +38,28 @@ def public_request_allowed(url, origin, method):
 
 def allowed_link(url, origin):
     return url != origin and public_request_allowed(url, origin, "GET")
+
+
+def public_citation(url):
+    """Discard fragment and opt-in marketing parameters, never send their values."""
+    if not isinstance(url, str) or len(url) > 1000 or re.search(r"[\\\x00-\x20\x7f]", url):
+        raise ValueError("DESTINATION_REJECTED")
+    parts = urlsplit(url)
+    params = parse_qsl(parts.query, keep_blank_values=True, max_num_fields=24)
+    if any(not (key.lower().startswith("utm_") or key.lower() in {"gclid", "fbclid", "msclkid"})
+           for key, _ in params) or (parts.query and not params):
+        raise ValueError("UNSUPPORTED_QUERY")
+    host, path = target(parts._replace(query="", fragment="").geturl())
+    return f"https://{host}{path}"
+
+
+def redirect_target(source, location, origin):
+    if not location:
+        raise ValueError("REDIRECT_BLOCKED")
+    destination = public_citation(urljoin(source, location))
+    if target(destination)[0].removeprefix("www.") != target(origin)[0].removeprefix("www."):
+        raise ValueError("REDIRECT_BLOCKED")
+    return destination
 
 
 def public_addresses(host):
@@ -78,8 +100,10 @@ def fetch_public(url, origin, method, ip):
             "Connection": "close",
         })
         response = connection.getresponse()
-        if 300 <= response.status < 400 or response.getheader("Content-Encoding", "identity").lower() != "identity":
-            raise ValueError("Unsupported response")
+        if response.status in (301, 302, 303, 307, 308):
+            return response.status, {"location": response.getheader("Location", "")}, b""
+        if response.getheader("Content-Encoding", "identity").lower() != "identity":
+            raise ValueError("UNSUPPORTED_ENCODING")
         deadline = monotonic() + 6
         body = bytearray()
         while len(body) <= 1_000_000:
@@ -90,7 +114,7 @@ def fetch_public(url, origin, method, ip):
                 break
             body.extend(block)
         if len(body) > 1_000_000:
-            raise ValueError("Response too large")
+            raise ValueError("RESOURCE_TOO_LARGE")
         headers = {
             key.lower(): value for key, value in response.getheaders() if key.lower() in {
                 "content-type", "content-security-policy", "x-content-type-options", "x-frame-options"

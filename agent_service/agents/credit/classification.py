@@ -18,11 +18,49 @@ FIELDS = {
 }
 EXCLUDE = r"cookie|marketing|estadistica|preferencias|newsletter|suscri|search|buscar"
 
+EVALUATION_FORMS = {"CREDIT_PREQUALIFICATION", "CREDIT_APPLICATION"}
+FORM_TYPES = ("SEARCH", "NEWSLETTER", "COOKIE_PREFERENCES", "LOGIN", "CONTACT", "CREDIT_SIMULATOR",
+              "CREDIT_PREQUALIFICATION", "CREDIT_APPLICATION", "IDENTITY_VERIFICATION", "UNKNOWN")
+
+
+def form_kind(form):
+    fields = form.get("fields", [])
+    types = {field.get("type") for field in fields}
+    labels = normalize(" ".join(field.get("label", "") for field in fields))
+    buttons = normalize(" ".join(form.get("buttons", [])))
+    local = normalize(form.get("context", "")) + " " + labels + " " + buttons
+    context = local + " " + normalize(form.get("title", "") + " " + form.get("heading", ""))
+    credit = re.search(r"credit|prestam|financiam|refinanci|hipotec", context)
+    if (fields and types == {"search"}) or re.search(r"\bbuscar\b|\bsearch\b", buttons):
+        return "SEARCH"
+    if re.search(r"newsletter|suscri[bpc]|boletin", local):
+        return "NEWSLETTER"
+    if re.search(r"cookie|preferencias de privacidad", local):
+        return "COOKIE_PREFERENCES"
+    if re.search(r"otp|one-time-code|codigo (?:de )?verific|captcha", local):
+        return "IDENTITY_VERIFICATION"
+    if "password" in types or re.search(r"iniciar sesion|ingresar a (?:tu )?cuenta", local):
+        return "LOGIN"
+    if (fields and types == {"range"}) or (credit and re.search(r"simul|calcul", local)):
+        return "CREDIT_SIMULATOR" if credit else "UNKNOWN"
+    if re.search(r"contratar|desembols|aceptar oferta|firmar", buttons):
+        return "CONTRACT_RISK"
+    if re.search(r"contact|escribenos|enviar mensaje|te llamamos", local):
+        return "CONTACT"
+    if credit and re.search(r"precalific|preaprob|evaluar (?:mi |el )?credit|consulta(?:r)? (?:mi |el )?credit", local):
+        return "CREDIT_PREQUALIFICATION"
+    if credit and re.search(r"solicitar|postular|solicitud de (?:prestam|credit)", local):
+        return "CREDIT_APPLICATION"
+    return "UNKNOWN"
+
 def normalize(value):
     return "".join(c for c in unicodedata.normalize("NFKD", value.lower())
                    if not unicodedata.combining(c))
 
 def candidates(item):
+    if "observed_forms" in item:
+        return sorted({key for form in item["observed_forms"] if form["kind"] in EVALUATION_FORMS
+                       for key in form["fields"]})
     found = set()
     for field in item.get("fields", []):
         text = normalize(field.get("label", "") + " " + field.get("name", ""))

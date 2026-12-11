@@ -1,18 +1,20 @@
-﻿"""Shared read-only Playwright capability for registered specialists."""
+"""Shared read-only Playwright capability for registered specialists."""
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from http.client import HTTPException
 import logging
+from pathlib import Path
+import ssl
 import re
 from time import monotonic
 from urllib.parse import urlsplit
 
-from playwright.async_api import Error, async_playwright
+from playwright.async_api import Error, TimeoutError as PlaywrightTimeout, async_playwright
 
 from ..core.budget import integer_env
 from ..core.engine import run_loop
-from ..core.guardrails import allowed_link, fetch_public, public_addresses, public_request_allowed, target
+from ..core.guardrails import allowed_link, fetch_public, public_addresses, public_request_allowed, redirect_target, target
 from ..core.tools import Tool, ToolRegistry
 
 logger = logging.getLogger(__name__)
@@ -30,25 +32,58 @@ _OBSERVE = """() => {
   const buttons = block => Array.from(block.querySelectorAll('button,input[type=submit],[role=button]'))
     .filter(visible).slice(0, 12).map(el => (el.innerText || el.getAttribute('aria-label')
       || (el.type === 'submit' ? el.value : '') || '').trim().slice(0, 100));
-  const blocks = Array.from(document.querySelectorAll('form,[role=form]')).filter(visible).slice(0, 12);
+  const roots = [document];
+  for (let i = 0; i < roots.length && roots.length < 12; i++){
+    for (const node of Array.from(roots[i].querySelectorAll('*')).slice(0,1600)){
+      if (node.shadowRoot && roots.length < 12) roots.push(node.shadowRoot);
+    }
+  }
+  const select = selector => roots.flatMap(root => Array.from(root.querySelectorAll(selector)));
+  const heading = select('h1,h2').filter(visible).slice(0,3).map(el => el.innerText).join(' ');
+  const blocks = select('form,[role=form]').filter(visible).slice(0, 12);
   const forms = blocks.map(block => ({fields:fields(block), buttons:buttons(block),
-     method:block.method || '', action:block.action || ''}));
+     method:block.method || '', action:block.action || '',
+     context:(block.innerText || '').slice(0,420), explicit:true}));
   if (!forms.length) {
     const standalone = fields(document.body || document);
     if (standalone.length) forms.push({fields:standalone, buttons:buttons(document),
-       method:'', action:''});
+       method:'', action:'', context:'', explicit:false});
   }
-  return { title:document.title.slice(0,160), text:(document.body?.innerText || '').slice(0,16000),
-    links:Array.from(document.querySelectorAll('a[href]')).filter(visible).slice(0,120)
+  return { title:document.title.slice(0,160), heading:heading.slice(0,240), text:(document.body?.innerText || '').slice(0,16000),
+    links:select('a[href]').filter(visible).slice(0,120)
       .map(a=>({url:a.href,label:(a.innerText || a.getAttribute('aria-label') || '').trim().slice(0,120)})),
     forms, buttons:buttons(document),
-    challenge:Array.from(document.querySelectorAll('iframe[src],input[autocomplete],input[name],[data-sitekey]')).slice(0,100)
+    challenge:select('iframe[src],input[autocomplete],input[name],[data-sitekey]').slice(0,100)
       .map(el=>[el.getAttribute('src'),el.autocomplete,el.name,el.hasAttribute('data-sitekey')?'captcha':''].join(' '))};
 }"""
 
 
 def redact(text):
     return _PRIVATE.sub("[redacted]", str(text))
+
+
+def http_error(status):
+    return {401: "HTTP_AUTH_REQUIRED", 403: "HTTP_FORBIDDEN", 404: "HTTP_NOT_FOUND",
+            429: "HTTP_RATE_LIMITED"}.get(status, "HTTP_SERVER_ERROR" if status >= 500 else "HTTP_CLIENT_ERROR")
+
+
+def challenge_code(value):
+    match = _CHALLENGE.search(value)
+    if match:
+        return "OTP_DETECTED" if re.search("otp|one-time|verificaci", match[0], re.I) else "CAPTCHA_DETECTED"
+    return None
+
+
+def cgroup_memory():
+    """Linux systemd service memory including Chromium children, when exposed."""
+    try:
+        group = next(line[3:].strip() for line in Path("/proc/self/cgroup").read_text().splitlines()
+                     if line.startswith("0::"))
+        if not group or group == "/":
+            return None
+        return int((Path("/sys/fs/cgroup") / group.lstrip("/") / "memory.current").read_text())
+    except (OSError, ValueError, StopIteration):
+        return None
 
 
 @dataclass
@@ -61,6 +96,11 @@ class Exploration:
     bytes_received: int = 0
     elapsed_ms: int = 0
     wait_ms: int = 0
+    resource_blocks: int = 0
+    diagnostics: list = field(default_factory=list)
+    model: dict = field(default_factory=dict)
+    active_contexts: int = 0
+    memory_bytes: int | None = None
 
 
 class BrowserEngine:
@@ -76,6 +116,7 @@ class BrowserEngine:
         self.resolve = resolve
         self.fetch = fetch
         self.sandbox = sandbox
+        self.active_contexts = 0
         self.playwright = None
         self.browser = None
 
@@ -106,11 +147,13 @@ class BrowserEngine:
         finally:
             self.workers.shutdown(wait=False, cancel_futures=True)
 
-    async def explore(self, url, objective, *, instructions, model=None, ask=None, seconds=None):
+    async def explore(self, url, objective, *, instructions, model=None, ask=None, seconds=None, form_types=()):
         started = monotonic()
         result = Exploration()
         seconds = seconds or integer_env("SARELA_BROWSER_SECONDS", 32, 8, 60)
         max_steps = integer_env("SARELA_BROWSER_STEPS", 3, 1, 5)
+        domain = None
+        stage = "DESTINATION_REJECTED"
         try:
             domain, path = target(url)
             url = f"https://{domain}{path}"
@@ -118,61 +161,116 @@ class BrowserEngine:
                 async with self.slots:
                     result.wait_ms = round((monotonic() - started) * 1000)
                     loop = asyncio.get_running_loop()
+                    stage = "DNS_FAILURE"
                     addresses = await asyncio.wait_for(
                         loop.run_in_executor(self.workers, self.resolve, domain), timeout=4
                     )
+                    stage = "BROWSER_LAUNCH_FAILED"
                     browser = await self._chromium()
                     context = await browser.new_context(service_workers="block", accept_downloads=False)
+                    self.active_contexts += 1
+                    result.active_contexts = self.active_contexts
+                    stage = "NAVIGATION_ERROR"
                     try:
                         await self._explore(context, url, objective, instructions, model, ask,
-                                            max_steps, addresses[0], result, started + seconds)
+                                            max_steps, addresses[0], result, started + seconds, form_types)
                     finally:
-                        await context.close()
+                        try:
+                            result.memory_bytes = cgroup_memory()
+                            await context.close()
+                        finally:
+                            self.active_contexts -= 1
         except TimeoutError:
-            result.status = "TIME_LIMIT"
-        except (ValueError, OSError, Error, IndexError):
-            result.status = "UNAVAILABLE"
-            result.errors.append("DESTINATION_OR_BROWSER_UNAVAILABLE")
+            result.status = "DNS_FAILURE" if stage == "DNS_FAILURE" else "BUDGET_EXHAUSTED"
+            result.errors.append(result.status)
+        except (ValueError, OSError, Error, IndexError) as exc:
+            result.status = ("BROWSER_SANDBOX_FAILED" if stage == "BROWSER_LAUNCH_FAILED"
+                             and "sandbox" in str(exc).lower() else stage)
+            result.errors.append(result.status)
         finally:
             result.elapsed_ms = round((monotonic() - started) * 1000)
-            logger.info("public_browser status=%s pages=%d domains=%d requests=%d bytes=%d wait_ms=%d elapsed_ms=%d errors=%d",
-                        result.status, len(result.pages), result.domains_visited, result.requests,
-                        result.bytes_received, result.wait_ms, result.elapsed_ms, len(result.errors))
+            if result.resource_blocks:
+                result.diagnostics.append({"stage": "resource", "code": "RESOURCE_BLOCKED",
+                                           "count": result.resource_blocks})
+            if not result.model:
+                result.model = {"status": "NOT_REACHED", "calls": 0, "responses": 0,
+                                "selected": [], "executed": [], "tokens": 0, "usage_reports": 0}
+            logger.info("public_browser domain=%s status=%s pages=%d requests=%d blocked=%d bytes=%d wait_ms=%d elapsed_ms=%d contexts=%d service_memory_bytes=%s errors=%s model=%s",
+                        domain or "-", result.status, len(result.pages), result.requests, result.resource_blocks,
+                        result.bytes_received, result.wait_ms, result.elapsed_ms, result.active_contexts, result.memory_bytes,
+                        result.diagnostics or result.errors, result.model)
         return result
 
-    async def _explore(self, context, origin, objective, instructions, model, ask, steps, ip, result, deadline):
+    async def _explore(self, context, origin, objective, instructions, model, ask, steps, ip, result, deadline, form_types):
         loop = asyncio.get_running_loop()
         page = await context.new_page()
         visited = set()
         candidates = {}
         main_destination = origin
-        challenge = False
+        current_origin = origin
+        pins = {target(origin)[0]: ip}
+        challenge = None
+        failure = None
+        pending_redirect = None
+        observation = {}
         request_limit = integer_env("SARELA_BROWSER_REQUESTS", 64, 8, 128)
+        navigation_ms = 1000 * integer_env("SARELA_BROWSER_NAV_SECONDS", 8, 3, 12)
+
+        def fail(code, status=None, *, main=True):
+            nonlocal failure
+            if main:
+                failure = code
+            if len(result.errors) < 30:
+                result.errors.append(code)
+                result.diagnostics.append({"stage": "document" if main else "resource",
+                                           "code": code, "http_status": status})
 
         async def route_public(route):
-            nonlocal challenge
+            nonlocal challenge, pending_redirect
             request = route.request
-            if (_CHALLENGE.search(request.url) and request.is_navigation_request()):
-                challenge = True
-            if (not public_request_allowed(request.url, origin, request.method)
+            navigation = request.is_navigation_request()
+            main = navigation and request.frame == page.main_frame
+            if navigation and _CHALLENGE.search(request.url):
+                challenge = challenge_code(request.url)
+            if (not public_request_allowed(request.url, current_origin, request.method)
                     or request.resource_type not in {"document", "script", "stylesheet", "xhr", "fetch"}
-                    or (request.is_navigation_request() and request.frame == page.main_frame
-                        and request.url != main_destination)
-                    or result.requests >= request_limit or result.bytes_received >= 12_000_000):
+                    or (main and request.url != main_destination)):
+                result.resource_blocks += 1
+                if main:
+                    fail("DESTINATION_REJECTED")
+                await route.abort()
+                return
+            if result.requests >= request_limit or result.bytes_received >= 12_000_000:
+                result.resource_blocks += 1
+                fail("BUDGET_EXHAUSTED", main=main)
                 await route.abort()
                 return
             result.requests += 1
             try:
                 status, headers, body = await loop.run_in_executor(
-                    self.workers, self.fetch, request.url, origin, request.method, ip
+                    self.workers, self.fetch, request.url, current_origin, request.method,
+                    pins[target(current_origin)[0]]
                 )
                 result.bytes_received += len(body)
                 if 300 <= status < 400:
-                    raise ValueError("Redirect")
+                    if main:
+                        try:
+                            pending_redirect = redirect_target(request.url, headers.get("location"), origin)
+                        except ValueError:
+                            fail("REDIRECT_BLOCKED", status)
+                    else:
+                        fail("REDIRECT_BLOCKED", status, main=False)
+                    await route.abort()
+                    return
+                if status >= 400:
+                    fail(http_error(status), status, main=main)
                 await route.fulfill(status=status, headers=headers, body=body)
-            except (OSError, HTTPException, ValueError, Error):
-                if len(result.errors) < 20:
-                    result.errors.append("RESOURCE_UNAVAILABLE")
+            except (ssl.SSLError, OSError, HTTPException, ValueError, Error) as exc:
+                code = ("TLS_FAILURE" if isinstance(exc, ssl.SSLError) else
+                        "NAVIGATION_TIMEOUT" if isinstance(exc, TimeoutError) else
+                        str(exc) if str(exc) in {"UNSUPPORTED_ENCODING", "RESOURCE_TOO_LARGE"} else
+                        "RESOURCE_UNAVAILABLE")
+                fail(code, main=main)
                 try:
                     await route.abort()
                 except Error:
@@ -181,18 +279,56 @@ class BrowserEngine:
         await context.route("**/*", route_public)
         await context.route_web_socket("**/*", lambda socket: socket.close())
 
-        async def visit(url):
-            nonlocal main_destination
-            main_destination = url
-            visited.add(url)
-            try:
-                response = await page.goto(url, wait_until="domcontentloaded", timeout=8000)
-                if not response or response.status >= 400:
-                    raise ValueError("Unavailable page")
-            except (ValueError, Error):
-                result.errors.append("PAGE_UNAVAILABLE")
-                return {"navigation_error": "PAGE_UNAVAILABLE", "links": links_for_model()}
+        async def navigate(url):
+            nonlocal main_destination, current_origin, failure, pending_redirect, page
+            for _ in range(4):
+                if url in visited:
+                    fail("REDIRECT_LOOP")
+                    return None
+                host, _ = target(url)
+                if host not in pins:
+                    try:
+                        addresses = await asyncio.wait_for(
+                            loop.run_in_executor(self.workers, self.resolve, host), timeout=4
+                        )
+                        pins[host] = addresses[0]
+                    except (TimeoutError, OSError, ValueError, IndexError):
+                        fail("DNS_FAILURE")
+                        return None
+                main_destination = current_origin = url
+                visited.add(url)
+                failure = pending_redirect = None
+                try:
+                    response = await page.goto(url, wait_until="domcontentloaded", timeout=navigation_ms)
+                except PlaywrightTimeout:
+                    if not failure:
+                        fail("NAVIGATION_TIMEOUT")
+                    return None
+                except Error:
+                    if pending_redirect:
+                        url = pending_redirect
+                        # A failed main-frame load can leave Chromium committing its
+                        # error document. Follow the validated hop from a fresh page.
+                        await page.close()
+                        page = await context.new_page()
+                        continue
+                    if not failure:
+                        fail("NAVIGATION_ERROR")
+                    return None
+                if response and response.status < 400:
+                    return url, response.status
+                return None
+            fail("REDIRECT_LIMIT")
+            return None
 
+        async def visit(url):
+            nonlocal observation
+            response = await navigate(url)
+            if not response:
+                observation = {"navigation_error": failure or "NAVIGATION_ERROR", "links": links_for_model(),
+                               "requires_intervention": bool(challenge)}
+                return observation
+            url, http_status = response
             result.domains_visited = 1
             # Allow client rendering without waiting for analytics or a fully idle network.
             try:
@@ -201,7 +337,7 @@ class BrowserEngine:
                 pass
             observations = []
             for frame in page.frames[:8]:
-                if not public_request_allowed(frame.url, origin, "GET"):
+                if not public_request_allowed(frame.url, current_origin, "GET"):
                     continue
                 try:
                     observed = await asyncio.wait_for(frame.evaluate(_OBSERVE), timeout=1)
@@ -217,53 +353,80 @@ class BrowserEngine:
                 for form in observed["forms"]:
                     forms.append({
                         "source": source, "has_restricted_action": bool(
-                            form["action"] and not public_request_allowed(form["action"], origin, "GET")
+                            form["action"] and not public_request_allowed(form["action"], current_origin, "GET")
                         ),
+                        "context": redact(form["context"]), "explicit": form["explicit"],
+                        "title": redact(observed["title"]), "heading": redact(observed["heading"]),
                         "fields": [{**item, "label": redact(item["label"])} for item in form["fields"]],
                         "buttons": [redact(button) for button in form["buttons"]],
                     })
                 for link in observed["links"]:
                     if (len(candidates) < 40 and link["label"]
-                            and allowed_link(link["url"], origin)
+                            and allowed_link(link["url"], current_origin)
                             and not any(known["url"] == link["url"] for known in candidates.values())):
                         candidates[len(candidates)] = {"url": link["url"], "label": redact(link["label"])}
-            intervention = challenge or any(
-                _CHALLENGE.search(" ".join(observed["challenge"]) + " " + observed["text"])
-                for _, observed in observations
-            )
-            record = {"url": url, "documents": texts, "forms": forms[:20],
+            signal = challenge or next((code for _, observed in observations
+                if (code := challenge_code(" ".join(observed["challenge"]) + " " + observed["text"]))), None)
+            intervention = bool(signal)
+            if signal:
+                fail(signal)
+            record = {"url": url, "http_status": http_status, "documents": texts, "forms": forms[:20],
                       "requires_intervention": intervention}
             result.pages.append(record)
-            return {
+            observation = {
                 "title": redact(observations[0][1]["title"]) if observations else "",
                 "text": "\n".join(item["text"] for item in texts)[:2400],
-                "forms": [{"fields": form["fields"][:12], "buttons": form["buttons"][:8]}
-                          for form in forms[:6]],
+                "forms": [{"index": index, "fields": form["fields"][:12], "buttons": form["buttons"][:8],
+                           "context": form["context"], "heading": form["heading"]}
+                          for index, form in enumerate(forms[:6])],
                 "buttons": buttons[:12], "links": links_for_model(),
                 "requires_intervention": intervention,
             }
+            return observation
 
         def links_for_model():
             return [{"index": index, "label": link["label"],
                      "path": redact(urlsplit(link["url"]).path)}
-                    for index, link in candidates.items() if link["url"] not in visited][:20]
+                    for index, link in candidates.items() if link["url"] not in visited
+                    and allowed_link(link["url"], current_origin)][:20]
 
         initial = await visit(origin)
         if initial.get("requires_intervention"):
             result.status = "USER_ACTION_REQUIRED"
             return
-        if not result.pages or not links_for_model():
-            result.status = "NO_LINKS" if result.pages else "UNAVAILABLE"
+        if not result.pages:
+            result.status = initial["navigation_error"]
             return
 
         async def follow(index):
             return await visit(candidates[index]["url"])
 
+        async def inspect_page():
+            return observation
+
+        async def examine_forms():
+            return {"forms": observation.get("forms", []), "buttons": observation.get("buttons", [])}
+
+        async def find_on_page(term):
+            return {"matches": [line[:300] for line in observation.get("text", "").splitlines()
+                                if term.casefold() in line.casefold()][:6]}
+
         async def stop():
             return {"intervention_requested": True}
 
+        async def label_form(index, kind):
+            result.pages[-1]["forms"][index]["model_suggestion"] = kind
+            return {"observed_form": index, "suggestion": kind}
+
         no_arguments = {"type": "object", "properties": {}, "additionalProperties": False}
-        tools = ToolRegistry([
+        capabilities = [
+            Tool("inspect_page", "Read the current public observation", no_arguments, inspect_page, lambda args: not args),
+            Tool("examine_forms", "Read observed fields and button labels", no_arguments, examine_forms, lambda args: not args),
+            Tool("find_on_page", "Find text within the current observation", {
+                "type": "object", "properties": {"term": {"type": "string"}},
+                "required": ["term"], "additionalProperties": False,
+            }, find_on_page, lambda args: set(args) == {"term"} and isinstance(args["term"], str)
+                and 2 <= len(args["term"].strip()) <= 60),
             Tool("follow_public_link", "Open an observed read-only link by its index",
                  {"type": "object", "properties": {"index": {"type": "integer"}},
                   "required": ["index"], "additionalProperties": False}, follow,
@@ -271,7 +434,15 @@ class BrowserEngine:
                  and any(link["index"] == args["index"] for link in links_for_model())),
             Tool("request_intervention", "Stop when safe public observation cannot continue",
                  no_arguments, stop, lambda args: not args),
-        ])
+        ]
+        if form_types:
+            capabilities.append(Tool("label_form", "Suggest a purpose for an observed form without authorizing it", {
+                "type": "object", "properties": {"index": {"type": "integer"},
+                "kind": {"type": "string", "enum": list(form_types)}},
+                "required": ["index", "kind"], "additionalProperties": False,
+            }, label_form, lambda args: set(args) == {"index", "kind"} and type(args["index"]) is int
+                and 0 <= args["index"] < len(observation.get("forms", [])) and args["kind"] in form_types))
+        tools = ToolRegistry(capabilities)
         decision = await run_loop(
             instructions + " Use only observed same-origin links. Finish when evidence is sufficient. "
             "Never submit, enter data, click buttons, or attempt a challenge.",
@@ -281,6 +452,7 @@ class BrowserEngine:
             item.get("requires_intervention") or item.get("intervention_requested") else None,
         )
         result.status = decision.status
+        result.model = {"status": decision.status, **decision.telemetry}
 
 
 _shared = None

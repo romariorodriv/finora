@@ -3,16 +3,16 @@ from .agents.credit.autonomous_browser import describe,discover_forms,exercise_f
 from playwright.async_api import async_playwright
 class BrowserTests(unittest.IsolatedAsyncioTestCase):
     def test_fields_and_contract(self):
-        forms=[{"action":"https://www.viabcp.com/test","buttons":["Consultar"],"fields":[{"label":"DNI","type":"text"},{"label":"Correo","type":"email"}]}]
+        forms=[{"action":"https://www.viabcp.com/test","buttons":["Precalificar crédito"],"fields":[{"label":"DNI","type":"text"},{"label":"Correo","type":"email"}]}]
         rows=describe(forms,"https://www.viabcp.com/test")
         self.assertEqual(rows[0]["fields"],["dni","email"])
-        self.assertEqual(rows[0]["kind"],"CONSULT_CANDIDATE")
+        self.assertEqual(rows[0]["kind"],"CREDIT_PREQUALIFICATION")
         forms[0]["buttons"]=["Contratar"]
         self.assertEqual(describe(forms,"https://www.viabcp.com/test")[0]["kind"],"CONTRACT_RISK")
     async def test_no_claim_of_approval(self):
         async def inspect(url, objective):
             return {"status":"CHANNEL_REVIEW_REQUIRED", "observed_forms":[
-                {"kind":"CONSULT_CANDIDATE","fields":["dni"],"requires_intervention":False}
+                {"kind":"CREDIT_PREQUALIFICATION","fields":["dni"],"requires_intervention":False}
             ]}
         job={"id":"test","result":{"results":[{"url":"https://www.viabcp.com/creditos"}]}}
         result=await discover_forms(job,inspect)

@@ -1,9 +1,13 @@
 """Search public web via a fixed provider. Never fetch arbitrary discovered hosts locally."""
 import asyncio
 import json
+import logging
 import os
 import urllib.request
 from urllib.parse import urlsplit
+from ..core.llm import configured
+
+logger = logging.getLogger(__name__)
 
 def search_sync(query):
     key=os.getenv("OPENAI_API_KEY")
@@ -15,6 +19,9 @@ def search_sync(query):
         headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"})
     with urllib.request.urlopen(req,timeout=18) as response:
         data=json.loads(response.read(2000000))
+    usage = data.get("usage") or {}
+    total = usage.get("total_tokens")
+    logger.info("public_search status=SUCCESS tokens=%s", total if type(total) is int else "unavailable")
     findings=[]
     for item in data.get("output",[]):
         for content in item.get("content",[]):
@@ -39,5 +46,11 @@ def search_sync(query):
     return findings
 
 async def search(query):
-    try: return await asyncio.wait_for(asyncio.to_thread(search_sync,query),timeout=20)
-    except Exception: raise RuntimeError("SEARCH_PROVIDER_UNAVAILABLE") from None
+    if not configured():
+        raise RuntimeError("SEARCH_NOT_CONFIGURED")
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(search_sync, query), timeout=20)
+    except TimeoutError:
+        raise RuntimeError("SEARCH_TIMEOUT") from None
+    except Exception:
+        raise RuntimeError("SEARCH_PROVIDER_UNAVAILABLE") from None

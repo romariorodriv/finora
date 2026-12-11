@@ -155,14 +155,15 @@ def smoke_api(endpoint, origin, session):
     print("PASS Java session, transaction history and dashboard on disposable H2")
 
 
-def browse(origin, endpoint, session):
+def browse(origin, endpoint, session, *, webkit=False):
     api = "https://api.sarelaapp.com"
     started = []
     requested = []
     with sync_playwright() as playwright:
-        chromium = playwright.chromium.launch(headless=True)
+        browser = (playwright.webkit if webkit else playwright.chromium).launch(headless=True)
         try:
-            context = chromium.new_context(service_workers="block")
+            device = playwright.devices["iPhone 13"] if webkit else {}
+            context = browser.new_context(service_workers="block", **device)
 
             def intercept(route):
                 request = route.request
@@ -192,8 +193,17 @@ def browse(origin, endpoint, session):
             page.locator(".goal-compose button").click()
             expect(page.get_by_text("Rangos compatibles", exact=True)).to_be_visible(timeout=18000)
             assert started[-1]["purpose"] == "debt"
+            expect(page.locator("#credit-followup")).to_be_visible()
+            for width in (360, 390, 430, 768, 1024, 1440):
+                page.set_viewport_size({"width": width, "height": 840})
+                assert page.evaluate("document.documentElement.scrollWidth") <= width + 1, width
+                expect(page.locator("#credit-followup")).to_be_visible()
+            page.locator("#credit-followup").fill("Que significa el monto publicado?")
+            page.locator(".credit-conversation button").click()
+            expect(page.locator(".credit-conversation [role=status]")).to_be_visible()
             page.get_by_role("button", name="Ver investigación completa").click()
-            coverage = page.get_by_role("region", name="Cobertura de navegación")
+            page.get_by_text("Cobertura de navegación", exact=True).click()
+            coverage = page.locator('details[aria-label="Cobertura de navegación"]')
             expect(coverage.locator("dd").nth(2)).to_have_text("2")
             expect(coverage.locator("dd").nth(3)).to_have_text("1")
             expect(coverage.locator("dd").nth(5)).to_have_text("email")
@@ -205,11 +215,11 @@ def browse(origin, endpoint, session):
             page.get_by_role("button", name="Nueva búsqueda").click()
             page.locator("#credit-message").fill("Quiero una tarjeta de credito")
             page.locator(".credit-compose button").click()
-            expect(page.get_by_text("Rangos compatibles", exact=True)).to_be_visible(timeout=18000)
+            expect(page.locator("#credit-followup")).to_be_visible(timeout=18000)
             assert started[-1]["purpose"] == "card"
         finally:
-            chromium.close()
-    print("PASS Angular -> authenticated Java -> FastAPI -> shared Browser Engine (debt refinance, card, public form)")
+            browser.close()
+    print(f"PASS {('WebKit mobile emulation' if webkit else 'Chromium')} Angular -> Java -> FastAPI -> Browser Engine")
 
 
 def main():
@@ -222,8 +232,8 @@ def main():
     def transport(url, _origin, _method, _ip):
         markup = ('<a href="/options">Ver opciones</a>' if urlsplit(url).path == "/" else
             '<p>Desde S/ 500 hasta S/ 3,000</p><form><label>Correo<input type="email" required>'
-            '</label><label>DNI<input name="dni"></label><button>Consultar</button></form>')
-        return 200, {"content-type": "text/html"}, markup.encode()
+            '</label><label>DNI<input name="dni"></label><button>Precalificar crédito</button></form>')
+        return 200, {"content-type": "text/html; charset=utf-8"}, markup.encode()
 
     async def model(messages, **_options):
         context = json.loads(messages[-1]["content"])
@@ -247,7 +257,7 @@ def main():
         python = stack.enter_context(agent())
         endpoint = stack.enter_context(java(origin, python, key, session))
         smoke_api(endpoint, origin, session)
-        browse(origin, endpoint, session)
+        browse(origin, endpoint, session, webkit="--webkit" in sys.argv[1:])
 
 
 if __name__ == "__main__":

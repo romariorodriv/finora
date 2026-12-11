@@ -650,7 +650,7 @@ body .sarela-home-gmail-strip button:hover {background:#d8f0d9;}
 }
 @media(max-width:900px) {
  body .app.sarela-home-shell {display:block;}
- body .app.sarela-home-shell main {padding:0 20px 110px;}
+ body .app.sarela-home-shell main {padding:0 20px calc(110px + env(safe-area-inset-bottom));}
  body .sarela-home-v4 .finora-home-header {margin-top:4px;}
 }
 @media(max-width:600px){
