@@ -1,0 +1,14 @@
+package com.finora.app.agents.tasks;
+
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.repository.Repository;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+interface AgentTaskRunRepository extends Repository<AgentTaskRun, UUID> {
+    AgentTaskRun save(AgentTaskRun run);
+    Optional<AgentTaskRun> findFirstByTask_IdAndTask_Owner_IdOrderByAttemptDesc(UUID taskId, Long userId);
+    List<AgentTaskRun> findByTask_IdAndTask_Owner_IdOrderByAttemptDesc(UUID taskId, Long userId, Pageable page);
+}

@@ -2,6 +2,9 @@ package com.finora.app.privacy;
 
 import com.finora.app.auth.*;
 import com.finora.app.auth.google.*;
+import com.finora.app.agents.tasks.AgentTaskService;
+import com.finora.app.agents.tasks.TaskStatus;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.finora.app.gmail.client.GoogleGmailClient;
 import com.finora.app.gmail.entity.GmailConnection;
 import com.finora.app.gmail.repository.GmailConnectionRepository;
@@ -12,10 +15,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -30,6 +35,8 @@ class AccountDeletionIntegrationTest {
     @Autowired TransactionRepository transactions;
     @Autowired GmailConnectionRepository connections;
     @Autowired JdbcTemplate jdbc;
+    @Autowired AgentTaskService tasks;
+    @Autowired ObjectMapper json;
     @MockitoBean GoogleGmailClient gmail;
 
     record Fixture(Long id, Cookie cookie, String email, String subject) {}
@@ -73,6 +80,13 @@ class AccountDeletionIntegrationTest {
         var mailbox=new GmailConnection();
         mailbox.userId=a.id();mailbox.gmailAddress=a.email();
         connections.saveAndFlush(mailbox);
+        var auth = UsernamePasswordAuthenticationToken.authenticated(a.id(), null, List.of());
+        var otherAuth = UsernamePasswordAuthenticationToken.authenticated(other.id(), null, List.of());
+        var goal = json.createObjectNode().put("amount", 1000);
+        UUID taskId = tasks.create(auth, "credit", goal, 0, null).id();
+        UUID otherTaskId = tasks.create(otherAuth, "debt", goal, 0, null).id();
+        tasks.recordStatus(auth, taskId, TaskStatus.QUEUED, null);
+        tasks.recordStatus(auth, taskId, TaskStatus.RUNNING, null);
 
         var response=mvc.perform(post("/api/v1/account/deletion-request")
                 .cookie(a.cookie()).header("Origin","http://localhost:4200")
@@ -89,6 +103,10 @@ class AccountDeletionIntegrationTest {
         assertTrue(connections.findById(mailbox.id).isEmpty());
         assertTrue(users.existsById(other.id()));
         assertTrue(transactions.findById(otherTx.id).isPresent());
+        assertTrue(tasks.history(auth, 0, 10).isEmpty());
+        assertEquals(otherTaskId, tasks.get(otherAuth, otherTaskId).id());
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM agent_task_runs WHERE task_id=?", Integer.class, taskId));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM agent_task_events WHERE task_id=?", Integer.class, taskId));
         mvc.perform(get("/api/v1/account").cookie(a.cookie()))
             .andExpect(status().isUnauthorized());
 

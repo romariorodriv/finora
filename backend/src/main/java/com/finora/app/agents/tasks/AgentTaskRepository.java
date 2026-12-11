@@ -1,0 +1,23 @@
+package com.finora.app.agents.tasks;
+
+import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+interface AgentTaskRepository extends Repository<AgentTask, UUID> {
+    AgentTask save(AgentTask task);
+    Optional<AgentTask> findByIdAndOwner_Id(UUID id, Long userId);
+    boolean existsByIdAndOwner_Id(UUID id, Long userId);
+    List<AgentTask> findByOwner_IdOrderByCreatedAtDescIdDesc(Long userId, Pageable page);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select task from AgentTask task where task.id = :id and task.owner.id = :userId")
+    Optional<AgentTask> lockOwned(@Param("id") UUID id, @Param("userId") Long userId);
+}
