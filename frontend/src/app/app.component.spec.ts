@@ -1,21 +1,25 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { of, Subject, throwError } from 'rxjs';
-import { AppComponent } from './app.component';
+import { WorkspaceComponent } from './workspace.component';
 import { ApiService } from './core/services/api.service';
 import { AuthService } from './core/services/auth.service';
 import { DashboardResponse } from './core/models/api.models';
 import { premiumTestServices, testDashboard, testTransaction } from './premium.test-fixtures';
 
 describe('Premium UI functional flows', () => {
-  let fixture: ComponentFixture<AppComponent>;
+  let fixture: ComponentFixture<WorkspaceComponent>;
   let services: ReturnType<typeof premiumTestServices>;
   const root = () => fixture.nativeElement as HTMLElement;
   const click = (selector: string) => { (root().querySelector(selector) as HTMLButtonElement).click(); fixture.detectChanges(); };
   beforeEach(() => {
     services=premiumTestServices();
-    TestBed.configureTestingModule({imports: [AppComponent],providers: [provideRouter([]),{provide: ApiService,useValue: services.api},{provide: AuthService,useValue: services.auth}]});
-    fixture=TestBed.createComponent(AppComponent);fixture.detectChanges();
+    TestBed.configureTestingModule({imports: [WorkspaceComponent],providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(),{provide: ApiService,useValue: services.api},{provide: AuthService,useValue: services.auth}]});
+    fixture = TestBed.createComponent(WorkspaceComponent);
+    Object.assign(fixture.componentInstance, { gmailRolloutEnabled: true, otherProductsEnabled: true });
+    fixture.detectChanges();
   });
   it('offers a separate, optional Gmail permission after Google login', () => {
     const key = 'sarela:gmail-onboarding-dismissed:1';
@@ -80,9 +84,13 @@ describe('Premium UI functional flows', () => {
       expect(root().querySelector('.topbar')).not.toBeNull();
     }
   });
-  it('keeps all four mobile destinations wired to working views and current-page states', () => {
-    for (const [index,view] of ['dashboard','movements','import','feedback'].entries()) {
-      click(`.mobile-nav button:nth-child(${index+1})`);
+  it('keeps all mobile destinations wired to working views and current-page states', () => {
+    for (const view of ['dashboard','movements','agents','activity','feedback','privacy','import'] as const) {
+      const label = {dashboard:'Inicio',movements:'Finanzas',agents:'Agentes',activity:'Actividad',feedback:'Opinión',privacy:'Mis datos',import:'Gmail'}[view];
+      const button = [...root().querySelectorAll<HTMLButtonElement>('.mobile-nav button')].find(b => b.textContent?.trim() === label);
+      expect(button).withContext(label).toBeDefined();
+      button?.click();
+      fixture.detectChanges();
       expect(fixture.componentInstance.view).toBe(view as typeof fixture.componentInstance.view);
       expect(root().querySelectorAll('.mobile-nav [aria-current="page"]').length).toBe(1);
     }
@@ -153,12 +161,6 @@ describe('Premium UI functional flows', () => {
     fixture.componentInstance.loadDashboard();expect(fixture.componentInstance.dashboardLoading).toBeTrue();
     dashboard.error({error:{message:'No disponible'}});fixture.detectChanges();expect(root().querySelector('[role="alert"]')?.textContent).toContain('No disponible');
   });
-  it('shows a safe Google sign-in error and never exposes a password login', () => {
-    (services.auth.googleStart as jasmine.Spy).and.returnValue(throwError(()=>({error:{message:'Google no está configurado'}})));
-    fixture.componentInstance.continueWithGoogle();
-    expect(fixture.componentInstance.error).toContain('Google no está configurado');
-    expect(fixture.componentInstance.authSubmitting).toBeFalse();
-  });
   it('prevents repeated transaction writes while the server is processing them', () => {
     const pending = new Subject<typeof testTransaction>();services.api.createTransaction.and.returnValue(pending);
     fixture.componentInstance.saveTransaction();fixture.componentInstance.saveTransaction();
@@ -196,12 +198,13 @@ describe('Premium UI functional flows', () => {
   });
 
   it('explains Gmail before asking Google for consent and allows skipping it', () => {
+    services.api.gmailStatus.and.returnValue(of({ connected:false, configured:true, status:'DISCONNECTED', initialSyncDays:90 }));
     fixture.componentInstance.go('import');fixture.componentInstance.connectGmail();fixture.detectChanges();
-    expect(root().querySelector('.gmail-consent')?.textContent).toContain('solo lectura');
-    expect(root().querySelector('.gmail-consent')?.textContent).toContain('no solo de correos bancarios');
-    expect(root().querySelector('.gmail-consent')?.textContent).toContain('90');
+    expect(root().querySelector('.sarela-consent-dialog')?.textContent).toContain('solo lectura');
+    expect(root().querySelector('.sarela-consent-dialog')?.textContent).toContain('no solo a correos bancarios');
+    expect(root().querySelector('.sarela-consent-dialog')?.textContent).toContain('90');
     expect(services.api.gmailAuthorizationUrl).not.toHaveBeenCalled();
-    const skip=Array.from(root().querySelectorAll<HTMLButtonElement>('.gmail-consent button')).find(button=>button.textContent?.includes('Ahora no'))!;
+    const skip=Array.from(root().querySelectorAll<HTMLButtonElement>('.sarela-consent-dialog button')).find(button=>button.textContent?.includes('Ahora no'))!;
     skip.click();fixture.detectChanges();
     expect(fixture.componentInstance.view).toBe('dashboard');
     expect(services.api.gmailAuthorizationUrl).not.toHaveBeenCalled();
@@ -227,7 +230,7 @@ describe('Premium UI functional flows', () => {
       duplicatesSkipped:1,reviewRequired:1,unsupported:0,rejected:0,failed:1,retryCount:0,stale:true,hasMorePages:false
     }));
     fixture.componentInstance.loadGmailJob();fixture.detectChanges();
-    expect(root().querySelector('.gmail-job')?.textContent).toContain('Parcial');
+    expect(root().querySelector('.gmail-job')?.textContent).toContain('Análisis parcial');
     expect(root().querySelector('.gmail-job')?.textContent).toContain('información está incompleta');
     expect(root().querySelector('.import-counts')?.textContent).toContain('Por revisar');
     expect(fixture.componentInstance.syncResult?.transactionsCreated).toBe(2);
@@ -240,6 +243,8 @@ describe('Premium UI functional flows', () => {
     }));
     fixture.componentInstance.loadGmailJob();fixture.detectChanges();
     expect(fixture.componentInstance.dashboard?.expenses).toBe(testDashboard.expenses);
+    fixture.componentInstance.go('import');
+    fixture.detectChanges();
     expect(root().querySelector('.import-notice')?.textContent).toContain('solo movimientos registrados');
     expect(root().querySelector('.import-notice')?.textContent).not.toContain('al día');
   });
@@ -250,9 +255,13 @@ describe('Premium UI functional flows', () => {
       duplicatesSkipped:0,reviewRequired:1,unsupported:2,rejected:0,failed:0,retryCount:0,stale:false,hasMorePages:false
     }));
     fixture.componentInstance.loadGmailJob();fixture.detectChanges();
+    fixture.componentInstance.go('import');
+    fixture.detectChanges();
+    const metrics = Object.fromEntries([...root().querySelectorAll('.import-counts > div')]
+      .map(row => [row.querySelector('dt')?.textContent, row.querySelector('dd')?.textContent]));
     const notice=root().querySelector('.import-notice')?.textContent || '';
-    expect(notice).toContain('1 correos por revisar');
-    expect(notice).toContain('2 no interpretados');
+    expect(metrics['Por revisar']).toBe('1');
+    expect(metrics['No interpretados']).toBe('2');
     expect(notice).toContain('no representa todo tu historial bancario');
   });
   it('loads server pages, resets the page for filters and rejects reversed dates', () => {
@@ -276,7 +285,7 @@ describe('Premium UI functional flows', () => {
     second.error({error:{message:'Historial no disponible'}});fixture.detectChanges();
     expect(c.transactionsLoading).toBeFalse();expect(root().querySelector('[role="alert"]')?.textContent).toContain('Historial no disponible');
     services.api.transactionHistory.and.returnValue(of({items:[],total:0,page:0,totalPages:0}));c.loadTransactions();fixture.detectChanges();
-    expect(c.movementError).toBe('');expect(root().textContent).toContain('Registra tu primer movimiento');
+    expect(c.movementError).toBe('');expect(root().textContent).toContain('Aún no hay movimientos. Puedes agregar uno.');
   });
 
 });

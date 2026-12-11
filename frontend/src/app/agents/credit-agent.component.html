@@ -1,12 +1,12 @@
 <section class="credit-v2 credit-simple">
- <header class="credit-header"><div><small>SARELA CREDIT</small><h1>{{job?.state==='COMPLETED'?'Tus opciones de crédito':'Encuentra un préstamo'}}</h1></div><button *ngIf="job || messages.length>1" class="credit-secondary" type="button" (click)="reset()" [disabled]="busy||finishing||chatting">Nueva búsqueda</button></header>
+ <header class="credit-header"><div><small>SARELA CREDIT</small><h1>{{job?.state==='COMPLETED'?'Tus opciones de crédito':'Encuentra opciones de crédito'}}</h1></div><button *ngIf="job || messages.length>1" class="credit-secondary" type="button" (click)="reset()" [disabled]="busy||finishing||chatting">Nueva búsqueda</button></header>
  <div class="credit-chat">
   <ng-container *ngIf="!job && !busy">
    <form (ngSubmit)="send()" class="credit-compose">
     <label for="credit-message">{{messages.length===1?'¿Cuánto dinero necesitas?':lastMessage}}</label>
     <div><input id="credit-message" name="message" [(ngModel)]="draft" maxlength="500" [disabled]="chatting" placeholder="Ej. S/ 3,000"/><button class="credit-primary" type="submit" [disabled]="chatting || !draft.trim()">{{chatting?'Procesando…':'Buscar opciones'}}</button></div>
    </form>
-   <div *ngIf="messages.length===1" class="credit-quick"><button *ngFor="let value of quickAmounts" class="credit-secondary" type="button" (click)="quickSearch(value)" [disabled]="chatting">S/ {{value | number:'1.0-0'}}</button><button class="credit-secondary" type="button" (click)="draft='Busco un préstamo sin monto definido';send()" [disabled]="chatting">No sé cuánto</button></div>
+   <div *ngIf="messages.length===1" class="credit-quick"><button *ngFor="let value of quickAmounts" class="credit-secondary" type="button" (click)="quickSearch(value)" [disabled]="chatting">S/ {{value | number:'1.0-0'}}</button><button class="credit-secondary" type="button" (click)="draft='Busco un préstamo sin monto definido';send()" [disabled]="chatting">No sé cuánto</button><button class="credit-secondary" type="button" (click)="draft='Quiero una tarjeta de crédito';send()" [disabled]="chatting">Tarjeta de crédito</button></div>
   </ng-container>
   <div *ngIf="busy" class="credit-progress" role="status"><span class="credit-spinner" aria-hidden="true"></span><strong>Buscando opciones para ti</strong><p class="credit-note">{{amount!==null?('Monto: S/ '+(amount|number:'1.0-2')):'Explorando alternativas'}} · Revisando condiciones publicadas.</p><progress *ngIf="activities.length" [value]="reviewed" [max]="activities.length" aria-label="Fuentes procesadas"></progress><p class="credit-note">La investigación puede tardar unos minutos.</p></div>
   <p *ngIf="error" class="credit-error" role="alert">{{error}}</p>
@@ -29,21 +29,35 @@
       <article class="credit-entity credit-option" *ngFor="let lead of referenceCards | slice:0:5"><div class="credit-option-heading"><strong>{{lead.host || lead.title || 'Fuente encontrada'}}</strong><span class="credit-tag">Por verificar</span></div><a class="credit-secondary" [href]="lead.url" target="_blank" rel="noopener noreferrer">Consultar página</a><details *ngIf="lead.excerpt || lead.title"><summary>Ver referencia</summary><p>{{lead.title}}</p><p>{{lead.excerpt}}</p></details></article>
       <details *ngIf="referenceCards.length>5"><summary>Ver otras {{referenceCards.length-5}} referencias</summary><article class="credit-entity" *ngFor="let lead of referenceCards | slice:5"><strong>{{lead.host || lead.title}}</strong><a [href]="lead.url" target="_blank" rel="noopener noreferrer">Consultar página</a><p>{{lead.excerpt}}</p></article></details>
     </ng-container>
-    <details *ngIf="result.results.length"><summary>Ver fuentes y condiciones completas</summary><article class="credit-entity" *ngFor="let item of result.results"><strong>{{item.bank}}</strong><p>{{item.status==='ERROR'?'No disponible':'Portal revisado'}}</p><div *ngFor="let evidence of item.public_evidence"><p>{{evidenceLabel(evidence.kind)}}: {{evidence.text}}</p><a [href]="evidence.source" target="_blank" rel="noopener noreferrer">Fuente</a></div></article></details>
+    <section *ngIf="result.browser_metrics as scan" class="credit-entity" aria-label="Cobertura de navegación">
+      <h2>Cobertura de navegación</h2>
+      <dl>
+        <dt>Referencias descubiertas</dt><dd>{{scan.references_discovered}}</dd>
+        <dt>Dominios visitados</dt><dd>{{scan.domains_visited}}</dd>
+        <dt>Páginas inspeccionadas</dt><dd>{{scan.pages_inspected}}</dd>
+        <dt>Formularios encontrados</dt><dd>{{scan.forms_found}}</dd>
+        <dt>Campos observados</dt><dd>{{scan.observed_fields.join(', ') || 'Ninguno'}}</dd>
+        <dt>Campos obligatorios observados</dt><dd>{{scan.required_fields.join(', ') || 'Ninguno'}}</dd>
+        <dt>Campos autorizados para recopilar</dt><dd>{{scan.authorized_fields.join(', ') || 'Ninguno'}}</dd>
+        <dt>Errores de navegación</dt><dd>{{scan.navigation_errors}}</dd>
+        <ng-container *ngIf="!busy"><dt>Motivo de finalización</dt><dd>{{scanStopLabel(scan.stop_reason)}}</dd></ng-container>
+      </dl>
+    </section>
+    <details *ngIf="result.results.length"><summary>Ver fuentes y condiciones completas</summary><article class="credit-entity" *ngFor="let item of result.results"><strong>{{item.bank}}</strong><p>{{item.status==='ERROR'?'No disponible':'Portal revisado'}}</p><p *ngIf="item.navigation as navigation">Páginas: {{navigation.pages_inspected ?? 0}} · Errores: {{navigation.errors.length}} · {{scanStopLabel(navigation.stop_reason)}}</p><div *ngFor="let evidence of item.public_evidence"><p>{{evidenceLabel(evidence.kind)}}: {{evidence.text}}</p><a [href]="evidence.source" target="_blank" rel="noopener noreferrer">Fuente</a></div></article></details>
     </ng-container>
     <div *ngIf="job?.state==='COMPLETED'" class="credit-compact-list">
       <div *ngFor="let item of verifiedRanges | slice:0:3"><strong>{{item.bank}}</strong><small>Rango publicado compatible</small></div>
       <div *ngFor="let item of amountCards | slice:0:3"><strong>{{item.bank}}</strong><small>Hasta S/ {{item.published_max | number:'1.0-2'}} · mínimo no confirmado</small></div>
       <button class="credit-secondary" type="button" (click)="showResearch=!showResearch">{{showResearch?'Ocultar investigación':'Ver investigación completa'}}</button>
     </div>
-    <div *ngIf="job?.state==='COMPLETED' && !checkingEligibility" class="credit-eligibility"><p>¿Quieres saber si calificas en estas entidades?</p><button class="credit-primary" type="button" (click)="beginEligibility()">Consultar si califico</button></div>
-    <section *ngIf="checkingEligibility" class="credit-entity" aria-label="Evaluación de crédito">
-      <strong>Evaluación de crédito</strong>
+    <div *ngIf="job?.state==='COMPLETED' && !checkingEligibility" class="credit-eligibility"><button class="credit-primary" type="button" (click)="beginEligibility()">Revisar formularios públicos</button></div>
+    <section *ngIf="checkingEligibility" class="credit-entity" aria-label="Formularios públicos de crédito">
+      <strong>Formularios públicos de crédito</strong>
       <p *ngIf="applicationBusy" role="status">Buscando formularios de evaluación en las páginas de las entidades…</p>
       <p *ngIf="applicationError" role="alert">{{applicationError}}</p>
       <button *ngIf="applicationError && !applicationBusy" class="credit-secondary" type="button" (click)="beginEligibility()">Reintentar</button>
       <ng-container *ngIf="applicationPlan as plan">
-        <div class="credit-summary"><div><small>Entidades revisadas para consulta</small><strong>{{plan.entities_total}}</strong></div><div><small>Entidades con formularios</small><strong>{{plan.forms_found ?? 0}}</strong></div></div>
+        <div class="credit-summary"><div><small>Entidades inspeccionadas</small><strong>{{plan.inspected_count ?? 0}}</strong></div><div><small>Formularios encontrados</small><strong>{{plan.forms_found ?? 0}}</strong></div></div>
         <p role="status">{{plan.message}}</p>
         <div *ngFor="let entity of plan.entities | slice:0:(showApplicationDetails?100:3)" class="credit-result-row"><span>{{entity.provider}}</span><small>{{applicationStatus(entity.status)}}</small></div>
         <button *ngIf="plan.entities.length>3" class="credit-secondary" type="button" (click)="showApplicationDetails=!showApplicationDetails">{{showApplicationDetails?'Ver menos':'Ver estados por entidad'}}</button>
@@ -53,7 +67,7 @@
     <details *ngIf="amount!==null && showTools"><summary>Simular cuota y comprobar mi presupuesto</summary>
      <p class="credit-note">Usa la TEA y plazo de tu cotización. Cuota teórica fija sin seguros, comisiones ni otros cargos; no es una oferta.</p>
      <div class="credit-fields"><label>TEA (%)<input type="number" [(ngModel)]="simulationTea" min="0" max="1000"/></label><label>Meses<input type="number" [(ngModel)]="simulationTerm" min="1" max="120"/></label></div>
-     <div *ngIf="simulationPayment!==null"><strong class="credit-money">S/ {{simulationPayment | number:'1.2-2'}} / mes</strong><p>Total teórico: S/ {{simulationTotal | number:'1.2-2'}}</p><p *ngIf="budgetMargin!==null">Margen después de cuota: S/ {{(budgetMargin ?? 0)-(simulationPayment ?? 0) | number:'1.2-2'}}. {{(budgetMargin ?? 0)<(simulationPayment ?? 0)?'La cuota supera tu margen declarado.':'Considera imprevistos y costos adicionales.'}}</p></div>
+     <div *ngIf="simulationPayment!==null"><strong class="credit-money">S/ {{simulationPayment | number:'1.2-2'}} / mes</strong><p>Total teórico: S/ {{simulationTotal | number:'1.2-2'}}</p><p *ngIf="budgetMargin!==null">Margen después de cuota: S/ {{budgetMargin - simulationPayment | number:'1.2-2'}}. {{budgetMargin < simulationPayment ? 'La cuota supera tu margen declarado.':'Considera imprevistos y costos adicionales.'}}</p></div>
     </details>
     <div *ngIf="job?.state==='COMPLETED'" class="credit-conversation">
       <div *ngIf="followupReply" class="credit-message"><small>Sarela Credit</small><p>{{followupReply}}</p></div>

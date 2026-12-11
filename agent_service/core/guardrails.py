@@ -1,24 +1,101 @@
-"""Read-only link policy. New destinations require explicit review."""
-from urllib.parse import urlsplit, unquote
+"""One policy for public browser destinations and direct HTTPS transport."""
+import http.client
+import ipaddress
+import re
+import socket
+import ssl
+from time import monotonic
+from urllib.parse import unquote, urlsplit
 
-def allowed_link(url, origin):
+_HOST = re.compile(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+_SENSITIVE_PATH = re.compile(
+    r"login|registro|register|solicitud|apply|submit|auth|otp|pago|contrat|signup|"
+    r"session|logout|confirm|acept|consent|delete|reset", re.I
+)
+
+
+def target(url):
+    if not isinstance(url, str) or len(url) > 1000 or re.search(r"[\\\x00-\x20\x7f]", url):
+        raise ValueError("Invalid URL")
+    parts = urlsplit(url)
+    host, path = parts.hostname, parts.path or "/"
+    if (parts.scheme != "https" or not host or not _HOST.fullmatch(host)
+            or parts.username is not None or parts.password is not None
+            or parts.port not in (None, 443) or parts.query or parts.fragment):
+        raise ValueError("Unsafe URL")
+    decoded = unquote(path)
+    if "%" in decoded or _SENSITIVE_PATH.search(decoded) or re.search(r"[\\\x00-\x1f]", decoded):
+        raise ValueError("Restricted path")
+    return host, path
+
+
+def public_request_allowed(url, origin, method):
     try:
-        a,b=urlsplit(url),urlsplit(origin)
-        path=unquote(a.path).lower()
-        return (a.scheme=="https" and a.netloc==b.netloc and not a.username
-            and not a.query and not a.fragment and a.path!=b.path
-            and any(word in path for word in ("prestam","credit","crédit","requisit"))
-            and not any(word in path for word in
-                ("login","registro","register","solicitud","apply","submit","auth","otp","pago","contrat","signup","session","logout","confirm","acept","consent","delete","reset")))
+        return method in ("GET", "HEAD") and target(url)[0] == target(origin)[0]
     except ValueError:
         return False
 
-def public_request_allowed(url, origin, method):
-    """Strict HTTPS host allowlist, no writes, no IP literals or custom ports."""
+
+def allowed_link(url, origin):
+    return url != origin and public_request_allowed(url, origin, "GET")
+
+
+def public_addresses(host):
+    addresses = {answer[4][0] for answer in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)}
+    for value in addresses:
+        address = ipaddress.ip_address(value)
+        if not address.is_global or address.is_multicast:
+            raise ValueError("Non-public address")
+    if not addresses:
+        raise ValueError("No address")
+    return sorted(addresses, key=lambda value: (ipaddress.ip_address(value).version, value))
+
+
+class PinnedHTTPS(http.client.HTTPSConnection):
+    def __init__(self, host, ip):
+        super().__init__(host, 443, timeout=4, context=ssl.create_default_context())
+        self.ip = ip
+
+    def connect(self):
+        raw = socket.create_connection((self.ip, 443), timeout=self.timeout)
+        try:
+            self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+        except BaseException:
+            raw.close()
+            raise
+
+
+def fetch_public(url, origin, method, ip):
+    """Do not forward browser headers, credentials, cookies or request bodies."""
+    if not public_request_allowed(url, origin, method):
+        raise ValueError("Destination outside policy")
+    host, path = target(url)
+    connection = PinnedHTTPS(host, ip)
     try:
-        a,b=urlsplit(url),urlsplit(origin)
-        return (method.upper() in ("GET","HEAD") and a.scheme=="https"
-                and a.hostname==b.hostname and a.hostname is not None
-                and a.port in (None,443) and not a.username and not a.password)
-    except (ValueError,AttributeError):
-        return False
+        connection.request(method, path, headers={
+            "User-Agent": "Sarela public research",
+            "Accept-Encoding": "identity",
+            "Connection": "close",
+        })
+        response = connection.getresponse()
+        if 300 <= response.status < 400 or response.getheader("Content-Encoding", "identity").lower() != "identity":
+            raise ValueError("Unsupported response")
+        deadline = monotonic() + 6
+        body = bytearray()
+        while len(body) <= 1_000_000:
+            if monotonic() >= deadline:
+                raise TimeoutError("Response time limit")
+            block = response.read1(min(64_000, 1_000_001 - len(body)))
+            if not block:
+                break
+            body.extend(block)
+        if len(body) > 1_000_000:
+            raise ValueError("Response too large")
+        headers = {
+            key.lower(): value for key, value in response.getheaders() if key.lower() in {
+                "content-type", "content-security-policy", "x-content-type-options", "x-frame-options"
+            }
+        }
+        return response.status, headers, bytes(body)
+    finally:
+        connection.close()

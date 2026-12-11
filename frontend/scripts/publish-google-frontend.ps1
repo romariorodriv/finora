@@ -98,7 +98,7 @@ foreach($sarelaAsset in @('robots.txt','sitemap.xml')){
   Invoke-SarelaAws @('s3','cp',(Join-Path $BuildDirectory $sarelaAsset),($sarelaTarget+$sarelaAsset),'--content-type',$sarelaType,'--cache-control','no-cache,no-store,must-revalidate') | Out-Null
 }
 $sarelaHtmlFiles=@('privacidad.html','terminos.html','eliminar-datos.html')
-if(-not $LegalOnly){$sarelaHtmlFiles+= @('index.html','404.html')+$sarelaSeoFiles}
+if(-not $LegalOnly){$sarelaHtmlFiles+= @('404.html')+$sarelaSeoFiles+@('index.html')}
 foreach($sarelaPage in $sarelaHtmlFiles){
   Invoke-SarelaAws @('s3','cp',(Join-Path $BuildDirectory $sarelaPage),($sarelaTarget+$sarelaPage),'--content-type','text/html; charset=utf-8','--cache-control','no-cache,no-store,must-revalidate') | Out-Null
 }

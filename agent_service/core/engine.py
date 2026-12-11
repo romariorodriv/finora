@@ -9,7 +9,7 @@ class RunResult:
     status: str
     observations: list
 
-async def run_loop(instructions, context, registry, *, model=None, max_steps=2, timeout=18, ask=None):
+async def run_loop(instructions, context, registry, *, model=None, max_steps=2, timeout=18, ask=None, stop_when=None):
     if not 1<=max_steps<=5 or not 0<timeout<=60:
         raise ValueError("Invalid execution budget")
     if ask is None and not llm.configured():
@@ -33,6 +33,8 @@ async def run_loop(instructions, context, registry, *, model=None, max_steps=2, 
             except (ValueError,KeyError,TypeError):
                 return "INVALID_TOOL"
             observations.append(value)
+            if stop_when and (status := stop_when(value)):
+                return status
             messages.extend([{"role":"assistant","content":decision.get("content"),"tool_calls":calls},
                              {"role":"tool","tool_call_id":call["id"],"content":json.dumps(value,ensure_ascii=False)}])
         return "STEP_LIMIT"

@@ -10,13 +10,18 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
         forms[0]["buttons"]=["Contratar"]
         self.assertEqual(describe(forms,"https://www.viabcp.com/test")[0]["kind"],"CONTRACT_RISK")
     async def test_no_claim_of_approval(self):
-        async def inspect(url): return [{"kind":"CONSULT_CANDIDATE","fields":["dni"],"requires_intervention":False}]
+        async def inspect(url, objective):
+            return {"status":"CHANNEL_REVIEW_REQUIRED", "observed_forms":[
+                {"kind":"CONSULT_CANDIDATE","fields":["dni"],"requires_intervention":False}
+            ]}
         job={"id":"test","result":{"results":[{"url":"https://www.viabcp.com/creditos"}]}}
         result=await discover_forms(job,inspect)
         self.assertEqual(result["forms_found"],1)
         self.assertEqual(result["submitted_count"],0)
         self.assertEqual(result["confirmed_count"],0)
+        self.assertEqual(result["candidate_fields"],["dni"])
         self.assertEqual(result["required_fields"],[])
+        self.assertEqual(result["authorized_fields"],[])
     async def test_isolated_form(self):
         async with async_playwright() as p:
             browser=await p.chromium.launch(headless=True)

@@ -20,7 +20,7 @@ public class CreditMemoryController {
   @NotNull @DecimalMin("0") @DecimalMax("10000000") BigDecimal payments,
   @DecimalMin("0.01") @DecimalMax("1000000") BigDecimal amount,
   @Min(1) @Max(120) Integer termMonths,
-  @Pattern(regexp="personal|vehicle|business|debt|housing|other") String purpose,
+  @Pattern(regexp="personal|vehicle|business|debt|housing|other|card") String purpose,
   @AssertTrue boolean consent){}
  @GetMapping public ResponseEntity<?> get(Authentication a){
   return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(memory.findById((Long)a.getPrincipal()).orElse(null));

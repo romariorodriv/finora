@@ -1,0 +1,254 @@
+"""Production Angular build + loopback Java/H2 + real FastAPI with synthetic web/model fixtures."""
+from contextlib import ExitStack, contextmanager
+from datetime import date
+from functools import partial
+import hashlib
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
+from unittest.mock import patch
+
+from playwright.sync_api import expect, sync_playwright
+import uvicorn
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from agent_service.main import app
+from agent_service.tools import browser as browser_module
+
+
+class QuietAssets(SimpleHTTPRequestHandler):
+    def log_message(self, *_args):
+        pass
+
+
+@contextmanager
+def assets():
+    directory = ROOT / "frontend/dist/frontend/browser"
+    if not (directory / "index.html").is_file():
+        raise RuntimeError("Build frontend before running integration")
+    with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietAssets, directory=directory)) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}"
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def wait_until(check, message):
+    deadline = time.monotonic() + 25
+    while time.monotonic() < deadline:
+        if check():
+            return
+        time.sleep(0.15)
+    raise RuntimeError(message)
+
+
+@contextmanager
+def agent():
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        server = uvicorn.Server(uvicorn.Config(app, log_level="error", access_log=False))
+        thread = threading.Thread(target=lambda: server.run(sockets=[listener]), daemon=True)
+        thread.start()
+        try:
+            wait_until(lambda: server.started, "Synthetic FastAPI did not start")
+            yield f"http://127.0.0.1:{port}"
+        finally:
+            server.should_exit = True
+            thread.join(timeout=10)
+
+
+@contextmanager
+def java(origin, agent_url, key, session):
+    jar = ROOT / "backend/target/finora-mvp-0.1.0.jar"
+    if not jar.is_file():
+        raise RuntimeError("Package backend before running integration")
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    endpoint = f"http://127.0.0.1:{port}"
+    with tempfile.TemporaryDirectory(prefix="sarela-credit-it-") as directory:
+        seed = Path(directory) / "seed.sql"
+        digest = hashlib.sha256(session.encode()).hexdigest()
+        seed.write_text(
+            "INSERT INTO app_users(id,name,email,password_hash,role,created_at) "
+            "VALUES (101,'QA Credit','qa-credit@example.invalid','unused','USER',CURRENT_TIMESTAMP);\n"
+            "INSERT INTO account_sessions(token_hash,user_id,expires_at,created_at) "
+            f"VALUES ('{digest}',101,TIMESTAMP '2099-01-01 00:00:00',CURRENT_TIMESTAMP);\n",
+            encoding="utf-8",
+        )
+        settings = {
+            "SERVER_ADDRESS": "127.0.0.1", "SERVER_PORT": str(port), "SPRING_PROFILES_ACTIVE": "",
+            "SPRING_DATASOURCE_URL": "jdbc:h2:mem:sarela-credit-it;MODE=PostgreSQL",
+            "SPRING_DATASOURCE_USERNAME": "sa", "SPRING_DATASOURCE_PASSWORD": "",
+            "SPRING_JPA_HIBERNATE_DDL_AUTO": "create-drop",
+            "SPRING_JPA_DEFER_DATASOURCE_INITIALIZATION": "true",
+            "SPRING_SQL_INIT_MODE": "always", "SPRING_SQL_INIT_DATA_LOCATIONS": seed.as_uri(),
+            "FRONTEND_BASE_URL": origin, "CORS_ALLOWED_ORIGIN": origin,
+            "AUTH_SECURE_COOKIES": "false", "DEMO_DATA": "false", "APP_CATEGORIES_SEED_DEFAULTS": "true", "SARELA_GMAIL_ENABLED": "false",
+            "SARELA_AGENT_URL": agent_url, "SARELA_AGENT_INTERNAL_KEY": key,
+            "JWT_SECRET": secrets.token_hex(32), "TOKEN_ENCRYPTION_KEY": secrets.token_hex(32),
+        }
+        # Supply only system process settings and the synthetic test configuration.
+        system = {name: os.environ[name] for name in ("PATH", "SystemRoot", "TEMP", "TMP", "HOME") if name in os.environ}
+        executable = str(Path(os.environ["JAVA_HOME"]) / "bin/java") if "JAVA_HOME" in os.environ else "java"
+        log = Path(directory) / "java.log"
+        with log.open("wb") as output:
+            process = subprocess.Popen([executable, "-jar", str(jar)], cwd=directory,
+                                       env={**system, **settings}, stdout=output, stderr=output)
+            try:
+                def ready():
+                    if process.poll() is not None:
+                        raise RuntimeError("Disposable Java process exited before readiness")
+                    try:
+                        with urlopen(endpoint + "/api/v1/health", timeout=0.5) as response:
+                            return response.status == 200
+                    except OSError:
+                        return False
+                wait_until(ready, "Disposable Java did not start")
+                yield endpoint
+            except RuntimeError:
+                for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+                    if "Caused by:" in line or "Description:" in line:
+                        # Avoid emitting configured credentials or session values.
+                        print(line.replace(key, "[redacted]").replace(session, "[redacted]").replace(digest, "[redacted]"))
+                raise
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
+
+
+def smoke_api(endpoint, origin, session):
+    def call(path, body=None):
+        headers = {"Cookie": f"sarela_session={session}", "Origin": origin, "Content-Type": "application/json"}
+        data = json.dumps(body).encode() if body is not None else None
+        with urlopen(Request(endpoint + "/api/v1" + path, data=data, headers=headers,
+                             method="POST" if data else "GET"), timeout=5) as response:
+            return json.load(response)
+    assert call("/account")["email"] == "qa-credit@example.invalid"
+    transaction = call("/transactions", {
+        "description": "Synthetic test transaction", "merchant": "QA",
+        "amount": 42, "date": date.today().isoformat(), "category": "Suscripciones",
+        "type": "EXPENSE", "recurring": True, "currency": "PEN",
+    })
+    assert call("/transactions/history")["items"][0]["id"] == transaction["id"]
+    assert call("/dashboard")["expenses"] == 42
+    print("PASS Java session, transaction history and dashboard on disposable H2")
+
+
+def browse(origin, endpoint, session):
+    api = "https://api.sarelaapp.com"
+    started = []
+    requested = []
+    with sync_playwright() as playwright:
+        chromium = playwright.chromium.launch(headless=True)
+        try:
+            context = chromium.new_context(service_workers="block")
+
+            def intercept(route):
+                request = route.request
+                if request.url.startswith(origin + "/"):
+                    return route.continue_()
+                if not request.url.startswith(api + "/api/v1/"):
+                    return route.abort()
+                path = request.url[len(api):]
+                requested.append((request.method, path))
+                if request.method == "POST" and path == "/api/v1/agents/credit/jobs":
+                    started.append(request.post_data_json)
+                if request.method == "OPTIONS":
+                    return route.fulfill(status=204, headers={
+                        "access-control-allow-origin": origin, "access-control-allow-credentials": "true",
+                        "access-control-allow-headers": "content-type", "access-control-allow-methods": "GET,POST,OPTIONS",
+                    })
+                response = route.fetch(url=endpoint + path, headers={
+                    "origin": origin, "cookie": f"sarela_session={session}", "content-type": "application/json",
+                }, max_redirects=0)
+                route.fulfill(response=response, headers={**response.headers,
+                    "access-control-allow-origin": origin, "access-control-allow-credentials": "true"})
+
+            context.route("**/*", intercept)
+            page = context.new_page()
+            page.goto(origin)
+            page.locator("#goal-entry").fill("Necesito un prestamo de S/ 1000 para pagar mis deudas")
+            page.locator(".goal-compose button").click()
+            expect(page.get_by_text("Rangos compatibles", exact=True)).to_be_visible(timeout=18000)
+            assert started[-1]["purpose"] == "debt"
+            page.get_by_role("button", name="Ver investigación completa").click()
+            coverage = page.get_by_role("region", name="Cobertura de navegación")
+            expect(coverage.locator("dd").nth(2)).to_have_text("2")
+            expect(coverage.locator("dd").nth(3)).to_have_text("1")
+            expect(coverage.locator("dd").nth(5)).to_have_text("email")
+            expect(coverage.locator("dd").nth(6)).to_have_text("Ninguno")
+            page.get_by_role("button", name="Revisar formularios públicos").click()
+            expect(page.get_by_text("Formulario encontrado", exact=True)).to_be_visible()
+            assert any(method == "GET" and path.endswith("/application-plan") for method, path in requested)
+            assert not any(path.endswith("/application-execute") for _, path in requested)
+            page.get_by_role("button", name="Nueva búsqueda").click()
+            page.locator("#credit-message").fill("Quiero una tarjeta de credito")
+            page.locator(".credit-compose button").click()
+            expect(page.get_by_text("Rangos compatibles", exact=True)).to_be_visible(timeout=18000)
+            assert started[-1]["purpose"] == "card"
+        finally:
+            chromium.close()
+    print("PASS Angular -> authenticated Java -> FastAPI -> shared Browser Engine (debt refinance, card, public form)")
+
+
+def main():
+    key, session = secrets.token_urlsafe(), secrets.token_urlsafe()
+
+    async def market(_objective, **_kwargs):
+        return {"leads": [{"host": "fixture.example", "url": "https://fixture.example/"}],
+                "search_requests": 1, "domains_discovered": 1, "stop_reason": "FINISHED"}
+
+    def transport(url, _origin, _method, _ip):
+        markup = ('<a href="/options">Ver opciones</a>' if urlsplit(url).path == "/" else
+            '<p>Desde S/ 500 hasta S/ 3,000</p><form><label>Correo<input type="email" required>'
+            '</label><label>DNI<input name="dni"></label><button>Consultar</button></form>')
+        return 200, {"content-type": "text/html"}, markup.encode()
+
+    async def model(messages, **_options):
+        context = json.loads(messages[-1]["content"])
+        if context.get("links") or (context.get("page") or {}).get("links"):
+            return {"tool_calls": [{"id": "fixture-link", "type": "function",
+                      "function": {"name": "follow_public_link", "arguments": '{"index":0}'}}]}
+        return {}
+
+    with ExitStack() as stack:
+        stack.enter_context(patch.dict(os.environ, {"SARELA_AGENT_INTERNAL_KEY": key, "OPENAI_API_KEY": ""}))
+        stack.enter_context(patch("agent_service.agents.credit.discovery.research_market", market))
+        stack.enter_context(patch("agent_service.agents.credit.discovery.catalog.load", return_value=[]))
+        stack.enter_context(patch("agent_service.agents.credit.discovery.catalog.save"))
+
+        class FixtureBrowser(browser_module.BrowserEngine):
+            async def explore(self, *args, **kwargs):
+                return await super().explore(*args, **kwargs, ask=model)
+
+        browser_module._shared = FixtureBrowser(resolve=lambda _host: ["93.184.216.34"], fetch=transport, sandbox=False)
+        origin = stack.enter_context(assets())
+        python = stack.enter_context(agent())
+        endpoint = stack.enter_context(java(origin, python, key, session))
+        smoke_api(endpoint, origin, session)
+        browse(origin, endpoint, session)
+
+
+if __name__ == "__main__":
+    main()

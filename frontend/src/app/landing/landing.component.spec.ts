@@ -1,3 +1,5 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { of, EMPTY, throwError } from 'rxjs';
@@ -18,7 +20,7 @@ describe('Public Sarela landing and access flow', () => {
     history.replaceState({},'',location.pathname+location.search);
     services=premiumTestServices();(services.auth.googleStart as jasmine.Spy).and.returnValue(EMPTY);signedInUser=services.auth.user;
     (services.auth as unknown as {user:AuthService['user']}).user=null;
-    TestBed.configureTestingModule({imports:[AppComponent],providers:[provideRouter([]),{provide:ApiService,useValue:services.api},{provide:AuthService,useValue:services.auth}]});
+    TestBed.configureTestingModule({imports:[AppComponent],providers:[provideRouter([]),provideHttpClient(),provideHttpClientTesting(),{provide:ApiService,useValue:services.api},{provide:AuthService,useValue:services.auth}]});
     fixture=TestBed.createComponent(AppComponent);fixture.detectChanges();
   });
   afterEach(()=>history.replaceState({},'',previousUrl));
@@ -72,14 +74,32 @@ describe('Public Sarela landing and access flow', () => {
     expect(root().querySelector('app-landing')).toBeNull();expect(root().querySelector('.google-access')?.textContent).toContain('Continuar con Google');
     expect(root().querySelector('input[type="password"]')).toBeNull();
   });
-  it('restores a server session and returns to the landing only after logout succeeds',()=>{
-    (services.auth as unknown as {user:AuthService['user']}).user=signedInUser;
+  it('loads the private workspace after session restoration and returns to the landing on logout', async () => {
+    expect(root().querySelector('app-workspace')).toBeNull();
+    fixture.destroy();
+    (services.auth.restoreSession as jasmine.Spy).and.callFake(() => {
+      (services.auth as unknown as {user:AuthService['user']}).user = signedInUser;
+      return of(signedInUser);
+    });
     (services.auth.logout as jasmine.Spy).and.callFake(()=>{
       (services.auth as unknown as {user:AuthService['user']}).user=null;return of(undefined);
     });
+    fixture = TestBed.createComponent(AppComponent);
     fixture.detectChanges();
-    expect(root().querySelector('.dashboard-view')).not.toBeNull();
-    fixture.componentInstance.logout();fixture.detectChanges();expect(root().querySelector('app-landing')).not.toBeNull();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(root().querySelector('app-workspace .dashboard-view')).not.toBeNull();
+    click('.goal-options button:first-child');
+    expect(root().querySelector('.agent-space:not([hidden]) app-credit-agent')).not.toBeNull();
+    click('.sidebar-footer .logout');
+    expect(root().querySelector('app-workspace')).toBeNull();
+    expect(root().querySelector('app-landing')).not.toBeNull();
+  });
+  it('shows a safe Google sign-in error and never exposes a password login', () => {
+    (services.auth.googleStart as jasmine.Spy).and.returnValue(throwError(()=>({error:{message:'Google no está configurado'}})));
+    fixture.componentInstance.continueWithGoogle();
+    expect(fixture.componentInstance.error).toContain('Google no está configurado');
+    expect(fixture.componentInstance.authSubmitting).toBeFalse();
   });
   it('provides working section anchors, legal links and honest pilot and pricing copy',()=>{
     for(const link of Array.from(root().querySelectorAll<HTMLAnchorElement>('app-landing a[href^="#"]'))) {

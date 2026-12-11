@@ -1,3 +1,7 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { By } from '@angular/platform-browser';
+import { WorkspaceComponent } from './workspace.component';
 import { provideRouter } from '@angular/router';
 import { TestBed } from '@angular/core/testing';
 import { AppComponent } from './app.component';
@@ -9,8 +13,16 @@ describe('Premium UI responsive layout in real browser viewports', () => {
   for (const width of [1440,1024,768,390]) {
     it(`keeps landing, dashboard, movements, Gmail, feedback and authentication within ${width}px`, async () => {
       const services=premiumTestServices();
-      TestBed.configureTestingModule({imports: [AppComponent],providers: [provideRouter([]),{provide: ApiService,useValue:services.api},{provide: AuthService,useValue:services.auth}]});
-      const fixture=TestBed.createComponent(AppComponent);fixture.detectChanges();await fixture.whenStable();
+      TestBed.configureTestingModule({imports: [AppComponent],providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(),{provide: ApiService,useValue:services.api},{provide: AuthService,useValue:services.auth}]});
+      const fixture=TestBed.createComponent(AppComponent);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const workspace = fixture.debugElement.query(By.directive(WorkspaceComponent)).componentInstance as WorkspaceComponent;
+      Object.assign(workspace, { gmailRolloutEnabled: true, otherProductsEnabled: true });
+      workspace.gmail = { connected: true, configured: true, status: 'CONNECTED' };
+      workspace.loadDashboard();
+      fixture.detectChanges();
       const frame=document.createElement('iframe');frame.title=`Layout QA ${width}`;
       frame.style.cssText=`position:fixed;left:0;top:0;width:${width}px;height:1000px;border:0;visibility:hidden;pointer-events:none`;
       document.body.appendChild(frame);
@@ -27,7 +39,7 @@ describe('Premium UI responsive layout in real browser viewports', () => {
           }
         };
         for (const view of ['dashboard','movements','import','feedback'] as const) {
-          fixture.componentInstance.go(view);fixture.detectChanges();await fixture.whenStable();copyStyles();
+          workspace.go(view);fixture.detectChanges();await fixture.whenStable();copyStyles();
           await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
           expect(doc.documentElement.scrollWidth).withContext(`${view} at ${width}px`).toBeLessThanOrEqual(width+1);
           expect(win.innerWidth).toBe(width);
@@ -37,7 +49,7 @@ describe('Premium UI responsive layout in real browser viewports', () => {
           expect(mobile.display).toBe(width<=900 ? 'grid' : 'none');
           if (width<=900) {
             const nav=doc.querySelector('.mobile-nav')!;
-            expect(nav.querySelectorAll('button').length).toBe(4);
+            expect(nav.querySelectorAll('button').length).toBe(7);
             for (const button of Array.from(nav.querySelectorAll('button'))) expect(button.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
           }
           if(view==='dashboard') {

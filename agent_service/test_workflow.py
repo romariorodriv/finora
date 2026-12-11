@@ -56,10 +56,10 @@ class GuardrailTests(unittest.TestCase):
         compare(result,1000,12)
         self.assertEqual(result["results"][0]["public_comparison"]["amount"],"UNKNOWN")
 
-    def test_public_text_parser_does_not_extract_scripts(self):
-        from .tools.browser import PublicText
-        parser=PublicText()
-        parser.feed("<p>Préstamo S/ 500</p><script>secret fake rate</script><div>TCEA 45%</div>")
-        text="".join(parser.parts)
-        self.assertIn("TCEA 45%",text)
-        self.assertNotIn("secret fake rate",text)
+    def test_public_policy_refuses_unsafe_destinations_and_allows_unfamiliar_paths(self):
+        from .core.guardrails import public_request_allowed
+        root = "https://example.org/credito"
+        self.assertTrue(allowed_link("https://example.org/options/details", root))
+        for url in ("https://example.org/a?code=123", "https://example.org/%256cogin",
+                    "https://example.org/a%2fsubmit", "https://127.0.0.1/"):
+            self.assertFalse(public_request_allowed(url, root, "GET"))

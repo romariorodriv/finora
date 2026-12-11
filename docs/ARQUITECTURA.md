@@ -7,13 +7,15 @@ flowchart LR
  B --> P[FastAPI privado]
  P --> E[Agent Engine]
  E --> C[Credit]
- C --> W[Playwright]
+ E --> T[Debt]
+ C --> W[Browser Engine compartido]
+ W --> X[Playwright y HTTPS fijado]
  E --> L[OpenAI opcional]
 ```
 ## Capas
-- Frontend: app.component mantiene el shell autenticado y navegación; landing, admin, agents y core son módulos separados. AgentWorkspaceComponent es el diseño reutilizable de conversación y trabajo. Dashboard financiero y movimientos son funcionalidades existentes.
+- Frontend: app.component mantiene la portada y la sesión. WorkspaceComponent carga bajo demanda y administra la experiencia privada. Dashboard financiero y movimientos son funcionalidades existentes.
 - Middle: Spring Boot organiza auth, transaction, dashboard, gmail, importer, admin, privacy, feedback y agents. Assistant es un endpoint de analítica determinista existente; no es el orquestador LLM. Planning conserva entidades y datos históricos utilizados por esquema y eliminación de cuentas.
-- Agentes: runtime registra Credit; core contiene Agent, Orchestrator, TaskManager, ToolRegistry, LLM y guardrails. El especialista contiene descubrimiento, clasificación y resumen. FastAPI escucha en interfaz privada.
+- Agentes: runtime registra Credit y Debt; core contiene Agent, Orchestrator, TaskManager, ToolRegistry, LLM y guardrails. El especialista contiene descubrimiento, clasificación y resumen. FastAPI escucha en interfaz privada.
 - Datos: PostgreSQL en producción, H2 local; jobs de agentes en RAM, no persistentes. Gmail tiene su propia cola persistente. No confundir ambos.
 - Infraestructura vigente: frontend estático S3/CloudFront; Spring y FastAPI en Lightsail mediante systemd. Redis, workers distribuidos y scheduler de agentes son propuestas futuras, no servicios actuales.
 ## Principios

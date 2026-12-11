@@ -27,7 +27,7 @@ def prepare(job):
         # Only explicit ranges are compatible; a maximum is not eligibility.
         match=item.get("public_comparison",{}).get("amount")=="WITHIN_TEXT_RANGE"
         row=rows.setdefault(key,{"provider":name,"status":"NOT_EVALUATED","range_matches":False,
-            "channel":"UNVERIFIED","required_fields":[],"submitted":False,
+            "channel":"UNVERIFIED","required_fields":[],"authorized_fields":[],"submitted":False,
             "message":"No existe un conector de evaluación autorizado y validado en Sarela."})
         row["range_matches"]=row["range_matches"] or match
     for lead in result.get("market_leads",[]):
@@ -35,9 +35,9 @@ def prepare(job):
         if not domain: continue
         name=SEEDS.get(domain,domain)
         rows.setdefault(name.casefold(),{"provider":name,"status":"NOT_EVALUATED","range_matches":False,
-            "channel":"UNVERIFIED","required_fields":[],"submitted":False,
+            "channel":"UNVERIFIED","required_fields":[],"authorized_fields":[],"submitted":False,
             "message":"Referencia pública; canal de evaluación no validado."})
     ordered=sorted(rows.values(),key=lambda r:(not r["range_matches"],r["provider"].casefold()))
     return {"job_id":job["id"],"stage":"CHANNEL_REVIEW_REQUIRED","entities":ordered[:100],
         "entities_total":len(ordered),"ready_count":0,"submitted_count":0,"confirmed_count":0,
-        "required_fields":[],"message":"Aún no puedo realizar una evaluación bancaria automática para estas entidades. No he enviado tus datos."}
+        "required_fields":[],"authorized_fields":[],"message":"Ninguna entidad evaluó tu solicitud."}

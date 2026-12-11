@@ -9,8 +9,19 @@ from .agents.credit.affordability import estimate
 from .agents.credit.conversation import intake
 import time
 import asyncio
+from contextlib import asynccontextmanager
+from .tools.browser import close_shared_browser
 
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+@asynccontextmanager
+async def lifespan(_app):
+    try:
+        yield
+    finally:
+        await close_shared_browser()
+
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
 class Request(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=120)
@@ -176,11 +187,12 @@ async def credit_application_plan(job_id: str, x_sarela_agent_key: str = Header(
     except KeyError:
         raise HTTPException(404,"Job not found")
     from .agents.credit.autonomous_browser import discover_forms
+    from .agents.credit.discovery import inspect
     if job.get("application_scan_running"): raise HTTPException(429,"Scan in progress")
     if "application_scan" in job: return job["application_scan"]
     job["application_scan_running"]=True
     try:
-        job["application_scan"]=await discover_forms(job)
+        job["application_scan"]=await discover_forms(job, inspect)
         return job["application_scan"]
     finally:
         job.pop("application_scan_running",None)

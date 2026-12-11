@@ -7,18 +7,29 @@ import { environment } from '../../environments/environment';
 import { IconComponent } from '../shared/icon.component';
 
 interface PublicEvidence {kind:string;text:string;source:string;}
-interface EntityResult {bank:string;status:string;url:string;candidate_fields?:string[];offer_status?:string;evaluation_reason?:string;public_evidence?:PublicEvidence[];observed_at?:string;cached?:boolean;directory?:{name:string;source:string;reviewed_at:string};matched_range?:{minimum:number;maximum:number;source:string}|null;public_comparison?:{amount:string;term:string};}
+interface EntityResult {bank:string;status:string;url:string;candidate_fields?:string[];offer_status?:string;evaluation_reason?:string;public_evidence?:PublicEvidence[];observed_at?:string;cached?:boolean;directory?:{name:string;source:string;reviewed_at:string};matched_range?:{minimum:number;maximum:number;source:string}|null;public_comparison?:{amount:string;term:string};navigation?:{pages_inspected?:number;errors:string[];stop_reason:string};}
 interface Lead {url:string;title:string;status:string;host?:string;excerpt?:string;}
 interface MarketMetrics {domains_discovered:number;search_requests:number;search_failures:number;stop_reason:string;}
 interface AmountAlternative {bank:string;published_max:number;source:string;text:string;relation:string;}
 interface ApplicationForm {kind:string;fields:string[];requires_intervention:boolean;}
 interface ApplicationEntity {forms?:ApplicationForm[];provider:string;status:string;range_matches:boolean;channel:string;required_fields:string[];submitted:boolean;message:string;}
-interface ApplicationPlan {forms_found?:number;job_id:string;stage:string;entities:ApplicationEntity[];entities_total:number;ready_count:number;submitted_count:number;confirmed_count:number;message:string;}
+interface ApplicationPlan {forms_found?:number;inspected_count?:number;job_id:string;stage:string;entities:ApplicationEntity[];entities_total:number;ready_count:number;submitted_count:number;confirmed_count:number;message:string;}
 interface CreditChannel {provider:string;status:string;officialGuide:string;message:string;}
 interface CreditFollowup {id:string;provider:string;status:string;updatedAt:string;message:string;}
 interface PilotRow {jobId:string;profileJson:string;resultJson:string;createdAt:string;rating?:number;outcome?:string;comment?:string;}
 interface PilotEstimate {annual_rate:number;monthly_payment:number;available_after:number;debt_ratio_percent:number;}
-interface Job {id:string;state:string;activity?:Record<string,string>;result?:{results:EntityResult[];market_leads?:Lead[];market_metrics?:MarketMetrics;amount_summary?:{highest_published:number|null;alternatives:AmountAlternative[]};candidate_requirements?:string[];offers_verified:number;affordability?:PilotEstimate;simulation_amount?:number;simulation_term_months?:number;requested_amount?:number;requested_term_months?:number;message:string};}
+interface BrowserMetrics {
+  references_discovered: number;
+  domains_visited: number;
+  pages_inspected: number;
+  forms_found: number;
+  observed_fields: string[];
+  required_fields: string[];
+  authorized_fields: string[];
+  navigation_errors: number;
+  stop_reason: string;
+}
+interface Job {id:string;state:string;activity?:Record<string,string>;result?:{results:EntityResult[];market_leads?:Lead[];market_metrics?:MarketMetrics;browser_metrics?:BrowserMetrics;amount_summary?:{highest_published:number|null;alternatives:AmountAlternative[]};candidate_requirements?:string[];offers_verified:number;affordability?:PilotEstimate;simulation_amount?:number;simulation_term_months?:number;requested_amount?:number;requested_term_months?:number;message:string};}
 interface Message {role:'agent'|'user';text:string;}
 
 @Component({
@@ -47,8 +58,18 @@ export class CreditAgentComponent implements OnDestroy {
  beginEligibility(){if(this.job?.state!=='COMPLETED'||this.busy||this.applicationBusy)return;this.checkingEligibility=true;this.applicationBusy=true;this.applicationError='';this.applicationPlan=undefined;this.showApplicationDetails=false;
  this.applicationRequest=this.http.get<ApplicationPlan>(this.url+'/'+this.job.id+'/application-plan').pipe(finalize(()=>this.applicationBusy=false)).subscribe({next:r=>this.applicationPlan=r,error:()=>this.applicationError='No pude revisar los canales de evaluación. Si tu búsqueda expiró, inicia otra.'});}
  get relevantChannels(){const hosts=new Set([...(this.job?.result?.results||[]).map(x=>x.url),...(this.job?.result?.market_leads||[]).map(x=>x.url)].map(url=>{try{return new URL(url).hostname.replace(/^www\./,'');}catch{return '';}}));return this.channels.filter(c=>{try{return hosts.has(new URL(c.officialGuide).hostname.replace(/^www\./,''));}catch{return false;}});}
- applicationStatus(status:string){return ({FORM_FOUND:'Formulario encontrado',FORM_NOT_FOUND:'Formulario no encontrado',CHANNEL_UNAVAILABLE:'No disponible',CHANNEL_NOT_INSPECTED:'Canal no verificado'} as Record<string,string>)[status]||'No evaluado';}
+ applicationStatus(status:string){return ({USER_ACTION_REQUIRED:'Requiere intervención',FORM_FOUND:'Formulario encontrado',FORM_NOT_FOUND:'Formulario no encontrado',CHANNEL_UNAVAILABLE:'No disponible',CHANNEL_NOT_INSPECTED:'Canal no verificado'} as Record<string,string>)[status]||'No evaluado';}
  showResearch=false;showTools=false;
+ scanStopLabel(reason: string): string {
+   return ({
+     FINISHED: 'Terminó la investigación', PAGE_BUDGET: 'Límite de páginas',
+     TIME_LIMIT: 'Límite de tiempo', DIRECTORY_FALLBACK: 'Se consultó el directorio de respaldo',
+     STEP_LIMIT: 'Límite de pasos', USER_ACTION_REQUIRED: 'Requiere intervención',
+     NOT_USED: 'Modelo no configurado', NO_LINKS: 'Sin enlaces públicos para continuar',
+     UNAVAILABLE: 'Portal no disponible', DESTINATION_REJECTED: 'Destino bloqueado',
+     INVALID_TOOL: 'Acción del modelo rechazada', FAILED: 'Falló el ciclo de navegación'
+   } as Record<string, string>)[reason] ?? 'Investigación parcial';
+ }
  get pendingResponses(){return this.followups.filter(x=>x.status==='USER_REPORTED_WAITING_EMAIL'||x.status==='USER_REPORTED_MORE_DATA').length;}
  get reportedOffers(){return this.followups.filter(x=>x.status==='USER_REPORTED_OFFER').length;}
  chooseChannel(channel:CreditChannel){this.followupProvider=channel.provider;this.followupStatus='NOT_VERIFIED';this.followupConsent=false;this.showTracking=true;}
@@ -119,7 +140,7 @@ export class CreditAgentComponent implements OnDestroy {
  validTerm(){return this.term!==null&&Number.isInteger(this.term)&&this.term>=1&&this.term<=120;}
  activityLabel(status:string){return ({PENDING:'Pendiente',INVESTIGATING:'Investigando',REVIEWED:'Portal revisado',UNAVAILABLE:'No disponible'} as Record<string,string>)[status]||'Estado no disponible';}
  next(){if(this.step==='amount'&&this.validAmount()){this.messages.push({role:'user',text:'S/ '+this.amount},{role:'agent',text:'¿En cuántos meses te gustaría devolver el préstamo?'});this.step='term';}else if(this.step==='term'&&this.validTerm()){this.messages.push({role:'user',text:this.term+' meses'},{role:'agent',text:'Ya tengo el monto y plazo deseados. Todavía no hemos verificado si una entidad ofrece esas condiciones.'});this.step='purpose';this.messages.push({role:'agent',text:'¿Para qué necesitas el crédito?'});}}
- choosePurpose(){if(this.step!=='purpose')return;this.messages.push({role:'user',text:({personal:'Gastos personales',vehicle:'Vehículo',business:'Negocio',debt:'Consolidar deudas',housing:'Vivienda',other:'Otro'} as Record<string,string>)[this.purpose]},{role:'agent',text:'Organizaré la investigación según tu objetivo y revisaré fuentes públicas.'});this.step='ready';this.start();}
+ choosePurpose(){if(this.step!=='purpose')return;this.messages.push({role:'user',text:({personal:'Gastos personales',vehicle:'Vehículo',business:'Negocio',debt:'Consolidar deudas',housing:'Vivienda',other:'Otro',card:'Tarjeta de crédito'} as Record<string,string>)[this.purpose]},{role:'agent',text:'Organizaré la investigación según tu objetivo y revisaré fuentes públicas.'});this.step='ready';this.start();}
  send(){const message=this.draft.trim();if(!message||this.chatting||this.busy||this.finishing)return;if(this.job?.state==='COMPLETED'){this.draft='';if(/calific|preaprob|elegib|consultar.*(banco|entidad)/i.test(message)){this.beginEligibility();return;}this.followup=message;this.askResult();return;}if(this.job)return;this.draft='';this.error='';this.chatting=true;this.intakeReady=false;this.messages.push({role:'user',text:message});this.chatRequest=this.http.post<{objective:Record<string,unknown>;ready:boolean;reply:string;mode:string}>(this.url.replace(/\/jobs$/,'/chat'),{message,objective:this.objective}).pipe(finalize(()=>this.chatting=false)).subscribe({next:r=>{this.objective=r.objective;this.amount=typeof r.objective['amount']==='number'?r.objective['amount']:null;this.term=typeof r.objective['term_months']==='number'?r.objective['term_months']:null;this.purpose=typeof r.objective['purpose']==='string'?r.objective['purpose']:'personal';this.intakeReady=r.ready&&r.mode!=='privacy';this.messages.push({role:'agent',text:r.reply});if(this.intakeReady){this.step='ready';this.start();}},error:()=>{this.draft=message;this.error='No pude entender el mensaje. Intenta con un monto, por ejemplo S/ 500.';}});}
  confirmObjective(){if(!this.intakeReady||this.chatting||!this.validAmount()||!this.validTerm())return;this.step='ready';this.start();}
  guided(){this.reset();this.natural=false;}

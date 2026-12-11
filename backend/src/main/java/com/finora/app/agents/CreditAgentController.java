@@ -46,7 +46,7 @@ public class CreditAgentController {
       @AssertTrue boolean consent, @Min(1) @Max(120) @com.fasterxml.jackson.annotation.JsonProperty("term_months") Integer termMonths) {}
   public record Objective(@DecimalMin("0.01") @DecimalMax("1000000") java.math.BigDecimal amount,
       @Min(1) @Max(120) @com.fasterxml.jackson.annotation.JsonProperty("term_months") Integer termMonths,
-      @Pattern(regexp="personal|vehicle|business|debt|housing|other") String purpose,
+      @Pattern(regexp="personal|vehicle|business|debt|housing|other|card") String purpose,
       @com.fasterxml.jackson.annotation.JsonProperty("research_only") boolean researchOnly) {}
   @PostMapping("/jobs")
   public ResponseEntity<?> start(Authentication auth,@Valid @RequestBody(required=false) Objective objective) { return job(auth, "", HttpMethod.POST, objective); }

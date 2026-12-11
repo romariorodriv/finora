@@ -159,7 +159,7 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result["monthly_margin"])
 
     async def test_public_verification_blocks_private_and_unsafe(self):
-        from .agents.credit.verify import target, public_addresses
+        from .core.guardrails import target, public_addresses
         from unittest.mock import patch
         for url in ("http://example.com","https://127.0.0.1/","https://example.com/login","https://example.com/?token=1"):
             with self.assertRaises(ValueError): target(url)
