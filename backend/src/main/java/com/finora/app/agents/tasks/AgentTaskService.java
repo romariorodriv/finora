@@ -82,6 +82,7 @@ public class AgentTaskService {
     public TaskView recordStatus(Authentication auth, UUID id, TaskStatus next, JsonNode result) {
         Long owner = owner(auth);
         AgentTask task = tasks.lockOwned(id, owner).orElseThrow(AgentTaskService::notFound);
+        if (task.availableAt != null) throw new ApiException(409, "DURABLE_TASK", "La tarea requiere un intento vigente.");
         if (next == null || !task.status.allows(next)) {
             throw new ApiException(409, "INVALID_TASK_TRANSITION", "La transición de la tarea no es válida.");
         }
@@ -109,6 +110,7 @@ public class AgentTaskService {
     public TaskView recordProgress(Authentication auth, UUID id, int progress) {
         Long owner = owner(auth);
         AgentTask task = tasks.lockOwned(id, owner).orElseThrow(AgentTaskService::notFound);
+        if (task.availableAt != null) throw new ApiException(409, "DURABLE_TASK", "La tarea requiere un intento vigente.");
         if (task.status != TaskStatus.RUNNING || progress < task.progress || progress >= 100) {
             throw new ApiException(409, "INVALID_TASK_PROGRESS", "El progreso no es válido para el estado actual.");
         }
@@ -130,16 +132,16 @@ public class AgentTaskService {
         return tasks.findByIdAndOwner_Id(id, owner).orElseThrow(AgentTaskService::notFound);
     }
 
-    private static Long owner(Authentication auth) {
+    static Long owner(Authentication auth) {
         if (auth != null && auth.isAuthenticated() && auth.getPrincipal() instanceof Long id && id > 0) return id;
         throw unauthenticated();
     }
 
-    private static ApiException unauthenticated() {
+    static ApiException unauthenticated() {
         return new ApiException(401, "TASK_AUTH_REQUIRED", "Inicia sesión para acceder a tus tareas.");
     }
 
-    private static ApiException notFound() {
+    static ApiException notFound() {
         return new ApiException(404, "TASK_NOT_FOUND", "No se encontró la tarea.");
     }
 
@@ -150,7 +152,7 @@ public class AgentTaskService {
         return PageRequest.of(page, size);
     }
 
-    private static boolean validObject(JsonNode payload, int bytes) {
+    static boolean validObject(JsonNode payload, int bytes) {
         return payload != null && payload.isObject() && payload.toString().getBytes(StandardCharsets.UTF_8).length <= bytes;
     }
 

@@ -31,6 +31,8 @@ public class SecurityConfig {
           a.requestMatchers("/api/admin/**", "/api/v1/admin/**").hasRole("ADMIN");
           a.requestMatchers("/api/auth/**", "/api/v1/auth/**", "/api/health", "/api/v1/health").permitAll();
           a.requestMatchers("/api/integrations/gmail/callback", "/api/v1/integrations/gmail/callback").permitAll();
+          a.requestMatchers(org.springframework.http.HttpMethod.POST, "/internal/v1/agent-tasks/claim",
+              "/internal/v1/agent-tasks/*/runs/*/heartbeat", "/internal/v1/agent-tasks/*/runs/*/complete").permitAll();
           a.requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll();
           if (h2Console) {
             a.requestMatchers("/h2-console/**").permitAll();
@@ -48,7 +50,7 @@ public class SecurityConfig {
     CorsConfiguration config = new CorsConfiguration();
     config.setAllowedOrigins(List.of(allowedOrigin));
     config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"));
-    config.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+    config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key"));
     config.setExposedHeaders(List.of("Location"));
     config.setAllowCredentials(true);
     UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

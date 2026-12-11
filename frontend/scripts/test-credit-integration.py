@@ -1,4 +1,5 @@
 """Production Angular build + loopback Java/H2 + real FastAPI with synthetic web/model fixtures."""
+import asyncio
 from contextlib import ExitStack, contextmanager
 from datetime import date
 from functools import partial
@@ -56,11 +57,16 @@ def wait_until(check, message):
     raise RuntimeError(message)
 
 
-@contextmanager
-def agent():
+def free_port():
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
+        return listener.getsockname()[1]
+
+
+@contextmanager
+def agent(port):
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", port))
         server = uvicorn.Server(uvicorn.Config(app, log_level="error", access_log=False))
         thread = threading.Thread(target=lambda: server.run(sockets=[listener]), daemon=True)
         thread.start()
@@ -73,13 +79,10 @@ def agent():
 
 
 @contextmanager
-def java(origin, agent_url, key, session):
+def java(origin, agent_url, key, worker_key, session, port):
     jar = ROOT / "backend/target/finora-mvp-0.1.0.jar"
     if not jar.is_file():
         raise RuntimeError("Package backend before running integration")
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
     endpoint = f"http://127.0.0.1:{port}"
     with tempfile.TemporaryDirectory(prefix="sarela-credit-it-") as directory:
         seed = Path(directory) / "seed.sql"
@@ -101,6 +104,8 @@ def java(origin, agent_url, key, session):
             "FRONTEND_BASE_URL": origin, "CORS_ALLOWED_ORIGIN": origin,
             "AUTH_SECURE_COOKIES": "false", "DEMO_DATA": "false", "APP_CATEGORIES_SEED_DEFAULTS": "true", "SARELA_GMAIL_ENABLED": "false",
             "SARELA_AGENT_URL": agent_url, "SARELA_AGENT_INTERNAL_KEY": key,
+            "SARELA_TASK_WORKER_KEY": worker_key,
+            "SARELA_TASK_LEASE_SECONDS": "6", "SARELA_TASK_RETRY_SECONDS": "1",
             "JWT_SECRET": secrets.token_hex(32), "TOKEN_ENCRYPTION_KEY": secrets.token_hex(32),
         }
         # Supply only system process settings and the synthetic test configuration.
@@ -125,7 +130,8 @@ def java(origin, agent_url, key, session):
                 for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
                     if "Caused by:" in line or "Description:" in line:
                         # Avoid emitting configured credentials or session values.
-                        print(line.replace(key, "[redacted]").replace(session, "[redacted]").replace(digest, "[redacted]"))
+                        print(line.replace(key, "[redacted]").replace(worker_key, "[redacted]")
+                              .replace(session, "[redacted]").replace(digest, "[redacted]"))
                 raise
             finally:
                 if process.poll() is None:
@@ -153,6 +159,30 @@ def smoke_api(endpoint, origin, session):
     assert call("/transactions/history")["items"][0]["id"] == transaction["id"]
     assert call("/dashboard")["expenses"] == 42
     print("PASS Java session, transaction history and dashboard on disposable H2")
+
+
+def durable_debt(endpoint, origin, session, task_id=None):
+    headers = {"Cookie": f"sarela_session={session}", "Origin": origin, "Content-Type": "application/json",
+               "Idempotency-Key": "durable-debt-smoke"}
+    url = endpoint + "/api/v1/agents/debt/jobs"
+    if task_id is None:
+        body = json.dumps({"debts": [{"label": "QA", "balance": 100, "payment": 10}]}).encode()
+        with urlopen(Request(url, data=body, headers=headers), timeout=5) as response:
+            snapshot = json.load(response)
+        assert snapshot["state"] == "QUEUED", snapshot["state"]
+        return snapshot["id"]
+
+    def completed():
+        with urlopen(Request(url + "/" + task_id, headers=headers), timeout=5) as response:
+            snapshot = json.load(response)
+        if snapshot["state"] == "COMPLETED":
+            assert snapshot["result"]["total"] == 100
+            return True
+        assert snapshot["state"] in {"QUEUED", "INVESTIGATING"}, snapshot["state"]
+        return False
+
+    wait_until(completed, "Worker did not recover a debt task submitted before FastAPI started")
+    print("PASS persisted debt completed after the submitting connection closed and FastAPI restarted")
 
 
 def browse(origin, endpoint, session, *, webkit=False):
@@ -224,6 +254,7 @@ def browse(origin, endpoint, session, *, webkit=False):
 
 def main():
     key, session = secrets.token_urlsafe(), secrets.token_urlsafe()
+    worker_key = secrets.token_urlsafe()
 
     async def market(_objective, **_kwargs):
         return {"leads": [{"host": "fixture.example", "url": "https://fixture.example/"}],
@@ -258,10 +289,26 @@ def main():
             async def explore(self, *args, **kwargs):
                 return await super().explore(*args, **kwargs, ask=model)
 
-        browser_module._shared = FixtureBrowser(resolve=lambda _host: ["93.184.216.34"], fetch=transport, sandbox=False)
         origin = stack.enter_context(assets())
-        python = stack.enter_context(agent())
-        endpoint = stack.enter_context(java(origin, python, key, session))
+        java_port = free_port()
+        agent_port = free_port()
+        while java_port == agent_port:
+            agent_port = free_port()
+        python = f"http://127.0.0.1:{agent_port}"
+        endpoint = stack.enter_context(java(origin, python, key, worker_key, session, java_port))
+        task_id = durable_debt(endpoint, origin, session)
+        stack.enter_context(patch.dict(os.environ, {"SARELA_TASK_BACKEND_URL": endpoint, "SARELA_TASK_WORKER_KEY": worker_key}))
+        leased = threading.Event()
+
+        async def pause_specialist(*_args):
+            leased.set()
+            await asyncio.Future()
+
+        with patch("agent_service.core.worker.investigate", pause_specialist), agent(agent_port):
+            wait_until(leased.is_set, "First worker did not acquire the detached task")
+        browser_module._shared = FixtureBrowser(resolve=lambda _host: ["93.184.216.34"], fetch=transport, sandbox=False)
+        stack.enter_context(agent(agent_port))
+        durable_debt(endpoint, origin, session, task_id)
         smoke_api(endpoint, origin, session)
         browse(origin, endpoint, session, webkit="--webkit" in sys.argv[1:])
 

@@ -1,5 +1,6 @@
 package com.finora.app.agents;
 
+import com.finora.app.agents.tasks.DurableTaskQueue;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.springframework.beans.factory.annotation.Value;
@@ -20,10 +21,13 @@ public class CreditAgentController {
   private final CreditPilotRepository pilot;
   private final com.fasterxml.jackson.databind.ObjectMapper mapper;
   private final com.finora.app.auth.UserRepository users;
+  private final DurableTaskQueue queue;
   public CreditAgentController(@Value("${SARELA_AGENT_URL:}") String url,
-      @Value("${SARELA_AGENT_INTERNAL_KEY:}") String key, CreditPilotRepository pilot, com.fasterxml.jackson.databind.ObjectMapper mapper, com.finora.app.auth.UserRepository users) {
+      @Value("${SARELA_AGENT_INTERNAL_KEY:}") String key, CreditPilotRepository pilot, com.fasterxml.jackson.databind.ObjectMapper mapper, com.finora.app.auth.UserRepository users,
+      DurableTaskQueue queue) {
     this.pilot=pilot;this.mapper=mapper;this.users=users;
     this.url=url; this.key=key;
+    this.queue=queue;
     var factory=new SimpleClientHttpRequestFactory();
     factory.setConnectTimeout(5000); factory.setReadTimeout(150000);
     this.client=RestClient.builder().requestFactory(factory).build();
@@ -49,16 +53,35 @@ public class CreditAgentController {
       @Pattern(regexp="personal|vehicle|business|debt|housing|other|card") String purpose,
       @com.fasterxml.jackson.annotation.JsonProperty("research_only") boolean researchOnly) {}
   @PostMapping("/jobs")
-  public ResponseEntity<?> start(Authentication auth,@Valid @RequestBody(required=false) Objective objective) { return job(auth, "", HttpMethod.POST, objective); }
+  public ResponseEntity<?> start(Authentication auth, @Valid @RequestBody(required=false) Objective objective,
+      @RequestHeader(value="Idempotency-Key", required=false) String requestKey) {
+    var payload = mapper.createObjectNode().put("research_only", objective != null && objective.researchOnly());
+    if (objective != null) {
+      if (objective.amount() != null) payload.put("amount", objective.amount());
+      if (objective.termMonths() != null) payload.put("term_months", objective.termMonths());
+      if (objective.purpose() != null) payload.put("purpose", objective.purpose());
+    }
+    return view(queue.enqueue(auth, "credit", payload, requestKey));
+  }
   @GetMapping("/jobs/{id}")
   public ResponseEntity<?> status(Authentication auth,@PathVariable String id) {
-    if(!id.matches("[A-Za-z0-9_-]{32}")) return ResponseEntity.notFound().build();
-    return job(auth,"/"+id,HttpMethod.GET,null);
+    return view(queue.get(auth, "credit", id));
+  }
+  @DeleteMapping("/jobs/{id}")
+  public ResponseEntity<?> cancel(Authentication auth,@PathVariable String id) {
+    return view(queue.cancel(auth, "credit", id));
   }
   @PostMapping("/jobs/{id}/finish")
   public ResponseEntity<?> finish(Authentication auth,@PathVariable String id,@Valid @RequestBody Finish body) {
-    if(!id.matches("[A-Za-z0-9_-]{32}")) return ResponseEntity.notFound().build();
-    return job(auth,"/"+id+"/finish",HttpMethod.POST,body);
+    var job = queue.get(auth, "credit", id);
+    if (!"WAITING_DATA".equals(job.state())) return ResponseEntity.badRequest().build();
+    var response = proxy(auth, "/summary", HttpMethod.POST, new JobRequest(job, body));
+    if (!response.getStatusCode().is2xxSuccessful()) return response;
+    try {
+      return view(queue.confirmSummary(auth, id, mapper.readTree((String) response.getBody())));
+    } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+      return ResponseEntity.status(502).build();
+    }
   }
   public record ChatRequest(@NotBlank @Size(max=500) String message, Map<String,Object> objective) {}
   @PostMapping("/chat")
@@ -66,8 +89,7 @@ public class CreditAgentController {
   public record Followup(@NotBlank @Size(max=500) String message) {}
   @PostMapping("/jobs/{id}/ask")
   public ResponseEntity<?> ask(Authentication auth,@PathVariable String id,@Valid @RequestBody Followup body) {
-    if(!id.matches("[A-Za-z0-9_-]{32}")) return ResponseEntity.notFound().build();
-    return job(auth,"/"+id+"/ask",HttpMethod.POST,body);
+    return artifact(auth, id, "/ask", body);
   }
   public record Profile(@NotNull @DecimalMin("0.01") @DecimalMax("1000000") java.math.BigDecimal income,
       @NotNull @DecimalMin("0") @DecimalMax("1000000") java.math.BigDecimal expenses,
@@ -82,8 +104,7 @@ public class CreditAgentController {
   @PostMapping("/jobs/{id}/snapshot")
   @org.springframework.transaction.annotation.Transactional
   public ResponseEntity<?> snapshot(Authentication auth,@PathVariable String id,@Valid @RequestBody Snapshot body){
-    if(!id.matches("[A-Za-z0-9_-]{32}")) return ResponseEntity.notFound().build();
-    var response=job(auth,"/"+id+"/snapshot",HttpMethod.POST,body);
+    var response=artifact(auth,id,"/snapshot",body);
     if(!response.getStatusCode().is2xxSuccessful()) return response;
     try {
       String result=(String)response.getBody();
@@ -98,15 +119,24 @@ public class CreditAgentController {
   }
   @GetMapping("/jobs/{id}/application-plan")
   public ResponseEntity<?> applicationPlan(Authentication auth,@PathVariable String id){
-    if(!id.matches("[A-Za-z0-9_-]{32}")) return ResponseEntity.notFound().build();
-    return job(auth,"/"+id+"/application-plan",HttpMethod.GET,null);
+    return artifact(auth, id, "/application-plan", null);
   }
   @PostMapping("/jobs/{id}/application-execute")
   public ResponseEntity<?> applicationExecute(Authentication auth,@PathVariable String id){
-    if(!id.matches("[A-Za-z0-9_-]{32}")) return ResponseEntity.notFound().build();
-    return job(auth,"/"+id+"/application-execute",HttpMethod.POST,null);
+    var job = queue.get(auth, "credit", id);
+    if (!"COMPLETED".equals(job.state())) return ResponseEntity.notFound().build();
+    return view(Map.of("job_id", id, "status", "EXECUTION_DISABLED", "available_connectors", 0,
+            "submitted_count", 0, "message", "No hay ejecución bancaria habilitada en esta versión."));
   }
-  private ResponseEntity<?> job(Authentication auth,String suffix,HttpMethod method,Object body) { return proxy(auth,"/jobs"+suffix,method,body); }
+  private record JobRequest(DurableTaskQueue.Job job, Object input) {}
+  private ResponseEntity<?> artifact(Authentication auth, String id, String action, Object body) {
+    var job = queue.get(auth, "credit", id);
+    if (!"COMPLETED".equals(job.state())) return ResponseEntity.notFound().build();
+    return proxy(auth, action, HttpMethod.POST, new JobRequest(job, body));
+  }
+  private static ResponseEntity<?> view(Object value) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(value);
+  }
   private ResponseEntity<?> proxy(Authentication auth,String suffix,HttpMethod method,Object body) {
     if(auth==null || !auth.isAuthenticated()) return ResponseEntity.status(401).build();
     if(url.isBlank() || key.isBlank()) return ResponseEntity.status(503).build();

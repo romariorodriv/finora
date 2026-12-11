@@ -43,6 +43,11 @@ class AgentTask {
     Long version;
     @JdbcTypeCode(SqlTypes.JSON)
     JsonNode result;
+    Instant availableAt;
+    @Column(length = 128, updatable = false)
+    String idempotencyKey;
+    @JdbcTypeCode(SqlTypes.JSON)
+    JsonNode activity;
 
     protected AgentTask() {}
 

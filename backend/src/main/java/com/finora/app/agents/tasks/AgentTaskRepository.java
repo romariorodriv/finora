@@ -16,6 +16,12 @@ interface AgentTaskRepository extends Repository<AgentTask, UUID> {
     Optional<AgentTask> findByIdAndOwner_Id(UUID id, Long userId);
     boolean existsByIdAndOwner_Id(UUID id, Long userId);
     List<AgentTask> findByOwner_IdOrderByCreatedAtDescIdDesc(Long userId, Pageable page);
+    Optional<AgentTask> findByOwner_IdAndAgentTypeAndIdempotencyKey(Long userId, String agentType, String key);
+    List<AgentTask> findByOwner_IdAndAvailableAtIsNotNullAndStatusIn(Long userId, List<TaskStatus> statuses);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select task from AgentTask task where task.id = :id")
+    Optional<AgentTask> lockForWorker(@Param("id") UUID id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select task from AgentTask task where task.id = :id and task.owner.id = :userId")

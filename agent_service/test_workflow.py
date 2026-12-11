@@ -1,6 +1,7 @@
 import unittest
 from .core.guardrails import allowed_link
-from .runtime import tasks
+from .core.tasks import finish_summary
+from .runtime import orchestrator
 
 class GuardrailTests(unittest.TestCase):
     def test_links(self):
@@ -10,13 +11,12 @@ class GuardrailTests(unittest.TestCase):
             self.assertFalse(allowed_link(url,root))
     def test_no_false_offers(self):
         job={"state":"WAITING_DATA","result":{"results":[{"bank":"Example"}]}}
-        result=tasks.finish(job,1000,True)
-        self.assertEqual(result["state"],"COMPLETED")
-        self.assertEqual(result["result"]["offers_verified"],0)
-        self.assertEqual(result["result"]["results"][0]["offer_status"],"NOT_EVALUATED")
+        result=finish_summary(orchestrator.get("credit"),job,1000,True)
+        self.assertEqual(result["offers_verified"],0)
+        self.assertEqual(result["results"][0]["offer_status"],"NOT_EVALUATED")
     def test_consent(self):
         with self.assertRaises(ValueError):
-            tasks.finish({"state":"WAITING_DATA"},1000,False)
+            finish_summary(orchestrator.get("credit"),{"state":"WAITING_DATA"},1000,False)
 
     def test_public_evidence(self):
         from .agents.credit.evidence import extract_evidence

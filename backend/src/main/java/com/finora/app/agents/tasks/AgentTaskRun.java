@@ -23,6 +23,13 @@ class AgentTaskRun {
     @Column(nullable = false, updatable = false)
     Instant startedAt;
     Instant finishedAt;
+    UUID workerId;
+    Instant leaseUntil;
+    Instant heartbeatAt;
+    @Column(length = 40)
+    String errorCode;
+    @Column(length = 64)
+    String completionDigest;
 
     protected AgentTaskRun() {}
 
