@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
 const paths = {
+  bank: 'M2 9h20L12 3 2 9z M5 11v7 M10 11v7 M14 11v7 M19 11v7 M3 19h18 M2 22h20',
   home: 'M3 10l9-7 9 7 M5 9v12h5v-7h4v7h5V9',
   user: 'M4 21v-3a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v3 M16 6a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
   car: 'M3 12l2-7h14l2 7v7H3z M3 12h18 M7 16h.01 M17 16h.01 M5 19v2 M19 19v2',

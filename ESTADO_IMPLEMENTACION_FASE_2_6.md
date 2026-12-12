@@ -111,3 +111,12 @@ Quedan pendientes staging y despliegue. El SHA de la entrega local se obtiene co
 Base e41ef05. Implementados agent_service/core/brain.py, registro de especialistas, API interna, BrainController, BrainActions, BrainInterpreter, BrainConversation, ActivityController y V2_13. Se reutilizan la cola, los leases y el contexto del Hito 4. No se cambió producción.
 Pasaron 68 pruebas Python, tres de BrainIntegrationTest sobre PostgreSQL 16.16 y el escenario --memory-postgres con dos cuentas, reinicio, cambio de monto y Debt. Siguiente paso, verificar las suites completas y documentar antes del commit de H5.
 Cierre H5. mvn -B -o verify con JDK 25 y destino 21, 182 pruebas aprobadas. Python 68 aprobadas. Sin bloqueos locales. Siguiente acción, integrar el dashboard Angular. Obtener el SHA con git log -1 --format=%h -- REPORTE_HITO_5_SARELA_BRAIN.md.
+
+## Hito 6 · Dashboard integrado
+Base local 4c79705. Se integraron workspace.component, brain/, icon.component y test-credit-integration.py. El historial y la actividad usan las API de H5. El primer build y las pruebas integradas de Chromium y WebKit pasaron. Una prueba de navegación de Angular detectó que el acceso a Credit debía abrir directamente el especialista. Se corrigió conservando la prueba. Siguiente acción, verificar el índice aislado sin los dos archivos locales de Credit y ejecutar QA pública.
+
+### Cierre local del Hito 6
+
+Entrega aislada con git checkout-index. Se aprobaron 81 pruebas Angular, build, QA de dominio, legal, marca, SEO, prerender, páginas públicas y navegador. Chromium y WebKit móvil verificaron conversación, recarga y resultado en Credit. PostgreSQL 16.16 pasó 18 pruebas de tareas, memoria, cola y Brain con validate y el escenario --memory-postgres. Instancia desechable detenida. Capturas en docs/hito6 y resultados en REPORTE_HITO_6_DASHBOARD_GENERAL.md.
+Mis finanzas queda visible. Gmail conserva la bandera previa. Sin errores bloqueantes conocidos en estas pruebas. Faltan staging, validación con proveedores reales, OAuth, teclado físico/virtual, carga y comprobaciones de recuperación, aislamiento y costes en producción.
+Último commit anterior 4c79705. Identificar el cierre exacto mediante git log -1 --format=%H -- REPORTE_HITO_6_DASHBOARD_GENERAL.md. Siguiente acción, revisar la entrega y preparar staging con DESPLIEGUE_SARELA_H5_H6.md cuando se autorice. No se publicó ni se inició el Hito 7.

@@ -16,3 +16,19 @@ Ejemplo con «Necesito un préstamo personal de S/ 5,000 a 12 meses».
 ## Añadir un especialista
 
 Crear la implementación en agent_service/agents, declarar Agent con nombre, descripción, capacidades, requisitos y disponibilidad en specialist.py y registrarlo en runtime.py. Añadir el esquema de entrada autorizado y la validación correspondiente en Spring, actualizar el encaminamiento de objetivos y probar ejecución, rechazo de entradas inválidas y aislamiento. El registro por sí solo no da permiso para ejecutar una operación.
+
+## Cómo llega el resultado a la pantalla
+
+Todos estos archivos están bajo frontend/src/app.
+
+| Archivo | Quién lo usa y qué ocurre |
+|---|---|
+| workspace.component.ts y .html | AppComponent lo monta con una sesión. Proporciona BrainState para esa sesión, recibe selecciones de navegación y abre el resultado en Credit mediante showCredit. |
+| brain/brain-api.service.ts | BrainState llama a las operaciones HTTP tipadas. Recibe IDs, texto o filtros y devuelve observables de Conversation, Turn o Task usando environment.apiBaseUrl. |
+| brain/brain-state.service.ts | El workspace llama a init con userId. Recupera historial, el chat elegido y actividad. send genera requestId, reutiliza el ID en un reintento y bloquea el envío simultáneo. Guarda las tarjetas en cards por id. watch programa la consulta de trabajos activos. |
+| brain/brain.component.ts y .html | Workspace indica si se presenta Inicio o Actividad. El formulario entrega el mensaje a BrainState.send. Por cada taskId de la respuesta crea una tarjeta. Enter envía y Mayús con Enter inserta un salto. |
+| brain/task-card.component.ts y .html | Recibe el UUID. Lee la tarjeta compartida y pide detalle al expandir. La acción emitida vuelve a BrainComponent.act. Ver en Credit envía el resultado a WorkspaceComponent. |
+| brain/shell.css y los CSS de cada componente | Definen la navegación del área privada, el campo de mensaje, las tarjetas y el modo móvil. shared/icon.component.ts reúne los iconos. |
+| brain/brain.component.spec.ts | Prueba el flujo HTTP simulado y la interacción con tiempos controlados. frontend/scripts/test-credit-integration.py verifica el recorrido con servicios reales locales. |
+
+Para seguir el ejemplo de S/ 5000, busca primero el POST de chat y su lista taskIds. Después revisa GET /api/v1/agents/tasks/{id}. COMPLETED describe la ejecución. Si quality vale PARTIAL, el usuario verá también «Resultado parcial». Esa distinción permite identificar que el proceso terminó aunque la evidencia sea incompleta.

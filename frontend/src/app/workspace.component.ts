@@ -1,3 +1,7 @@
+import { BrainComponent } from './brain/brain.component';
+import { BrainState } from './brain/brain-state.service';
+import { Task } from './brain/brain-api.service';
+import { Meta } from '@angular/platform-browser';
 import { DebtAgentComponent } from './agents/debt-agent.component';
 import { CreditAgentComponent } from './agents/credit-agent.component';
 import { Router, RouterOutlet, NavigationEnd } from '@angular/router';
@@ -30,17 +34,13 @@ import {
 
 @Component({
   selector: 'app-workspace',
-  imports: [CommonModule, FormsModule, IconComponent, FocusTrapDirective, RouterOutlet, CreditAgentComponent, DebtAgentComponent],
+  providers: [BrainState],
+  imports: [BrainComponent, CommonModule, FormsModule, IconComponent, FocusTrapDirective, RouterOutlet, CreditAgentComponent, DebtAgentComponent],
   templateUrl: './workspace.component.html',
-  styleUrls: ['./dashboard/dashboard.styles.css', './app.component.css', './agents/agent-workspace.styles.css', './dashboard/dashboard-theme.css']
+  styleUrls: ['./dashboard/dashboard.styles.css', './app.component.css', './agents/agent-workspace.styles.css', './dashboard/dashboard-theme.css', './brain/shell.css']
 })
 export class WorkspaceComponent implements OnInit, OnDestroy {
   view: 'dashboard' | 'movements' | 'import' | 'feedback' | 'admin' | 'credit' | 'debt' | 'agents' | 'ai' | 'activity' | 'goals' | 'privacy' = 'dashboard';
-  readonly futureAgents: {name:string;icon:import('./shared/icon.component').IconName;description:string}[] = [
-    {name:'Sarela Housing',icon:'home',description:'Investiga alternativas de vivienda.'},
-    {name:'Sarela Savings',icon:'calendar',description:'Organiza tus metas de ahorro.'},
-    {name:'Sarela Invest',icon:'trend',description:'Investiga información de inversiones.'}
-  ];
   dashboardLoading = false;
   dashboardError = '';
   transactionsLoading = false;
@@ -56,7 +56,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   // Temporary frontend rollout gate; backend availability is still required when enabled.
   readonly gmailRolloutEnabled = false;
   // Keep unfinished products in the codebase but out of the current Credit-only release.
-  readonly otherProductsEnabled = false;
+  readonly otherProductsEnabled = true;
   get gmailEnabled(): boolean { return this.gmailRolloutEnabled && !!this.gmail && this.gmail.status !== 'DISABLED'; }
   gmailConsentOpen = false;
   gmailConsentLoading = false;
@@ -103,13 +103,17 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   @Input() gmailResult: string | null = null;
   readonly signedOut = output<void>();
 
-  constructor(public readonly auth: AuthService, private readonly api: ApiService, private readonly router: Router) {
+  constructor(public brain: BrainState, private meta: Meta, public readonly auth: AuthService, private readonly api: ApiService, private readonly router: Router) {
     this.routeSubscription = router.events.subscribe(event => {
       if (event instanceof NavigationEnd) this.syncAdminView(event.urlAfterRedirects);
     });
   }
 
+  private robots?: string;
   ngOnInit(): void {
+    this.robots = this.meta.getTag('name=robots')?.content;
+    this.meta.updateTag({name:'robots',content:'noindex,nofollow'});
+    if (this.auth.user) this.brain.init(this.auth.user.userId);
     this.syncAdminView(this.router.url === '/' ? location.pathname : this.router.url);
     this.onboardingRequested = this.googleConnected;
     this.autoOpenSummary = this.gmailResult === 'connected';
@@ -122,6 +126,8 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    if (this.robots) this.meta.updateTag({name:'robots', content:this.robots});
+    else this.meta.removeTag('name=robots');
     this.movementsRequest?.unsubscribe();
     this.gmailPoll?.unsubscribe();
     this.routeSubscription.unsubscribe();
@@ -142,22 +148,42 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   openAdmin(): void { void this.router.navigateByUrl('/admin'); }
 
   @ViewChild(CreditAgentComponent) creditAgent?: CreditAgentComponent;
-  goalDraft='';
-  goalHint='';
-  routeGoal():void {
-    const message=this.goalDraft.trim();
-    if(!message)return;
-    const debt=/deud|cuota|refinanci|moros|consolid/i.test(message);
-    const credit=/pr[eé]stamo|cr[eé]dito|financiamiento|dinero/i.test(message);
-    if(credit){this.go('credit');if(this.creditAgent&&!this.creditAgent.job&&!this.creditAgent.busy&&!this.creditAgent.chatting){this.creditAgent.draft=message;this.creditAgent.send();}this.goalDraft='';this.goalHint='';}
-    else if(debt){this.go('debt');this.goalDraft='';this.goalHint='';}
-    else {this.goalHint='¿Quieres buscar un crédito o organizar tus deudas? Elige una opción.';}
+  @HostListener('document:visibilitychange')
+  refreshBrain() {
+    if (!document.hidden) this.brain.refresh(this.brain.page);
   }
+
+  newChat() {
+    this.go('dashboard');
+    this.brain.reset();
+    setTimeout(() => document.getElementById('goal-entry')?.focus());
+  }
+
+  showCredit(task: Task) {
+    const agent = this.creditAgent;
+    if (!agent || agent.busy || agent.chatting || agent.finishing || agent.pilotBusy) {
+      this.showToast('Espera a que termine la operación actual de Credit.');
+      return;
+    }
+    agent.reset();
+    agent.amount = task.objective.amount ?? null;
+    agent.term = task.objective.term_months ?? null;
+    agent.job = {id: task.id.replaceAll('-', ''), state: task.status,
+      result: task.result as NonNullable<typeof agent.job>['result']};
+    this.go('credit');
+  }
+
   go(view: typeof this.view): void {
     if (view === 'import' && !this.gmailEnabled) return;
     if (!this.otherProductsEnabled && (view === 'movements' || view === 'agents' || view === 'ai' || view === 'goals')) view = 'credit';
     if (this.router.url.startsWith('/admin')) void this.router.navigateByUrl('/');
+    if (view === 'ai') view = 'dashboard';
+    if (view === 'activity' || view === 'dashboard') {
+      this.brain.agent = this.brain.status = '';
+      this.brain.refresh();
+    }
     this.view = view;
+    window.scrollTo(0, 0);
     if (view === 'movements') {
       this.loadTransactions();
     }

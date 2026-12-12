@@ -1,0 +1,50 @@
+:host {display:block;background:white;width:min(100%,830px);margin:clamp(18px,5vh,62px) auto 40px;color:#0b0b0b;font:inherit;font-size:15px;overflow-wrap:anywhere}
+* {box-sizing:border-box}
+h1,h2,p {margin:0}
+h1 {font-size:clamp(26px,3vw,34px);letter-spacing:-.035em;line-height:1.25;font-weight:650}
+h2 {font-size:clamp(18px,2vw,22px);letter-spacing:-.022em;font-weight:600;margin-top:12px}
+p {color:#5f6368;margin-top:9px;line-height:1.55}
+button,textarea,select {font:inherit;color:inherit;border:none;background:white}
+button,summary {cursor:pointer;font-weight:550;padding:9px 0;color:#006f49}
+button:disabled {cursor:default}
+:focus-visible {outline:2px solid #007a4d;outline-offset:3px}
+.goal-compose {display:block;border-radius:21px;border:1px solid #dce0e3;padding:18px 18px 14px;margin:26px 0 15px;box-shadow:0 4px 16px #0c1a3005}
+.goal-compose:focus-within {border-color:#008555;box-shadow:0 0 0 3px #00a86b14}
+textarea {display:block;resize:vertical;width:100%;min-height:54px;max-height:35vh;font-size:16px;line-height:1.5;padding:0;outline:none!important;scroll-margin-bottom:110px}
+textarea::placeholder {color:#5f6368}
+form div,header {display:flex;align-items:center;gap:9px}
+form div {color:#5f6368}
+form button {background:#0c1a30;color:white;border-radius:50%;width:42px;height:42px;margin-left:auto;display:grid;place-items:center;flex-shrink:0}
+form button app-icon {transform:rotate(-90deg)}
+form button:enabled:hover {background:#007a4d}
+.suggestions,.filters {display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.suggestions button {text-align:left;display:grid;gap:8px;padding:18px;border:1px solid #e1e5e8;border-radius:16px;color:inherit}
+.suggestions button:hover {background:#f8f9fa;border-color:#00a86b}
+.suggestions strong {font-weight:600}
+.suggestions app-icon {color:#008957}
+.suggestions span {font-weight:400;font-size:14px;color:#5f6368}
+header {border-top:1px solid #e1e5e8;margin-top:26px;padding-top:20px;justify-content:space-between}
+header h2 {margin:0;font-size:19px}
+header button {font-size:14px}
+.thread {max-height:52dvh;overflow:auto;scrollbar-gutter:stable;line-height:1.55}
+.thread:empty {display:none}
+.question {margin:16px 0 16px auto;width:fit-content;max-width:86%;background:#f0f3f6;padding:12px 18px;border-radius:18px 18px 4px 18px;white-space:pre-wrap}
+.answer strong {display:block;color:#007a4d;margin-bottom:5px}
+.filters {margin:24px 0}
+label {display:grid;gap:6px;min-width:0}
+select {width:100%;padding:10px;border:1px solid #dce0e3;border-radius:10px}
+.compact {display:none}
+@media(max-width:900px){
+  :host {margin-top:12px}
+  .compact {display:flex;justify-content:space-between;align-items:start;margin-bottom:18px;gap:10px;font-size:14px}
+  details {max-width:60%;text-align:right}
+  details button {display:block;text-align:left;font-size:14px;max-width:100%;overflow-wrap:anywhere}
+}
+@media(max-width:560px){
+  .suggestions {gap:9px}
+  .suggestions button {padding:13px;font-size:14px;align-content:start}
+  .suggestions span {font-size:13px;line-height:1.4}
+  .goal-compose {padding:14px;margin-top:20px}
+  small {font-size:12px}
+  .thread {max-height:43dvh}
+}

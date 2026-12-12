@@ -293,8 +293,29 @@ def browse(origin, endpoint, session, *, webkit=False):
             context.route("**/*", intercept)
             page = context.new_page()
             page.goto(origin)
+            expect(page.locator("#goal-entry")).to_be_visible()
+            expect(page.locator("app-brain app-task-card").first).to_be_visible()
+            capture = ROOT / ".qa" / ("dashboard-mobile.png" if webkit else "dashboard.png")
+            capture.parent.mkdir(exist_ok=True)
+            page.screenshot(path=str(capture))
+            for width in (360, 390, 768, 1024, 1440):
+                page.set_viewport_size({"width": width, "height": 840})
+                assert page.evaluate("document.documentElement.scrollWidth") <= width + 1, width
+            page.set_viewport_size({"width": 390 if webkit else 1366, "height": 840})
             page.locator("#goal-entry").fill("Necesito un prestamo de S/ 1000 para pagar mis deudas")
             page.locator(".goal-compose button").click()
+            expect(page.locator(".thread .answer")).to_contain_text("Sarela Credit", timeout=12000)
+            page.reload()
+            expect(page.locator(".thread .question")).to_contain_text("S/ 1000")
+            expect(page.locator(".thread").get_by_text("Ver en Credit")).to_be_visible(timeout=24000)
+            page.screenshot(path=str(capture.with_name(capture.stem + "-chat.png")))
+            assert sum(method == "POST" and path.endswith("/brain/chat") for method, path in requested) == 1
+            page.locator(".thread").get_by_text("Ver en Credit").click()
+            expect(page.locator("#credit-followup")).to_be_visible()
+            # Retain the direct specialist scenario independently of central dispatch.
+            page.get_by_role("button", name="Nueva búsqueda").click()
+            page.locator("#credit-message").fill("Necesito un prestamo de S/ 1000 para pagar mis deudas")
+            page.locator(".credit-compose button").click()
             expect(page.get_by_text("Rangos compatibles", exact=True)).to_be_visible(timeout=18000)
             assert started[-1]["purpose"] == "debt"
             expect(page.locator("#credit-followup")).to_be_visible()
