@@ -10,6 +10,10 @@ class Agent:
     finish: Callable[[dict,float,bool],dict]
     investigate_with_progress: Callable | None = None
     investigate_objective: Callable | None = None
+    display_name: str = ""
+    capabilities: tuple[str, ...] = ()
+    requirements: tuple[str, ...] = ()
+    available: bool = True
 
 class Orchestrator:
     def __init__(self):

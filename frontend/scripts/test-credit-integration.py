@@ -388,6 +388,7 @@ def main():
 
 
 def memory_postgres():
+    from uuid import uuid4
     jdbc = os.environ["SARELA_QA_DATABASE_URL"]
     if not re.fullmatch(r"jdbc:postgresql://127\.0\.0\.1:[0-9]{1,5}/sarela_memory_e2e", jdbc):
         raise ValueError("Use a disposable loopback PostgreSQL database named sarela_memory_e2e")
@@ -411,7 +412,8 @@ def memory_postgres():
     def api(path, body=None, *, token=session, method=None):
         headers = {"Cookie": f"sarela_session={token}", "Origin": origin, "Content-Type": "application/json"}
         data = json.dumps(body).encode() if body is not None else None
-        with urlopen(Request(endpoint + "/api/v1/agents/" + path, data=data, headers=headers, method=method),
+        base = "/api/v1/" if path.startswith("brain/") else "/api/v1/agents/"
+        with urlopen(Request(endpoint + base + path, data=data, headers=headers, method=method),
                      timeout=5) as response:
             return json.load(response)
 
@@ -454,7 +456,7 @@ def memory_postgres():
                     postgres=postgres, memory_users=users, seed_data=seed_data)
 
     with patch.dict(os.environ, {"SARELA_TASK_BACKEND_URL": endpoint, "SARELA_TASK_WORKER_KEY": worker_key,
-                                 "OPENAI_API_KEY": ""}), \
+                                 "OPENAI_API_KEY": "", "SARELA_AGENT_INTERNAL_KEY": key}), \
          patch("agent_service.agents.credit.discovery.research_market", market), \
          patch("agent_service.agents.credit.discovery.inspect", inspect):
         with service(True), agent(agent_port):
@@ -462,7 +464,21 @@ def memory_postgres():
             original = credit(3000)
             assert original["result"]["memory_metrics"]["public_reused"] == 0
             assert original["result"]["research_usage"]["reported_tokens"] == 230
+            chat = api("brain/conversations", {})["id"]
+
+            def send(message):
+                return api("brain/chat", {"message": message, "conversationId": chat, "requestId": str(uuid4())})
+
+            assert send("¿Qué encontraste sobre mi préstamo anterior?")["taskIds"][0].replace("-", "") == original["id"]
         with service(False), agent(agent_port):
+            messages = f"brain/conversations/{chat}/messages"
+            assert api(messages)[0]["operation"] == "RESULT"
+            try:
+                api(messages, token=peer)
+            except HTTPError as error:
+                assert error.code == 404
+            else:
+                raise AssertionError("Conversation leaked")
             task_id = original["id"]
             restored = api("memory/tasks/" + task_id)
             assert restored["task"]["objective"]["amount"] == 3000
@@ -487,6 +503,14 @@ def memory_postgres():
             assert searches == [3000, 5000, 4000]
             assert visits == [(3000, sources[0]), (3000, sources[1]), (5000, sources[0]), (4000, sources[0])]
             assert shared["result"]["offers_verified"] == 0
+            changed = send("Ahora necesito S/ 8,000.")["taskIds"][0]
+            wait_until(lambda: api("tasks/" + changed)["status"] == "COMPLETED", "Brain task did not finish")
+            assert api("tasks/" + changed)["objective"]["amount"] == 8000
+            assert api("memory/tasks/" + changed)["task"]["parentTaskId"].replace("-", "") == task_id
+            assert send("Quiero organizar mis deudas")["agent"] == "debt"
+            debt = send("S/ 3200")["taskIds"][0]
+            wait_until(lambda: api("tasks/" + debt)["status"] == "COMPLETED", "Brain Debt did not finish")
+            assert api("tasks/" + debt)["result"]["total"] == 3200
     print("PASS PostgreSQL memory recall after both services restarted, linked Credit objective and cross-user public reuse")
 
 

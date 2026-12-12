@@ -106,3 +106,8 @@ Las instrucciones de integración, vigencia y rollback están en [Motor de memor
 - El escenario `--memory-postgres` en PostgreSQL 16.16 recuperó el resultado histórico y el presupuesto después de reiniciar Spring Boot y FastAPI, conservó el objetivo anterior al vincular otro y reutilizó evidencia pública entre dos cuentas aisladas.
 
 Quedan pendientes staging y despliegue. El SHA de la entrega local se obtiene con `git log -1 --format=%h -- ESTADO_IMPLEMENTACION_FASE_2_6.md`.
+
+## Hito 5 · Coordinación y persistencia
+Base e41ef05. Implementados agent_service/core/brain.py, registro de especialistas, API interna, BrainController, BrainActions, BrainInterpreter, BrainConversation, ActivityController y V2_13. Se reutilizan la cola, los leases y el contexto del Hito 4. No se cambió producción.
+Pasaron 68 pruebas Python, tres de BrainIntegrationTest sobre PostgreSQL 16.16 y el escenario --memory-postgres con dos cuentas, reinicio, cambio de monto y Debt. Siguiente paso, verificar las suites completas y documentar antes del commit de H5.
+Cierre H5. mvn -B -o verify con JDK 25 y destino 21, 182 pruebas aprobadas. Python 68 aprobadas. Sin bloqueos locales. Siguiente acción, integrar el dashboard Angular. Obtener el SHA con git log -1 --format=%h -- REPORTE_HITO_5_SARELA_BRAIN.md.

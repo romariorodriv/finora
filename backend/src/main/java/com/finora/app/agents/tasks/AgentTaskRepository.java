@@ -12,6 +12,12 @@ import java.util.Optional;
 import java.util.UUID;
 
 interface AgentTaskRepository extends Repository<AgentTask, UUID> {
+    @Query("""
+        select t from AgentTask t where t.owner.id = :owner and (:agent is null or t.agentType = :agent)
+        and t.status in :statuses order by t.updatedAt desc, t.id desc
+        """)
+    List<AgentTask> browse(@Param("owner") Long owner, @Param("agent") String agent,
+                           @Param("statuses") List<TaskStatus> statuses, Pageable page);
     AgentTask save(AgentTask task);
     Optional<AgentTask> findByIdAndOwner_Id(UUID id, Long userId);
     boolean existsByIdAndOwner_Id(UUID id, Long userId);

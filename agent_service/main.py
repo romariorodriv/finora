@@ -4,6 +4,7 @@ from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 from .agents.credit.discovery import discover
 from .runtime import orchestrator
+from .core.brain import Intake, Decision, interpret
 from .core.tasks import finish_summary
 from .core.worker import start_workers
 from .agents.credit.profile import FinancialProfile
@@ -106,6 +107,20 @@ class ChatRequest(BaseModel):
 @app.post("/internal/v1/credit/chat")
 async def chat(body: ChatRequest, x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
     authorized(x_sarela_agent_key)
+    reserve_slot(x_sarela_owner)
+    async with _chat_slots:
+        return await intake(body.message,body.objective)
+
+
+@app.post("/internal/v1/brain", response_model=Decision)
+async def brain(body: Intake, x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
+    authorized(x_sarela_agent_key)
+    reserve_slot(x_sarela_owner)
+    async with _chat_slots:
+        return await interpret(body, orchestrator)
+
+
+def reserve_slot(x_sarela_owner):
     if not x_sarela_owner: raise HTTPException(400,"Owner required")
     now=time.monotonic()
     for owner, (started, count) in list(_chat_limits.items()):
@@ -114,8 +129,6 @@ async def chat(body: ChatRequest, x_sarela_agent_key: str = Header(default=""), 
     if count>=6 or len(_chat_limits)>=256 and x_sarela_owner not in _chat_limits or _chat_slots.locked():
         raise HTTPException(429,"Intake busy")
     _chat_limits[x_sarela_owner]=(started,count+1)
-    async with _chat_slots:
-        return await intake(body.message,body.objective)
 
 class Followup(BaseModel):
     message: str = Field(min_length=1,max_length=500)

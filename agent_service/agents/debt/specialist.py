@@ -24,4 +24,6 @@ async def analyze(progress=None, objective=None):
 def finish(result,amount,consent):
     raise ValueError("Debt does not submit applications")
 
-debt=Agent("debt","Organizar deudas declaradas y analizar presupuesto.",analyze,finish,investigate_objective=analyze)
+debt = Agent("debt", "Organizar deudas declaradas y analizar presupuesto.", analyze, finish,
+             investigate_objective=analyze, display_name="Sarela Debt",
+             capabilities=("analyze",), requirements=("debts",))
