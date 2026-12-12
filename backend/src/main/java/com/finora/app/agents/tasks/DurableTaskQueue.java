@@ -17,6 +17,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.HexFormat;
@@ -26,6 +27,7 @@ import java.util.UUID;
 
 @Service
 public class DurableTaskQueue {
+    private static final int MAX_RESEARCH_BYTES = 1_200_000;
     private static final List<TaskStatus> ACTIVE = List.of(TaskStatus.QUEUED, TaskStatus.RUNNING);
     private final AgentTaskRepository tasks;
     private final AgentTaskRunRepository runs;
@@ -73,7 +75,8 @@ public class DurableTaskQueue {
     }
 
     public enum Outcome { SUCCEEDED, WAITING_FOR_USER, FAILED, RETRY }
-    public record Lease(UUID taskId, UUID runId, String agent, JsonNode objective, int leaseSeconds) {}
+    public record Lease(UUID taskId, UUID runId, String agent, JsonNode objective, int leaseSeconds,
+                        int attempt, long elapsedMillis, int researchRevision, JsonNode researchState) {}
     public record Completion(Outcome outcome, JsonNode result, JsonNode activity, String errorCode) {}
     public record Job(String id, String agent, String state, JsonNode objective, JsonNode activity, JsonNode result) {}
 
@@ -180,10 +183,12 @@ public class DurableTaskQueue {
                     (rs, index) -> rs.getObject(1, UUID.class));
             if (ids.isEmpty()) return null;
             var task = tasks.lockForWorker(ids.getFirst()).orElseThrow();
-            int attempt = runs.findFirstByTask_IdOrderByAttemptDesc(task.id).map(row -> row.attempt + 1).orElse(1);
+            var previous = runs.findFirstByTask_IdOrderByAttemptDesc(task.id).orElse(null);
+            int attempt = previous == null ? 1 : previous.attempt + 1;
             Instant acquiredAt = now();
             var run = new AgentTaskRun(task, attempt, acquiredAt);
             run.workerId = worker;
+            if (previous != null) run.researchState = previous.researchState;
             renew(run, acquiredAt);
             runs.save(run);
             task.activity = null;
@@ -200,6 +205,24 @@ public class DurableTaskQueue {
         requireLease(task, run, now);
         renew(run, now);
         if (activity != null) task.activity = validatedActivity(activity);
+    }
+
+    @Transactional
+    public void saveResearch(UUID taskId, UUID runId, UUID worker, UUID writeId, int revision, JsonNode state) {
+        var task = tasks.lockForWorker(taskId).orElseThrow(DurableTaskQueue::lostLease);
+        var run = workerRun(taskId, runId, worker);
+        requireLease(task, run, now());
+        if (!"credit".equals(task.agentType) || !AgentTaskService.validObject(state, MAX_RESEARCH_BYTES)
+                || state.path("version").asInt() != 1 || !state.path("budget").isObject()
+                || !(state.path("checkpoint").isNull() || state.path("checkpoint").isObject())) {
+            throw new ApiException(400, "INVALID_RESEARCH_STATE", "El estado de investigación no es válido.");
+        }
+        if (writeId.equals(run.researchWriteId) && revision == run.researchRevision - 1
+                && sameObjective(state, run.researchState)) return;
+        if (revision != run.researchRevision || writeId.equals(run.researchWriteId)) throw conflict();
+        run.researchState = state.deepCopy();
+        run.researchRevision++;
+        run.researchWriteId = writeId;
     }
 
     @Transactional
@@ -266,7 +289,17 @@ public class DurableTaskQueue {
     }
 
     private Lease lease(AgentTask task, AgentTaskRun run) {
-        return new Lease(task.id, run.id, task.agentType, task.objective.deepCopy(), leaseSeconds);
+        long elapsedMillis = 0;
+        if ("credit".equals(task.agentType)) {
+            Instant current = now();
+            for (var attempt : runs.findByTask_IdOrderByAttempt(task.id)) {
+                Instant end = attempt.finishedAt == null ? current : attempt.finishedAt;
+                if (attempt.leaseUntil != null && attempt.leaseUntil.isBefore(end)) end = attempt.leaseUntil;
+                elapsedMillis += Math.max(0, Duration.between(attempt.startedAt, end).toMillis());
+            }
+        }
+        return new Lease(task.id, run.id, task.agentType, task.objective.deepCopy(), leaseSeconds,
+                run.attempt, elapsedMillis, run.researchRevision, run.researchState);
     }
 
     private static void requireLease(AgentTask task, AgentTaskRun run, Instant now) {

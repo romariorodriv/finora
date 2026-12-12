@@ -4,16 +4,23 @@ import copy
 import math
 
 from .budget import investigation_seconds
+from .research import current_research
 
 
-async def investigate(agent, objective, report):
+async def investigate(agent, objective, report, research=None):
     if agent.investigate_objective and objective:
         work = agent.investigate_objective(report, objective)
     elif agent.investigate_with_progress:
         work = agent.investigate_with_progress(report)
     else:
         work = agent.investigate()
-    return await asyncio.wait_for(work, timeout=investigation_seconds())
+    token = current_research.set(research)
+    try:
+        remaining = research.seconds - research.elapsed_ms / 1000 if research else investigation_seconds()
+        # Give an exhausted Credit task time to assemble and save its partial result.
+        return await asyncio.wait_for(work, timeout=max(10, remaining))
+    finally:
+        current_research.reset(token)
 
 
 def finish_summary(agent, job, amount, consent, term_months=None):

@@ -32,7 +32,8 @@ public class SecurityConfig {
           a.requestMatchers("/api/auth/**", "/api/v1/auth/**", "/api/health", "/api/v1/health").permitAll();
           a.requestMatchers("/api/integrations/gmail/callback", "/api/v1/integrations/gmail/callback").permitAll();
           a.requestMatchers(org.springframework.http.HttpMethod.POST, "/internal/v1/agent-tasks/claim",
-              "/internal/v1/agent-tasks/*/runs/*/heartbeat", "/internal/v1/agent-tasks/*/runs/*/complete").permitAll();
+              "/internal/v1/agent-tasks/*/runs/*/heartbeat", "/internal/v1/agent-tasks/*/runs/*/complete",
+              "/internal/v1/agent-tasks/*/runs/*/research").permitAll();
           a.requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll();
           if (h2Console) {
             a.requestMatchers("/h2-console/**").permitAll();

@@ -52,7 +52,7 @@ async def search(query):
     if not configured():
         raise RuntimeError("SEARCH_NOT_CONFIGURED")
     budget = current_budget.get()
-    ticket = budget.reserve("search") if budget else None
+    ticket = await budget.authorize("search") if budget else None
     if budget and ticket is None:
         raise RuntimeError("AI_BUDGET_EXHAUSTED")
     started = monotonic()
@@ -73,5 +73,5 @@ async def search(query):
         raise RuntimeError(status) from None
     finally:
         if budget:
-            budget.finish(ticket, kind="search", model=model, status=status, tools=["web_search"],
+            await budget.settle(ticket, kind="search", model=model, status=status, tools=["web_search"],
                           elapsed_ms=round((monotonic() - started) * 1000), **usage)

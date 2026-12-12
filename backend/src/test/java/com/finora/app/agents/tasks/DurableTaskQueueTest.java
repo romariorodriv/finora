@@ -153,6 +153,47 @@ class DurableTaskQueueTest {
     }
 
     @Test
+    void researchWritesAreVersionedAndSurviveLeaseReplacement() throws Exception {
+        var owner = user();
+        var job = queue.enqueue(owner, "credit", objective(1309), "research-checkpoint-test");
+        UUID worker = UUID.randomUUID();
+        var lease = queue.claim(worker, List.of("credit"));
+        assertNotNull(lease);
+        assertNull(lease.researchState());
+        var state = json.createObjectNode().put("version", 1);
+        state.putObject("checkpoint").put("stage", "inspect_public_evidence");
+        state.putObject("budget").put("reserved_tokens", 4000);
+        UUID write = UUID.randomUUID();
+        queue.saveResearch(lease.taskId(), lease.runId(), worker, write, 0, state);
+        queue.saveResearch(lease.taskId(), lease.runId(), worker, write, 0, state);
+        assertStatus(409, () -> queue.saveResearch(lease.taskId(), lease.runId(), worker, UUID.randomUUID(), 0, state));
+        assertStatus(409, () -> queue.saveResearch(lease.taskId(), lease.runId(), UUID.randomUUID(), write, 1, state));
+        assertEquals(1, queue.claim(worker, List.of("credit")).researchRevision());
+        jdbc.update("""
+                UPDATE agent_task_runs SET started_at = ?, lease_until = ?
+                WHERE id = ?
+                """, Timestamp.from(Instant.now().minusSeconds(10)), Timestamp.from(Instant.now().minusSeconds(2)),
+                lease.runId());
+        assertStatus(409, () -> queue.saveResearch(lease.taskId(), lease.runId(), worker, write, 0, state));
+        UUID replacement = UUID.randomUUID();
+        assertNull(queue.claim(replacement, List.of("credit")));
+        jdbc.update("UPDATE agent_tasks SET available_at = ? WHERE id = ?", past(), lease.taskId());
+        var fresh = queue.claim(replacement, List.of("credit"));
+        assertNotNull(fresh);
+        assertEquals(2, fresh.attempt());
+        assertTrue(fresh.elapsedMillis() >= 7000);
+        assertEquals(0, fresh.researchRevision());
+        assertEquals(state, fresh.researchState());
+        var request = post("/internal/v1/agent-tasks/{task}/runs/{run}/research", fresh.taskId(), fresh.runId())
+                .contentType("application/json").content(json.createObjectNode().put("worker", replacement.toString())
+                        .put("writeId", UUID.randomUUID().toString()).put("revision", 0).set("state", state).toString());
+        mvc.perform(request).andExpect(status().isUnauthorized());
+        mvc.perform(request.header("X-Sarela-Task-Key", "test-worker-only")).andExpect(status().isNoContent());
+        queue.cancel(owner, "credit", job.id());
+        assertStatus(409, () -> queue.saveResearch(fresh.taskId(), fresh.runId(), replacement, UUID.randomUUID(), 1, state));
+    }
+
+    @Test
     void requiresDedicatedCredentialAtInternalEndpoints() throws Exception {
         String body = "{\"worker\":\"" + UUID.randomUUID() + "\",\"agents\":[\"unused\"]}";
         var request = post("/internal/v1/agent-tasks/claim").contentType("application/json").content(body);

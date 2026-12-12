@@ -62,4 +62,27 @@ El worker ejecuta con semántica de **al menos una vez**. Una lectura externa qu
 
 Hitos completados · 1 y 2. Base del Hito 2 · `52e6b80`. El SHA de esta entrega se obtiene con `git log -1 --format=%h -- ESTADO_IMPLEMENTACION_FASE_2_6.md`.
 
-La siguiente acción, cuando se solicite el Hito 3, será incorporar checkpoints y presupuesto persistente al intento vigente.
+## Hito 3 · Checkpoints y presupuestos persistentes
+
+La migración `backend/sql/V2_11__agent_task_checkpoints.sql` añade un estado versionado a los intentos existentes. Spring Boot confirma escrituras bajo el bloqueo de la tarea y comprueba el worker, el intento, la vigencia del lease y la revisión. Un reenvío de la última escritura con el mismo identificador y contenido se confirma sin incrementar la revisión. El siguiente intento recibe el último estado confirmado junto con el objetivo original y el tiempo acumulado de ejecución. El esquema admite tareas anteriores a esta migración con estado de investigación vacío.
+
+Credit guarda las consultas y referencias por tanda, los candidatos antes de navegar, la evidencia y los formularios después de cada inspección, y el resultado antes de finalizar la tarea. El plan conserva las acciones pendientes y los datos ya revisados. Si se interrumpe una tanda de búsqueda o una inspección antes de su confirmación, esa unidad de trabajo puede repetirse. El navegador abre contextos nuevos para las inspecciones pendientes. Los checkpoints contienen datos JSON y se eliminan con su tarea mediante las claves foráneas existentes. Debt continúa usando la misma cola persistente y `application-execute` sigue deshabilitado.
+
+FastAPI confirma la reserva antes de cada llamada al proveedor y registra el consumo al terminar. En un intento de reemplazo, las reservas pendientes se convierten en llamadas interrumpidas y su estimación se descuenta del presupuesto. El límite de llamadas y los límites operativos de tokens, búsquedas y tiempo se conservan. El saldo de tokens utiliza las cifras reportadas cuando existen y las reservas en los demás casos. El proveedor puede reportar más tokens que los estimados. El costo se estima con tarifas configuradas y figura como no disponible cuando hay consumo incierto o faltan tarifas o dimensiones de uso. El tiempo incluye los intervalos de ejecución hasta el fin de cada intento o la expiración de su lease y excluye la espera en cola. La recuperación sigue sujeta al máximo de intentos.
+
+### Verificación local
+
+- Python con `python -B -m unittest discover -t . -s agent_service`. 63 pruebas que incluyen reservas concurrentes, pérdida de respuesta, recuperación de evidencia, consumo pendiente y reenvío del resultado.
+- Java con `mvn -B -o verify`. 174 pruebas y JAR generado.
+- PostgreSQL 17.4 desechable con V2_9, V2_10 y V2_11 aplicadas y `ddl-auto=validate`. 10 pruebas de `AgentTaskServiceTest` y `DurableTaskQueueTest`. V2_11 se aplicó dos veces y se comprobó la recuperación de estado, el rechazo de escrituras de intentos vencidos y cancelados y la idempotencia.
+- Angular con 75 pruebas en Chrome Headless, compilación de producción y validaciones de SEO y prerender.
+- `python -B frontend/scripts/test-credit-integration.py` en Chromium y con `--webkit` en WebKit móvil. El escenario de Credit interrumpe FastAPI tras confirmar una inspección y una reserva. El intento siguiente conserva esa evidencia y contabiliza la reserva sin repetir la búsqueda ni la inspección confirmada.
+
+### Aplicación en staging y rollback
+
+1. Respaldar PostgreSQL antes de migrar, por ejemplo con `pg_dump --format=custom --file=sarela-pre-hito3.dump` usando la conexión de staging. Verificar que el respaldo se puede leer con `pg_restore --list sarela-pre-hito3.dump`.
+2. Dejar terminar el trabajo activo antes de detener los workers de FastAPI. Aplicar V2_11 después de V2_10 con `psql -X -v ON_ERROR_STOP=1 -f backend/sql/V2_11__agent_task_checkpoints.sql`. Iniciar Spring Boot con `ddl-auto=validate` y después FastAPI con la misma credencial interna del Hito 2.
+3. Validar en staging que el resultado de Credit se guarda después de reiniciar un worker y comprobar la cancelación. Los parámetros de Lightsail y la configuración de Angular, S3 y CloudFront pueden conservarse para este hito.
+4. Para revertir, detener los workers y volver a desplegar juntos Spring Boot y FastAPI del Hito 2. Conservar las columnas aditivas. La pareja del Hito 2 volverá a investigar desde el objetivo cuando recupere una tarea. Reservar la restauración del respaldo para una recuperación de base de datos, ya que revertiría también escrituras posteriores al respaldo.
+
+Hitos completados · 1, 2 y 3. Base del Hito 3 · `a2032b1`. El SHA de la entrega se obtiene con `git log -1 --format=%h -- ESTADO_IMPLEMENTACION_FASE_2_6.md`. Queda pendiente la validación en staging sobre PostgreSQL 16 y el despliegue del Hito 3.

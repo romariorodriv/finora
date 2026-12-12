@@ -11,6 +11,11 @@ from .budget import integer_env
 
 logger = logging.getLogger(__name__)
 current_budget = ContextVar("research_budget", default=None)
+current_research = ContextVar("durable_research", default=None)
+
+
+class ResearchPersistenceError(RuntimeError):
+    """The active attempt cannot confirm its durable state."""
 
 
 @dataclass
@@ -72,6 +77,7 @@ class UsageBudget:
     calls: int = field(default_factory=lambda: integer_env("SARELA_RESEARCH_CALLS", 32, 1, 120))
     records: list = field(default_factory=list)
     pending: dict = field(default_factory=dict)
+    next_ticket: int = 1
 
     def reserve(self, kind):
         estimate = (integer_env("SARELA_SEARCH_TOKEN_RESERVE", 11000, 1000, 80000) if kind == "search"
@@ -79,7 +85,8 @@ class UsageBudget:
         used = sum(row.get("total_tokens", row["reserved_tokens"]) for row in self.records)
         if len(self.records) + len(self.pending) >= self.calls or used + sum(self.pending.values()) + estimate > self.tokens:
             return None
-        ticket = len(self.records) + len(self.pending) + 1
+        ticket = self.next_ticket
+        self.next_ticket += 1
         self.pending[ticket] = estimate
         return ticket
 
@@ -87,6 +94,12 @@ class UsageBudget:
         row.update(call_id=ticket, reserved_tokens=self.pending.pop(ticket))
         self.records.append(row)
         logger.info("research_usage id=%s %s", self.id, row)
+
+    async def authorize(self, kind):
+        return self.reserve(kind)
+
+    async def settle(self, ticket, **row):
+        self.finish(ticket, **row)
 
     def snapshot(self):
         return {"id": self.id, "token_limit": self.tokens, "call_limit": self.calls,

@@ -1,8 +1,11 @@
 package com.finora.app.agents.tasks;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.*;
 import org.hibernate.annotations.OnDelete;
 import org.hibernate.annotations.OnDeleteAction;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -30,6 +33,11 @@ class AgentTaskRun {
     String errorCode;
     @Column(length = 64)
     String completionDigest;
+    @JdbcTypeCode(SqlTypes.JSON)
+    JsonNode researchState;
+    @Column(nullable = false)
+    int researchRevision;
+    UUID researchWriteId;
 
     protected AgentTaskRun() {}
 

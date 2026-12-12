@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from ...tools.web_search import search
 from ...core.budget import market_seconds, search_budget
 from ...core.guardrails import public_citation
-from ...core.research import current_budget
+from ...core.research import ResearchPersistenceError, current_budget
 from .directory import identity
 
 logger = logging.getLogger(__name__)
@@ -28,7 +28,8 @@ def plan_candidates(leads, objective):
         try:
             url = public_citation(lead.get("url"))
         except ValueError as exc:
-            reason = "UNSUPPORTED_QUERY" if str(exc) == "UNSUPPORTED_QUERY" else "DESTINATION_REJECTED"
+            reason = lead.get("destination_status") or (
+                "UNSUPPORTED_QUERY" if str(exc) == "UNSUPPORTED_QUERY" else "DESTINATION_REJECTED")
             rejected[reason] += 1
             lead["destination_status"] = reason
             continue
@@ -122,6 +123,8 @@ async def research_market(objective, *, lookup=search, seconds=None, max_request
         rows = []
         try:
             rows = await asyncio.wait_for(lookup(query), timeout=min(21,remaining))
+        except ResearchPersistenceError:
+            raise
         except Exception as exc:
             code = str(exc)
             reason = (code if code in {"SEARCH_NOT_CONFIGURED", "SEARCH_PROVIDER_UNAVAILABLE", "SEARCH_TIMEOUT",

@@ -25,6 +25,7 @@ import uvicorn
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from agent_service.main import app
+from agent_service.core.research import current_budget
 from agent_service.tools import browser as browser_module
 
 
@@ -185,6 +186,64 @@ def durable_debt(endpoint, origin, session, task_id=None):
     print("PASS persisted debt completed after the submitting connection closed and FastAPI restarted")
 
 
+def recover_credit(stack, endpoint, origin, session, agent_port):
+    url = endpoint + "/api/v1/agents/credit/jobs"
+    headers = {"Cookie": f"sarela_session={session}", "Origin": origin, "Content-Type": "application/json",
+               "Idempotency-Key": "durable-credit-checkpoint"}
+    body = json.dumps({"amount": 2500, "purpose": "housing", "research_only": True}).encode()
+    with urlopen(Request(url, data=body, headers=headers), timeout=5) as response:
+        job = json.load(response)
+    first = "https://one.example/prestamo"
+    second = "https://two.example/prestamo"
+    confirmed = threading.Event()
+    inspected = []
+    searches = []
+
+    async def market(_objective, **_options):
+        searches.append(True)
+        budget = current_budget.get()
+        ticket = await budget.authorize("search")
+        await budget.settle(ticket, kind="search", total_tokens=1234)
+        return {"leads": [{"url": first}, {"url": second}], "search_requests": 1,
+                "stop_reason": "FINISHED", "refinement_stop_reason": "SATURATION"}
+
+    async def inspect(source, _objective):
+        inspected.append(source)
+        if source == second and not confirmed.is_set():
+            budget = current_budget.get()
+            while not (budget.checkpoint or {}).get("visited"):
+                await asyncio.sleep(0.02)
+            assert await budget.authorize("model")
+            confirmed.set()
+            await asyncio.Future()
+        return {"url": source, "status": "CHANNEL_REVIEW_REQUIRED", "fields": [], "observed_forms": [],
+                "navigation": {"stop_reason": "FINISHED", "errors": [], "page_urls": [source],
+                               "domains_visited": 1, "pages_inspected": 1},
+                "public_evidence": [{"kind": "amount", "source": source, "text": "Desde S/ 1000"}]}
+
+    with patch("agent_service.agents.credit.discovery.research_market", market), \
+         patch("agent_service.agents.credit.discovery.inspect", inspect):
+        with agent(agent_port):
+            wait_until(confirmed.is_set, "Credit did not persist evidence and a pending reservation")
+        stack.enter_context(agent(agent_port))
+
+        def completed():
+            with urlopen(Request(url + "/" + job["id"], headers=headers), timeout=5) as response:
+                snapshot = json.load(response)
+            if snapshot["state"] == "COMPLETED":
+                usage = snapshot["result"]["research_usage"]
+                assert usage["attempt"] == 2 and usage["calls"] == 2
+                assert usage["reported_tokens"] == 1234 and usage["interrupted_calls"] == 1
+                assert snapshot["result"]["browser_metrics"]["pages_inspected"] == 2
+                return True
+            assert snapshot["state"] in {"QUEUED", "INVESTIGATING"}, snapshot["state"]
+            return False
+
+        wait_until(completed, "Replacement worker did not finish the checkpointed Credit investigation")
+    assert len(searches) == 1 and inspected == [first, second, second], inspected
+    print("PASS Credit resumed after FastAPI restarted, retaining inspected evidence and provider usage")
+
+
 def browse(origin, endpoint, session, *, webkit=False):
     api = "https://api.sarelaapp.com"
     started = []
@@ -306,8 +365,8 @@ def main():
 
         with patch("agent_service.core.worker.investigate", pause_specialist), agent(agent_port):
             wait_until(leased.is_set, "First worker did not acquire the detached task")
+        recover_credit(stack, endpoint, origin, session, agent_port)
         browser_module._shared = FixtureBrowser(resolve=lambda _host: ["93.184.216.34"], fetch=transport, sandbox=False)
-        stack.enter_context(agent(agent_port))
         durable_debt(endpoint, origin, session, task_id)
         smoke_api(endpoint, origin, session)
         browse(origin, endpoint, session, webkit="--webkit" in sys.argv[1:])

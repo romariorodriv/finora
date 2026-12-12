@@ -10,16 +10,22 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 from uuid import uuid4
 
 from .budget import integer_env
+from .checkpoints import DurableResearch
+from .research import ResearchPersistenceError
 from .tasks import investigate
 
 logger = logging.getLogger(__name__)
 
 
-class LeaseLost(Exception):
+class LeaseLost(ResearchPersistenceError):
     pass
 
 
 class QueueUnavailable(Exception):
+    pass
+
+
+class InvalidResearchState(ResearchPersistenceError):
     pass
 
 
@@ -46,10 +52,15 @@ class QueueClient:
             with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=3) as reply:
                 if reply.status == 204:
                     return None
-                return json.loads(reply.read(131072))
+                data = reply.read(2_000_001)
+                if len(data) > 2_000_000:
+                    raise QueueUnavailable
+                return json.loads(data)
         except HTTPError as exc:
             if exc.code == 409:
                 raise LeaseLost from None
+            if exc.code == 400 and path.endswith("/research"):
+                raise InvalidResearchState from None
             raise QueueUnavailable from None
         except (URLError, OSError, ValueError):
             raise QueueUnavailable from None
@@ -62,6 +73,7 @@ class QueueClient:
 
 
 async def execute_lease(client, registry, worker, lease):
+    started = monotonic()
     route = f"/{lease['taskId']}/runs/{lease['runId']}"
     seconds = lease["leaseSeconds"]
     objective = lease["objective"]
@@ -101,7 +113,19 @@ async def execute_lease(client, registry, worker, lease):
 
     async def run():
         try:
-            result = await investigate(registry.get(lease["agent"]), objective, report)
+            research = None
+            if lease["agent"] == "credit":
+                research = DurableResearch(lease, save_research, started)
+                await research.save(research.checkpoint)
+            result = await investigate(registry.get(lease["agent"]), objective, report, research)
+            if research:
+                research.ensure_writable()
+        except LeaseLost:
+            return None
+        except InvalidResearchState:
+            return {"outcome": "FAILED", "errorCode": "INVALID_RESEARCH_STATE"}
+        except ResearchPersistenceError:
+            return {"outcome": "RETRY", "errorCode": "CHECKPOINT_UNAVAILABLE"}
         except TimeoutError:
             return {"outcome": "RETRY", "errorCode": "INVESTIGATION_TIMEOUT"}
         except Exception:
@@ -113,13 +137,28 @@ async def execute_lease(client, registry, worker, lease):
             return {"outcome": "FAILED", "result": result, "errorCode": "NO_PUBLIC_EVIDENCE"}
         return {"outcome": "SUCCEEDED" if objective.get("research_only") else "WAITING_FOR_USER", "result": result}
 
+    async def save_research(revision, state):
+        body = {"worker": worker, "writeId": str(uuid4()), "revision": revision, "state": state}
+        for _ in range(2):
+            try:
+                await client.post(route + "/research", body)
+                return
+            except QueueUnavailable:
+                continue
+            except (TypeError, ValueError):
+                raise InvalidResearchState from None
+        raise ResearchPersistenceError("Checkpoint unavailable")
+
     action = asyncio.create_task(run())
     heartbeat = asyncio.create_task(maintain())
     try:
         await asyncio.wait({action, heartbeat}, return_when=asyncio.FIRST_COMPLETED)
         if heartbeat.done() or monotonic() >= deadline:
             return
-        outcome = {"worker": worker, "activity": dict(activity), **action.result()}
+        result = action.result()
+        if result is None:
+            return
+        outcome = {"worker": worker, "activity": dict(activity), **result}
     finally:
         for task in (action, heartbeat):
             if not task.done():

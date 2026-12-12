@@ -3,6 +3,7 @@ package com.finora.app.agents.tasks;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.finora.app.shared.error.ApiException;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -30,6 +31,8 @@ class AgentTaskWorkerController {
     record Claim(@NotNull UUID worker, @NotNull @Size(min = 1, max = 32)
                  List<@NotNull @Pattern(regexp = "[a-z][a-z0-9_-]{0,39}") String> agents) {}
     record Heartbeat(@NotNull UUID worker, JsonNode activity) {}
+    record SaveResearch(@NotNull UUID worker, @NotNull UUID writeId, @Min(0) int revision,
+                        @NotNull JsonNode state) {}
     record Complete(@NotNull UUID worker, @NotNull DurableTaskQueue.Outcome outcome,
                     JsonNode result, JsonNode activity, @Pattern(regexp = "[A-Z][A-Z0-9_]{0,39}") String errorCode) {}
 
@@ -56,6 +59,15 @@ class AgentTaskWorkerController {
         authorize(supplied);
         queue.complete(task, run, body.worker(),
                 new DurableTaskQueue.Completion(body.outcome(), body.result(), body.activity(), body.errorCode()));
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{task}/runs/{run}/research")
+    ResponseEntity<Void> saveResearch(@RequestHeader(value = "X-Sarela-Task-Key", defaultValue = "") String supplied,
+                                      @PathVariable UUID task, @PathVariable UUID run,
+                                      @Valid @RequestBody SaveResearch body) {
+        authorize(supplied);
+        queue.saveResearch(task, run, body.worker(), body.writeId(), body.revision(), body.state());
         return ResponseEntity.noContent().build();
     }
 

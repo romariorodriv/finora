@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from time import monotonic
 from urllib.error import URLError
 from . import llm
-from .research import current_budget
+from .research import ResearchPersistenceError, current_budget
 
 @dataclass
 class RunResult:
@@ -40,7 +40,7 @@ async def run_loop(instructions, context, registry, *, model=None, max_steps=2, 
         useful_steps = 0
         while useful_steps < max_steps:
             phase = "model"
-            ticket = budget.reserve("model") if budget else None
+            ticket = await budget.authorize("model") if budget else None
             if budget and ticket is None:
                 return "AI_BUDGET_EXHAUSTED"
             telemetry["calls"] += 1
@@ -66,7 +66,7 @@ async def run_loop(instructions, context, registry, *, model=None, max_steps=2, 
                     status = "MODEL_API_ERROR"
                 calls = decision.get("tool_calls") or []
                 if budget:
-                    budget.finish(ticket, kind="model", model=decision.get("_model", model), status=status,
+                    await budget.settle(ticket, kind="model", model=decision.get("_model", model), status=status,
                                   elapsed_ms=round((monotonic() - started) * 1000),
                                   context_bytes=context_bytes,
                                   tools=[name for name in sorted(authorized)
@@ -134,6 +134,8 @@ async def run_loop(instructions, context, registry, *, model=None, max_steps=2, 
         status=await asyncio.wait_for(execute(),timeout=timeout)
     except asyncio.TimeoutError:
         status="MODEL_TIMEOUT" if phase == "model" else "TIME_LIMIT"
+    except ResearchPersistenceError:
+        raise
     except Exception:
         status="TOOL_EXECUTION_ERROR"
     telemetry["fallback"] = status in {"MODEL_TIMEOUT", "MODEL_API_ERROR"} and not telemetry["executed"]

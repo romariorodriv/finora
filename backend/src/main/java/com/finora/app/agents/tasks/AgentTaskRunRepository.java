@@ -12,5 +12,6 @@ interface AgentTaskRunRepository extends Repository<AgentTaskRun, UUID> {
     Optional<AgentTaskRun> findFirstByTask_IdAndTask_Owner_IdOrderByAttemptDesc(UUID taskId, Long userId);
     List<AgentTaskRun> findByTask_IdAndTask_Owner_IdOrderByAttemptDesc(UUID taskId, Long userId, Pageable page);
     Optional<AgentTaskRun> findFirstByTask_IdOrderByAttemptDesc(UUID taskId);
+    List<AgentTaskRun> findByTask_IdOrderByAttempt(UUID taskId);
     Optional<AgentTaskRun> findByIdAndTask_IdAndWorkerId(UUID id, UUID taskId, UUID workerId);
 }
