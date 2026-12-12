@@ -23,6 +23,7 @@ import java.time.OffsetDateTime;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -37,11 +38,14 @@ public class DurableTaskQueue {
     private final NamedParameterJdbcTemplate sql;
     private final TransactionTemplate transactions;
     private final ObjectMapper json;
+    private final AgentMemoryService memory;
+    private final PublicKnowledgeService knowledge;
     private final boolean postgres;
     private final int globalLimit, ownerLimit, leaseSeconds, maxAttempts, retrySeconds, maxRetrySeconds;
 
     DurableTaskQueue(AgentTaskRepository tasks, AgentTaskRunRepository runs, AgentTaskEventRepository events,
                      UserRepository users, JdbcTemplate jdbc, PlatformTransactionManager transactions, ObjectMapper json,
+                     AgentMemoryService memory, PublicKnowledgeService knowledge,
                      @Value("${SARELA_TASK_GLOBAL_CONCURRENCY:1}") int globalLimit,
                      @Value("${SARELA_TASK_USER_CONCURRENCY:1}") int ownerLimit,
                      @Value("${SARELA_TASK_LEASE_SECONDS:30}") int leaseSeconds,
@@ -61,6 +65,8 @@ public class DurableTaskQueue {
         this.sql = new NamedParameterJdbcTemplate(jdbc);
         this.transactions = new TransactionTemplate(transactions);
         this.json = json;
+        this.memory = memory;
+        this.knowledge = knowledge;
         this.globalLimit = globalLimit;
         this.ownerLimit = ownerLimit;
         this.leaseSeconds = leaseSeconds;
@@ -78,10 +84,16 @@ public class DurableTaskQueue {
     public record Lease(UUID taskId, UUID runId, String agent, JsonNode objective, int leaseSeconds,
                         int attempt, long elapsedMillis, int researchRevision, JsonNode researchState) {}
     public record Completion(Outcome outcome, JsonNode result, JsonNode activity, String errorCode) {}
-    public record Job(String id, String agent, String state, JsonNode objective, JsonNode activity, JsonNode result) {}
+    public record Job(String id, String agent, String state, JsonNode objective, JsonNode activity, JsonNode result,
+                      UUID parentTaskId) {}
 
     @Transactional
     public Job enqueue(Authentication auth, String agent, JsonNode objective, String key) {
+        return enqueue(auth, agent, objective, key, null);
+    }
+
+    @Transactional
+    public Job enqueue(Authentication auth, String agent, JsonNode objective, String key, UUID parent) {
         Long owner = AgentTaskService.owner(auth);
         if (!agent.matches("[a-z][a-z0-9_-]{0,39}") || !AgentTaskService.validObject(objective, 16_384)
                 || objective.isEmpty() || (key != null && !key.matches("[A-Za-z0-9._:-]{1,128}"))) {
@@ -91,21 +103,25 @@ public class DurableTaskQueue {
         if (key != null) {
             var previous = tasks.findByOwner_IdAndAgentTypeAndIdempotencyKey(owner, agent, key);
             if (previous.isPresent()) {
-                if (!sameObjective(previous.get().objective, objective)) {
+                if (!sameObjective(previous.get().objective, objective) || !Objects.equals(parent, previous.get().parentTaskId)) {
                     throw new ApiException(409, "TASK_KEY_CONFLICT", "El identificador ya se usó con otro objetivo.");
                 }
                 return job(previous.get());
             }
         }
+        if (parent != null && tasks.findByIdAndOwner_Id(parent, owner).filter(source ->
+                agent.equals(source.agentType) && !source.memoryExcluded &&
+                        (source.result != null || source.status.isTerminal())).isEmpty()) throw AgentTaskService.notFound();
         var active = tasks.findByOwner_IdAndAvailableAtIsNotNullAndStatusIn(owner, ACTIVE);
         if (key == null) {
             for (var existing : active) {
-                if (existing.agentType.equals(agent) && sameObjective(existing.objective, objective)) return job(existing);
+                if (existing.agentType.equals(agent) && Objects.equals(parent, existing.parentTaskId)
+                        && sameObjective(existing.objective, objective)) return job(existing);
             }
         }
         if (active.size() >= 8) throw new ApiException(429, "TASK_QUEUE_FULL", "Tienes demasiadas tareas pendientes.");
         Instant now = now();
-        var task = new AgentTask(user, agent, objective, (short) 0, null, now);
+        var task = new AgentTask(user, agent, objective, (short) 0, parent, now);
         task.availableAt = now;
         task.idempotencyKey = key;
         tasks.save(task);
@@ -226,6 +242,15 @@ public class DurableTaskQueue {
     }
 
     @Transactional
+    public AgentMemoryService.Context memoryContext(UUID taskId, UUID runId, UUID worker) {
+        var task = tasks.lockForWorker(taskId).orElseThrow(DurableTaskQueue::lostLease);
+        var run = workerRun(taskId, runId, worker);
+        Instant now = now();
+        requireLease(task, run, now);
+        return memory.forTask(task, now);
+    }
+
+    @Transactional
     public void complete(UUID taskId, UUID runId, UUID worker, Completion completion) {
         var task = tasks.lockForWorker(taskId).orElseThrow(DurableTaskQueue::lostLease);
         var run = workerRun(taskId, runId, worker);
@@ -238,6 +263,11 @@ public class DurableTaskQueue {
             throw new ApiException(400, "INVALID_TASK_RESULT", "El resultado no tiene un formato válido.");
         }
         task.activity = validatedActivity(completion.activity());
+        if ("credit".equals(task.agentType) && completion.outcome() != Outcome.RETRY && run.researchState != null) {
+            // Only the final, fenced checkpoint can contribute observed public facts.
+            JsonNode observed = run.researchState.path("checkpoint").path("result");
+            if (observed.isObject()) knowledge.publish(observed, now, postgres);
+        }
         run.completionDigest = digest;
         switch (completion.outcome()) {
             case SUCCEEDED -> end(task, run, TaskStatus.COMPLETED, result, null, now);
@@ -333,7 +363,7 @@ public class DurableTaskQueue {
         };
         return new Job(task.id.toString().replace("-", ""), task.agentType, state, task.objective.deepCopy(),
                 task.activity == null ? json.createObjectNode() : task.activity.deepCopy(),
-                task.result == null ? null : task.result.deepCopy());
+                task.result == null ? null : task.result.deepCopy(), task.parentTaskId);
     }
 
     private Instant now() {

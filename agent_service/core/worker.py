@@ -114,10 +114,17 @@ async def execute_lease(client, registry, worker, lease):
     async def run():
         try:
             research = None
+            memory = None
             if lease["agent"] == "credit":
                 research = DurableResearch(lease, save_research, started)
                 await research.save(research.checkpoint)
-            result = await investigate(registry.get(lease["agent"]), objective, report, research)
+                context_started = monotonic()
+                try:
+                    memory = await client.post(route + "/context", {"worker": worker}) or {}
+                    memory["recovery_ms"] = round((monotonic() - context_started) * 1000)
+                except QueueUnavailable:
+                    logger.info("Task memory context unavailable")
+            result = await investigate(registry.get(lease["agent"]), objective, report, research, memory)
             if research:
                 research.ensure_writable()
         except LeaseLost:

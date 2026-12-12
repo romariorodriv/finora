@@ -48,6 +48,8 @@ class AgentTask {
     String idempotencyKey;
     @JdbcTypeCode(SqlTypes.JSON)
     JsonNode activity;
+    @Column(nullable = false)
+    boolean memoryExcluded;
 
     protected AgentTask() {}
 

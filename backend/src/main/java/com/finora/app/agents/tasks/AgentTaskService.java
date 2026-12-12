@@ -145,6 +145,14 @@ public class AgentTaskService {
         return new ApiException(404, "TASK_NOT_FOUND", "No se encontró la tarea.");
     }
 
+    public static UUID taskReference(String value) {
+        if (value != null && value.matches("(?i)[0-9a-f]{32}")) {
+            value = value.replaceFirst("(.{8})(.{4})(.{4})(.{4})(.{12})", "$1-$2-$3-$4-$5");
+        }
+        if (value == null || !value.matches("(?i)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")) throw notFound();
+        return UUID.fromString(value);
+    }
+
     private static PageRequest page(int page, int size) {
         if (page < 0 || size < 1 || size > 100 || (long) page * size > Integer.MAX_VALUE) {
             throw new ApiException(400, "INVALID_TASK_PAGE", "La página solicitada no es válida.");

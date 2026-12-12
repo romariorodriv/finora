@@ -31,6 +31,7 @@ class AgentTaskWorkerController {
     record Claim(@NotNull UUID worker, @NotNull @Size(min = 1, max = 32)
                  List<@NotNull @Pattern(regexp = "[a-z][a-z0-9_-]{0,39}") String> agents) {}
     record Heartbeat(@NotNull UUID worker, JsonNode activity) {}
+    record ContextRequest(@NotNull UUID worker) {}
     record SaveResearch(@NotNull UUID worker, @NotNull UUID writeId, @Min(0) int revision,
                         @NotNull JsonNode state) {}
     record Complete(@NotNull UUID worker, @NotNull DurableTaskQueue.Outcome outcome,
@@ -69,6 +70,14 @@ class AgentTaskWorkerController {
         authorize(supplied);
         queue.saveResearch(task, run, body.worker(), body.writeId(), body.revision(), body.state());
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{task}/runs/{run}/context")
+    ResponseEntity<AgentMemoryService.Context> memoryContext(
+            @RequestHeader(value = "X-Sarela-Task-Key", defaultValue = "") String supplied,
+            @PathVariable UUID task, @PathVariable UUID run, @Valid @RequestBody ContextRequest body) {
+        authorize(supplied);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(queue.memoryContext(task, run, body.worker()));
     }
 
     private void authorize(String supplied) {

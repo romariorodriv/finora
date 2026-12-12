@@ -1,13 +1,14 @@
 """Production Angular build + loopback Java/H2 + real FastAPI with synthetic web/model fixtures."""
 import asyncio
 from contextlib import ExitStack, contextmanager
-from datetime import date
+from datetime import date, datetime, timezone
 from functools import partial
 import hashlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import socket
 import subprocess
@@ -16,6 +17,7 @@ import tempfile
 import threading
 import time
 from urllib.parse import urlsplit
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from unittest.mock import patch
 
@@ -80,7 +82,7 @@ def agent(port):
 
 
 @contextmanager
-def java(origin, agent_url, key, worker_key, session, port):
+def java(origin, agent_url, key, worker_key, session, port, *, postgres=None, memory_users=(), seed_data=True):
     jar = ROOT / "backend/target/finora-mvp-0.1.0.jar"
     if not jar.is_file():
         raise RuntimeError("Package backend before running integration")
@@ -88,13 +90,22 @@ def java(origin, agent_url, key, worker_key, session, port):
     with tempfile.TemporaryDirectory(prefix="sarela-credit-it-") as directory:
         seed = Path(directory) / "seed.sql"
         digest = hashlib.sha256(session.encode()).hexdigest()
-        seed.write_text(
+        default_seed = (
             "INSERT INTO app_users(id,name,email,password_hash,role,created_at) "
             "VALUES (101,'QA Credit','qa-credit@example.invalid','unused','USER',CURRENT_TIMESTAMP);\n"
             "INSERT INTO account_sessions(token_hash,user_id,expires_at,created_at) "
-            f"VALUES ('{digest}',101,TIMESTAMP '2099-01-01 00:00:00',CURRENT_TIMESTAMP);\n",
-            encoding="utf-8",
+            f"VALUES ('{digest}',101,TIMESTAMP '2099-01-01 00:00:00',CURRENT_TIMESTAMP);\n"
         )
+        fixture_seed = []
+        for user_id, token in memory_users:
+            token_hash = hashlib.sha256(token.encode()).hexdigest()
+            fixture_seed.extend((
+                "INSERT INTO app_users(id,name,email,password_hash,role,created_at) "
+                f"VALUES ({user_id},'QA Memory','memory-{user_id}@example.invalid','unused','USER',CURRENT_TIMESTAMP);",
+                "INSERT INTO account_sessions(token_hash,user_id,expires_at,created_at) "
+                f"VALUES ('{token_hash}',{user_id},TIMESTAMP '2099-01-01 00:00:00',CURRENT_TIMESTAMP);",
+            ))
+        seed.write_text("\n".join(fixture_seed) if memory_users else default_seed, encoding="utf-8")
         settings = {
             "SERVER_ADDRESS": "127.0.0.1", "SERVER_PORT": str(port), "SPRING_PROFILES_ACTIVE": "",
             "SPRING_DATASOURCE_URL": "jdbc:h2:mem:sarela-credit-it;MODE=PostgreSQL",
@@ -109,6 +120,10 @@ def java(origin, agent_url, key, worker_key, session, port):
             "SARELA_TASK_LEASE_SECONDS": "6", "SARELA_TASK_RETRY_SECONDS": "1",
             "JWT_SECRET": secrets.token_hex(32), "TOKEN_ENCRYPTION_KEY": secrets.token_hex(32),
         }
+        if postgres:
+            settings.update(postgres)
+            settings["SPRING_JPA_HIBERNATE_DDL_AUTO"] = "validate"
+            settings["SPRING_SQL_INIT_MODE"] = "always" if seed_data else "never"
         # Supply only system process settings and the synthetic test configuration.
         system = {name: os.environ[name] for name in ("PATH", "SystemRoot", "TEMP", "TMP", "HOME") if name in os.environ}
         executable = str(Path(os.environ["JAVA_HOME"]) / "bin/java") if "JAVA_HOME" in os.environ else "java"
@@ -372,5 +387,111 @@ def main():
         browse(origin, endpoint, session, webkit="--webkit" in sys.argv[1:])
 
 
+def memory_postgres():
+    jdbc = os.environ["SARELA_QA_DATABASE_URL"]
+    if not re.fullmatch(r"jdbc:postgresql://127\.0\.0\.1:[0-9]{1,5}/sarela_memory_e2e", jdbc):
+        raise ValueError("Use a disposable loopback PostgreSQL database named sarela_memory_e2e")
+    postgres = {"SPRING_DATASOURCE_URL": jdbc,
+                "SPRING_DATASOURCE_USERNAME": os.getenv("SARELA_QA_DATABASE_USER", "sarela_test"),
+                "SPRING_DATASOURCE_PASSWORD": os.getenv("SARELA_QA_DATABASE_PASSWORD", "")}
+    session, peer, key, worker_key = (secrets.token_urlsafe() for _ in range(4))
+    user_id = 1_000_000 + secrets.randbelow(1_000_000_000)
+    users = ((user_id, session), (user_id + 1, peer))
+    origin = "http://127.0.0.1:4200"
+    java_port, agent_port = free_port(), free_port()
+    while java_port == agent_port:
+        agent_port = free_port()
+    endpoint = f"http://127.0.0.1:{java_port}"
+    agent_url = f"http://127.0.0.1:{agent_port}"
+    nonce = secrets.token_hex(5).translate(str.maketrans("0123456789", "ghijklmnop"))
+    sources = [f"https://{host}-{nonce}.example/prestamo" for host in ("one", "two")]
+    searches = []
+    visits = []
+
+    def api(path, body=None, *, token=session, method=None):
+        headers = {"Cookie": f"sarela_session={token}", "Origin": origin, "Content-Type": "application/json"}
+        data = json.dumps(body).encode() if body is not None else None
+        with urlopen(Request(endpoint + "/api/v1/agents/" + path, data=data, headers=headers, method=method),
+                     timeout=5) as response:
+            return json.load(response)
+
+    def credit(amount, *, linked=None, token=session):
+        objective = {"purpose": "other", "amount": amount, "research_only": True}
+        if linked:
+            objective["previous_task_id"] = linked
+        task_id = api("credit/jobs", objective, token=token)["id"]
+        finished = {}
+
+        def check():
+            result = api("credit/jobs/" + task_id, token=token)
+            if result["state"] == "COMPLETED":
+                finished.update(result)
+                return True
+            assert result["state"] in {"QUEUED", "INVESTIGATING"}, result["state"]
+            return False
+
+        wait_until(check, "Credit did not finish in the durable memory fixture")
+        return finished
+
+    async def market(objective, **_options):
+        searches.append(objective["amount"])
+        budget = current_budget.get()
+        ticket = await budget.authorize("search")
+        await budget.settle(ticket, kind="search", total_tokens=230)
+        return {"leads": [{"url": url} for url in sources], "search_requests": 1,
+                "stop_reason": "FINISHED", "refinement_stop_reason": "SATURATION"}
+
+    async def inspect(source, objective):
+        visits.append((objective["amount"], source))
+        return {"url": source, "status": "CHANNEL_REVIEW_REQUIRED", "fields": [], "observed_forms": [],
+                "observed_at": datetime.now(timezone.utc).isoformat(), "navigation": {
+                    "stop_reason": "FINISHED", "errors": [], "page_urls": [source],
+                    "domains_visited": 1, "pages_inspected": 1},
+                "public_evidence": [{"kind": "amount", "source": source, "text": "Desde S/ 500 hasta S/ 6000"}]}
+
+    def service(seed_data):
+        return java(origin, agent_url, key, worker_key, session, java_port,
+                    postgres=postgres, memory_users=users, seed_data=seed_data)
+
+    with patch.dict(os.environ, {"SARELA_TASK_BACKEND_URL": endpoint, "SARELA_TASK_WORKER_KEY": worker_key,
+                                 "OPENAI_API_KEY": ""}), \
+         patch("agent_service.agents.credit.discovery.research_market", market), \
+         patch("agent_service.agents.credit.discovery.inspect", inspect):
+        with service(True), agent(agent_port):
+            api("memory/preferences/shared/LANGUAGE", {"value": "es", "consent": True, "version": -1}, method="PUT")
+            original = credit(3000)
+            assert original["result"]["memory_metrics"]["public_reused"] == 0
+            assert original["result"]["research_usage"]["reported_tokens"] == 230
+        with service(False), agent(agent_port):
+            task_id = original["id"]
+            restored = api("memory/tasks/" + task_id)
+            assert restored["task"]["objective"]["amount"] == 3000
+            assert restored["task"]["result"] == original["result"]
+            assert api("memory/tasks/" + task_id + "/working")["budget"]["records"][0]["total_tokens"] == 230
+            assert searches == [3000]
+            try:
+                api("memory/tasks/" + task_id, token=peer)
+            except HTTPError as error:
+                assert error.code == 404
+            else:
+                raise AssertionError("Another user received private episode data")
+            linked = credit(5000, linked=task_id)
+            assert linked["parentTaskId"].replace("-", "") == task_id
+            assert linked["result"]["memory_metrics"]["related_task"]
+            assert linked["result"]["memory_metrics"]["public_reused"] == 1
+            assert api("memory/tasks/" + task_id)["task"]["objective"]["amount"] == 3000
+            shared = credit(4000, token=peer)
+            assert shared["result"]["memory_metrics"]["public_reused"] == 1
+            assert shared["result"]["memory_metrics"]["historical_candidates"] == 0
+            assert not api("memory/preferences", token=peer)
+            assert searches == [3000, 5000, 4000]
+            assert visits == [(3000, sources[0]), (3000, sources[1]), (5000, sources[0]), (4000, sources[0])]
+            assert shared["result"]["offers_verified"] == 0
+    print("PASS PostgreSQL memory recall after both services restarted, linked Credit objective and cross-user public reuse")
+
+
 if __name__ == "__main__":
-    main()
+    if "--memory-postgres" in sys.argv[1:]:
+        memory_postgres()
+    else:
+        main()

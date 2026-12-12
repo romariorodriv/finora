@@ -4,10 +4,11 @@ import copy
 import math
 
 from .budget import investigation_seconds
+from .memory import current_memory
 from .research import current_research
 
 
-async def investigate(agent, objective, report, research=None):
+async def investigate(agent, objective, report, research=None, memory=None):
     if agent.investigate_objective and objective:
         work = agent.investigate_objective(report, objective)
     elif agent.investigate_with_progress:
@@ -15,11 +16,13 @@ async def investigate(agent, objective, report, research=None):
     else:
         work = agent.investigate()
     token = current_research.set(research)
+    memory_token = current_memory.set(memory)
     try:
         remaining = research.seconds - research.elapsed_ms / 1000 if research else investigation_seconds()
         # Give an exhausted Credit task time to assemble and save its partial result.
         return await asyncio.wait_for(work, timeout=max(10, remaining))
     finally:
+        current_memory.reset(memory_token)
         current_research.reset(token)
 
 

@@ -86,3 +86,23 @@ FastAPI confirma la reserva antes de cada llamada al proveedor y registra el con
 4. Para revertir, detener los workers y volver a desplegar juntos Spring Boot y FastAPI del Hito 2. Conservar las columnas aditivas. La pareja del Hito 2 volverá a investigar desde el objetivo cuando recupere una tarea. Reservar la restauración del respaldo para una recuperación de base de datos, ya que revertiría también escrituras posteriores al respaldo.
 
 Hitos completados · 1, 2 y 3. Base del Hito 3 · `a2032b1`. El SHA de la entrega se obtiene con `git log -1 --format=%h -- ESTADO_IMPLEMENTACION_FASE_2_6.md`. Queda pendiente la validación en staging sobre PostgreSQL 16 y el despliegue del Hito 3.
+
+## Hito 4 · Motor de memoria y recuperación contextual
+
+La base del Hito 4 es el commit local `04e210e`. Se verificó el almacenamiento y la recuperación de checkpoints y presupuestos del Hito 3. Los avances se recuperan por unidad confirmada y una operación interrumpida puede volver a ejecutarse. El historial remoto consultado conserva los hitos 1 y 2 y la validación de staging sigue pendiente.
+
+La migración `backend/sql/V2_12__agent_memory.sql` añade preferencias explícitas con borrado por cuenta, conocimiento público versionado e índices de recuperación. La memoria operativa lee el checkpoint y presupuesto del último intento. La memoria episódica consulta tareas, resultados y eventos existentes. La recuperación limita los registros y el tamaño del contexto y devuelve candidatos cuando varias investigaciones coinciden.
+
+Credit consulta el contexto mediante el lease y conserva el descubrimiento dinámico. Puede reutilizar evidencia vigente, vuelve a verificar fuentes cuando corresponde y vincula una nueva tarea a la investigación seleccionada por el usuario. Las preferencias pueden guardarse, actualizarse y eliminarse por API. Debt conserva su ejecución y puede consultar su propio historial a través del contrato compartido. Los resultados individuales, las conversaciones y los perfiles financieros quedan en sus estructuras de origen. La coordinación conversacional y la interfaz de memoria pertenecen a hitos posteriores. `application-execute` sigue deshabilitado.
+
+Las instrucciones de integración, vigencia y rollback están en [Motor de memoria de Sarela](docs/AGENT_MEMORY.md).
+
+### Verificación del Hito 4
+
+- Java con `mvn -B -o verify`. 179 pruebas y JAR generado.
+- PostgreSQL 16.16 y 17.4 desechables con V2_9 a V2_12 y `ddl-auto=validate`. 15 pruebas de integración por versión. V2_12 se aplicó dos veces.
+- Python con `python -B -m unittest discover -t . -s agent_service`. 64 pruebas.
+- Angular con 75 pruebas en Chrome Headless. Las pruebas de navegador en Chromium y WebKit verifican Credit, Debt y recuperación tras la interrupción de FastAPI.
+- El escenario `--memory-postgres` en PostgreSQL 16.16 recuperó el resultado histórico y el presupuesto después de reiniciar Spring Boot y FastAPI, conservó el objetivo anterior al vincular otro y reutilizó evidencia pública entre dos cuentas aisladas.
+
+Quedan pendientes staging y despliegue. El SHA de la entrega local se obtiene con `git log -1 --format=%h -- ESTADO_IMPLEMENTACION_FASE_2_6.md`.

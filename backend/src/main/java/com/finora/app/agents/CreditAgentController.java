@@ -1,6 +1,7 @@
 package com.finora.app.agents;
 
 import com.finora.app.agents.tasks.DurableTaskQueue;
+import com.finora.app.agents.tasks.AgentTaskService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.springframework.beans.factory.annotation.Value;
@@ -51,7 +52,8 @@ public class CreditAgentController {
   public record Objective(@DecimalMin("0.01") @DecimalMax("1000000") java.math.BigDecimal amount,
       @Min(1) @Max(120) @com.fasterxml.jackson.annotation.JsonProperty("term_months") Integer termMonths,
       @Pattern(regexp="personal|vehicle|business|debt|housing|other|card") String purpose,
-      @com.fasterxml.jackson.annotation.JsonProperty("research_only") boolean researchOnly) {}
+      @com.fasterxml.jackson.annotation.JsonProperty("research_only") boolean researchOnly,
+      @com.fasterxml.jackson.annotation.JsonProperty("previous_task_id") @Size(max=36) String previousTaskId) {}
   @PostMapping("/jobs")
   public ResponseEntity<?> start(Authentication auth, @Valid @RequestBody(required=false) Objective objective,
       @RequestHeader(value="Idempotency-Key", required=false) String requestKey) {
@@ -61,7 +63,9 @@ public class CreditAgentController {
       if (objective.termMonths() != null) payload.put("term_months", objective.termMonths());
       if (objective.purpose() != null) payload.put("purpose", objective.purpose());
     }
-    return view(queue.enqueue(auth, "credit", payload, requestKey));
+    var parent = objective == null || objective.previousTaskId() == null ? null :
+            AgentTaskService.taskReference(objective.previousTaskId());
+    return view(queue.enqueue(auth, "credit", payload, requestKey, parent));
   }
   @GetMapping("/jobs/{id}")
   public ResponseEntity<?> status(Authentication auth,@PathVariable String id) {
