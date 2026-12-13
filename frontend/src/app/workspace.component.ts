@@ -1,3 +1,4 @@
+import {ApplicationsComponent} from './agents/applications.component';
 import { BrainComponent } from './brain/brain.component';
 import { BrainState } from './brain/brain-state.service';
 import { Task } from './brain/brain-api.service';
@@ -34,7 +35,7 @@ import {
 @Component({
   selector: 'app-workspace',
   providers: [BrainState],
-  imports: [BrainComponent, CommonModule, FormsModule, IconComponent, FocusTrapDirective, RouterOutlet, CreditAgentComponent],
+  imports: [ApplicationsComponent, BrainComponent, CommonModule, FormsModule, IconComponent, FocusTrapDirective, RouterOutlet, CreditAgentComponent],
   templateUrl: './workspace.component.html',
   styleUrls: ['./dashboard/dashboard.styles.css', './app.component.css', './agents/agent-workspace.styles.css', './dashboard/dashboard-theme.css', './brain/shell.css']
 })

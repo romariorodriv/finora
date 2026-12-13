@@ -93,6 +93,7 @@
       <div *ngFor="let evidence of item.public_evidence"><p>{{evidenceLabel(evidence.kind)}}: {{evidence.text}}</p><a [href]="evidence.source" target="_blank" rel="noopener noreferrer">Fuente</a></div></article></details>
     </details>
     <div *ngIf="job?.state==='COMPLETED' && !checkingEligibility" class="credit-eligibility"><button class="credit-primary" type="button" (click)="beginEligibility()">Revisar requisitos</button></div>
+    <app-applications *ngIf="job?.state==='COMPLETED' && job as finished" [source]="finished.id"/>
     <section *ngIf="checkingEligibility" class="credit-entity" aria-label="Formularios públicos de crédito">
       <strong>Formularios públicos de crédito</strong>
       <p *ngIf="applicationBusy" role="status">Buscando formularios de evaluación en las páginas de las entidades…</p>

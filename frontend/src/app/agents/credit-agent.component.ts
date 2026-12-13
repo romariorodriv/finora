@@ -1,3 +1,4 @@
+import {ApplicationsComponent} from './applications.component';
 import { Component, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -40,7 +41,7 @@ interface Job {id:string;state:string;activity?:Record<string,string>;result?:{r
 interface Message {role:'agent'|'user';text:string;}
 
 @Component({
- selector:'app-credit-agent',standalone:true,imports:[CommonModule,FormsModule,IconComponent],
+ selector:'app-credit-agent',standalone:true,imports: [ApplicationsComponent, CommonModule,FormsModule,IconComponent],
  templateUrl:'./credit-agent.component.html',styleUrls:['./credit-agent.component.css']
 })
 export class CreditAgentComponent implements OnDestroy {

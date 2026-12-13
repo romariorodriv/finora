@@ -1,0 +1,94 @@
+import {Component, Input, OnChanges, inject} from '@angular/core';
+import {CommonModule} from '@angular/common';
+import {HttpClient} from '@angular/common/http';
+import {finalize} from 'rxjs';
+import {environment} from '../../environments/environment';
+
+interface Review {
+  id:string; source:string; scope:string; state:string; expiresAt:string;
+  authorizedAt?:string; revokedAt?:string; intentAt?:string; evidence?:string; resolvedAt?:string;
+}
+interface Preference { scope:string; kind:string; value:string }
+
+@Component({
+  selector:'app-applications', standalone:true, imports:[CommonModule],
+  styles:[`
+    article {background:#f8f9fa;color:#0c1a30;padding:1rem;border-radius:16px;margin-block:1rem;overflow-wrap:anywhere}
+    button {padding:.7rem 1rem;border-radius:12px;border:1px solid #ccd6d1;margin:.25rem;background:white;cursor:pointer}
+    .approve {background:#0c1a30;color:white}
+    small {display:block;color:#5f6368;margin-block:.5rem}
+  `],
+  template:`
+    @if (!source) {
+      <h3>Preferencias guardadas</h3>
+      @for (p of preferences; track p.scope+p.kind) {
+        <p>{{p.value}} <button (click)="forget(p)">Olvidar</button></p>
+      }
+      <h3>Autorizaciones recientes</h3>
+    }
+    @if (source && simulation && !rows.length) {
+      <button [disabled]="busy" (click)="review()">Revisar solicitud de prueba</button>
+    }
+    @for (r of rows; track r.id) {
+      <article>
+        <strong>Simulación · {{labels[r.state] || 'Requiere revisión'}}</strong>
+        <p>{{r.scope}}</p>
+        <small>Solo se usarán monto y plazo. Sin envío a una entidad financiera ni aprobación de crédito.</small>
+        <small>Vence el {{r.expiresAt | date:'dd/MM/yyyy HH:mm:ss'}}</small>
+        @if (r.authorizedAt) { <small>Autorizada el {{r.authorizedAt | date:'short'}}</small> }
+        @if (r.revokedAt) { <small>Retirada el {{r.revokedAt | date:'short'}}</small> }
+        @if (r.evidence) { <p>Referencia de prueba {{r.evidence}} · {{r.resolvedAt | date:'short'}}</p> }
+        @if (r.state==='WAITING_FOR_CONSENT' && simulation) {
+          <button class="approve" [disabled]="busy" (click)="decide(r,true)">Autorizar una simulación</button>
+        }
+        @if (['WAITING_FOR_CONSENT','AUTHORIZED','QUEUED'].includes(r.state)) {
+          <button [disabled]="busy" (click)="decide(r,false)">{{r.authorizedAt ? 'Revocar' : 'Rechazar'}}</button>
+        }
+        @if (r.state==='QUEUED' || r.state==='SUBMISSION_UNCONFIRMED') {
+          <button (click)="load()">Actualizar resultado</button>
+        }
+      </article>
+    }
+    @if (error) { <p role="alert">No se pudo completar la operación. Comprueba el monto, el plazo y la vigencia.</p> }
+  `
+})
+export class ApplicationsComponent implements OnChanges {
+  @Input() source='';
+  private http=inject(HttpClient);
+  private base=environment.apiBaseUrl+'/agents/';
+  private url=this.base+'applications';
+  simulation=false;
+  busy=false;
+  error=false;
+  rows:Review[]=[];
+  preferences:Preference[]=[];
+  labels:Record<string,string>={WAITING_FOR_CONSENT:'Pendiente de autorización',AUTHORIZED:'Autorizada',
+    CANCELLED:'Cancelada',QUEUED:'En espera',EXPIRED:'Vencida',FAILED:'Falló la prueba',
+    SUBMITTED:'Envío de prueba confirmado',SUBMISSION_UNCONFIRMED:'Envío sin confirmar. Evita repetirlo.',
+    WAITING_FOR_USER:'Se requiere intervención en el formulario'};
+  ngOnChanges(){
+    this.rows=[];
+    this.http.get<boolean>(this.url+'/simulation').subscribe({next:v=>this.simulation=v,error:()=>this.simulation=false});
+    this.load();
+  }
+  load(){
+    const source=this.source;
+    this.http.get<Review[]>(this.url).subscribe({next:rows=>{
+      if(source===this.source) this.rows=rows.filter(r=>!source || r.source.replaceAll('-','')===source.replaceAll('-',''));
+    },error:()=>this.error=true});
+    if(!source) this.http.get<Preference[]>(this.base+'memory/preferences?scope=credit')
+      .subscribe({next:p=>this.preferences=p,error:()=>this.error=true});
+  }
+  forget(p:Preference){
+    this.http.delete(this.base+'memory/preferences/'+p.scope+'/'+p.kind)
+      .subscribe({next:()=>this.load(),error:()=>this.error=true});
+  }
+  review(){this.post('/review/'+this.source,{});}
+  decide(r:Review,authorize:boolean){this.post('/'+r.id+'/decision',{scope:r.scope,authorize});}
+  private post(path:string,body:object){
+    this.busy=true;
+    this.error=false;
+    this.http.post<Review>(this.url+path,body).pipe(finalize(()=>this.busy=false))
+      .subscribe({next:()=>this.load(),error:()=>{this.error=true;this.load();}});
+  }
+}
