@@ -6,7 +6,7 @@
     <nav aria-label="Navegación principal"><button type="button" [class.active]="view === 'dashboard'" [attr.aria-current]="view === 'dashboard' ? 'page' : null" (click)="go('dashboard')"><app-icon name="grid" /><span>Inicio</span></button>
       <button type="button" [class.active]="view==='activity'" (click)="go('activity')"><app-icon name="rows"/>Actividad</button>
       <button type="button" [class.active]="view==='credit'" (click)="go('credit')"><app-icon name="bank"/>Credit</button>
-      
+
       <button *ngIf="otherProductsEnabled" type="button" [class.active]="view==='movements'" (click)="go('movements')"><app-icon name="bars"/>Mis finanzas</button>
       <button type="button" [class.active]="view==='privacy'" (click)="go('privacy')"><app-icon name="shield"/>Configuración</button>
       <button *ngIf="gmailEnabled" type="button" [class.active]="view === 'import'" [attr.aria-current]="view === 'import' ? 'page' : null" (click)="go('import')"><app-icon name="mail" /><span>Conexión Gmail</span></button>

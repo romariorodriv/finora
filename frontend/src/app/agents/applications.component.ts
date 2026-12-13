@@ -8,6 +8,7 @@ interface Review {
   id:string; source:string; scope:string; state:string; expiresAt:string;
   authorizedAt?:string; revokedAt?:string; intentAt?:string; evidence?:string; resolvedAt?:string;
 }
+interface Answer {task:string; employment?:'INDEPENDENT'|'DEPENDENT'; until?:string}
 interface Preference { scope:string; kind:string; value:string }
 
 @Component({
@@ -26,6 +27,21 @@ interface Preference { scope:string; kind:string; value:string }
       }
       <h3>Autorizaciones recientes</h3>
     }
+    @for (item of answers; track item.task) {
+      <article>
+        <strong>Situación laboral</strong>
+        @if (item.employment) {
+          <p>{{item.employment==='DEPENDENT'?'Dependiente':'Independiente'}} · Hasta {{item.until | date:'dd/MM/yyyy'}}</p>
+          <button (click)="remove(item)">Eliminar dato</button>
+        } @else {
+          <p>Un formulario de evaluación pide tu situación laboral. Puedes guardarla para este objetivo. No se comparte con la entidad ni con el modelo.</p>
+          <label>Tipo de trabajo
+            <select #work (change)="error=false"><option value="">Elige una opción</option><option value="DEPENDENT">Dependiente</option><option value="INDEPENDENT">Independiente</option></select>
+          </label>
+          <button (click)="save(item,work.value)" [disabled]="!work.value" (focus)="error=false">Guardar para este objetivo</button>
+        }
+      </article>
+    }
     @if (source && simulation && !rows.length) {
       <button [disabled]="busy" (click)="review()">Revisar solicitud de prueba</button>
     }
@@ -35,9 +51,9 @@ interface Preference { scope:string; kind:string; value:string }
         <p>{{r.scope}}</p>
         <small>Solo se usarán monto y plazo. Sin envío a una entidad financiera ni aprobación de crédito.</small>
         <small>Vence el {{r.expiresAt | date:'dd/MM/yyyy HH:mm:ss'}}</small>
-        @if (r.authorizedAt) { <small>Autorizada el {{r.authorizedAt | date:'short'}}</small> }
-        @if (r.revokedAt) { <small>Retirada el {{r.revokedAt | date:'short'}}</small> }
-        @if (r.evidence) { <p>Referencia de prueba {{r.evidence}} · {{r.resolvedAt | date:'short'}}</p> }
+        @if (r.authorizedAt) { <small>Autorizada el {{r.authorizedAt | date:'dd/MM/yyyy HH:mm'}}</small> }
+        @if (r.revokedAt) { <small>Retirada el {{r.revokedAt | date:'dd/MM/yyyy HH:mm'}}</small> }
+        @if (r.evidence) { <p>Referencia de prueba {{r.evidence}} · {{r.resolvedAt | date:'dd/MM/yyyy HH:mm'}}</p> }
         @if (r.state==='WAITING_FOR_CONSENT' && simulation) {
           <button class="approve" [disabled]="busy" (click)="decide(r,true)">Autorizar una simulación</button>
         }
@@ -62,17 +78,29 @@ export class ApplicationsComponent implements OnChanges {
   error=false;
   rows:Review[]=[];
   preferences:Preference[]=[];
+  answers:Answer[]=[];
+  save(item:Answer,employment:string){
+    this.http.put(this.base+'requirements/'+item.task,{employment,remember:true})
+      .subscribe({next:()=>this.load(),error:()=>this.error=true});
+  }
+  remove(item:Answer){
+    this.http.delete(this.base+'requirements/'+item.task)
+      .subscribe({next:()=>this.load(),error:()=>this.error=true});
+  }
   labels:Record<string,string>={WAITING_FOR_CONSENT:'Pendiente de autorización',AUTHORIZED:'Autorizada',
     CANCELLED:'Cancelada',QUEUED:'En espera',EXPIRED:'Vencida',FAILED:'Falló la prueba',
     SUBMITTED:'Envío de prueba confirmado',SUBMISSION_UNCONFIRMED:'Envío sin confirmar. Evita repetirlo.',
     WAITING_FOR_USER:'Se requiere intervención en el formulario'};
   ngOnChanges(){
     this.rows=[];
+    this.answers=[];
     this.http.get<boolean>(this.url+'/simulation').subscribe({next:v=>this.simulation=v,error:()=>this.simulation=false});
     this.load();
   }
   load(){
     const source=this.source;
+    this.http.get<Answer[]>(this.base+'requirements'+(source?'?task='+encodeURIComponent(source):''))
+      .subscribe({next:rows=>{if(source===this.source) this.answers=rows;},error:()=>this.error=true});
     this.http.get<Review[]>(this.url).subscribe({next:rows=>{
       if(source===this.source) this.rows=rows.filter(r=>!source || r.source.replaceAll('-','')===source.replaceAll('-',''));
     },error:()=>this.error=true});

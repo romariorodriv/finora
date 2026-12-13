@@ -260,6 +260,46 @@ public class DurableTaskQueue {
         return memory.forTask(task, now);
     }
 
+    @org.springframework.beans.factory.annotation.Autowired private Consents consents;
+    @org.springframework.beans.factory.annotation.Value("${SARELA_ACTION_MODE:DISABLED}")
+    private ApplicationController.Mode actionMode;
+
+    record Permit(String mode, String amount, int term, UUID consent) {}
+
+    @Transactional
+    public Permit authorizeIntent(UUID taskId, UUID runId, UUID worker) {
+        var task = tasks.lockForWorker(taskId).orElseThrow(DurableTaskQueue::lostLease);
+        var run = workerRun(taskId, runId, worker);
+        var c = consents.findByExecution(taskId).orElseThrow(DurableTaskQueue::lostLease);
+        Instant at = now();
+        requireLease(task, run, at);
+        if (actionMode != ApplicationController.Mode.SIMULATION || !"application".equals(task.agentType)
+                || !c.id.toString().equals(task.objective.path("consent").asText())
+                || !tasks.existsByIdAndOwner_Id(c.source.id, tasks.ownerId(taskId))
+                || !c.state(at).equals("QUEUED") || c.authorizedAt == null
+                || !ApplicationController.scope(c.source).equals(c.scope)) throw lostLease();
+        c.intentAt = at;
+        return new Permit(actionMode.name(), c.source.objective.path("amount").decimalValue().toPlainString(),
+                c.source.objective.path("term_months").asInt(), c.id);
+    }
+
+    private void resolveAction(AgentTask task, Completion completion, Instant now) {
+        var c = consents.findByExecution(task.id).orElseThrow(DurableTaskQueue::lostLease);
+        if (c.revokedAt != null || c.outcome != null) return;
+        var result = completion.result();
+        if (c.intentAt == null) {
+            if (!c.expiresAt.isAfter(now)) return;
+            c.outcome = result != null && "WAITING_FOR_USER".equals(result.path("state").asText())
+                    ? "WAITING_FOR_USER" : "FAILED";
+        } else if (completion.outcome() == Outcome.SUCCEEDED && result != null
+                && "SUBMITTED".equals(result.path("state").asText())
+                && ("SIM-" + c.id).equals(result.path("reference").asText())) {
+            c.evidence = result.path("reference").asText();
+            c.outcome = "SUBMITTED";
+        } else c.outcome = "SUBMISSION_UNCONFIRMED";
+        c.resolvedAt = now;
+    }
+
     @Transactional
     public void complete(UUID taskId, UUID runId, UUID worker, Completion completion) {
         var task = tasks.lockForWorker(taskId).orElseThrow(DurableTaskQueue::lostLease);
@@ -278,6 +318,7 @@ public class DurableTaskQueue {
             JsonNode observed = run.researchState.path("checkpoint").path("result");
             if (observed.isObject()) knowledge.publish(observed, now, postgres);
         }
+        if ("application".equals(task.agentType)) resolveAction(task, completion, now);
         run.completionDigest = digest;
         switch (completion.outcome()) {
             case SUCCEEDED -> end(task, run, TaskStatus.COMPLETED, result, null, now);
@@ -303,7 +344,15 @@ public class DurableTaskQueue {
     private void retry(AgentTask task, AgentTaskRun run, TaskStatus runStatus, String error, Instant now) {
         run.finish(runStatus, now);
         run.errorCode = error;
-        if (run.attempt >= maxAttempts) {
+        if ("application".equals(task.agentType)) {
+            consents.findByExecution(task.id).ifPresent(c -> {
+                if (c.revokedAt == null && c.outcome == null) {
+                    c.outcome = c.intentAt == null ? "FAILED" : "SUBMISSION_UNCONFIRMED";
+                    c.resolvedAt = now;
+                }
+            });
+            transition(task, run, TaskStatus.FAILED, null, now);
+        } else if (run.attempt >= maxAttempts) {
             transition(task, run, TaskStatus.FAILED, null, now);
         } else {
             task.availableAt = now.plusSeconds(Math.min(maxRetrySeconds, retrySeconds * (1L << (run.attempt - 1))));

@@ -120,3 +120,20 @@ Base local 4c79705. Se integraron workspace.component, brain/, icon.component y 
 Entrega aislada con git checkout-index. Se aprobaron 81 pruebas Angular, build, QA de dominio, legal, marca, SEO, prerender, páginas públicas y navegador. Chromium y WebKit móvil verificaron conversación, recarga y resultado en Credit. PostgreSQL 16.16 pasó 18 pruebas de tareas, memoria, cola y Brain con validate y el escenario --memory-postgres. Instancia desechable detenida. Capturas en docs/hito6 y resultados en REPORTE_HITO_6_DASHBOARD_GENERAL.md.
 Mis finanzas queda visible. Gmail conserva la bandera previa. Sin errores bloqueantes conocidos en estas pruebas. Faltan staging, validación con proveedores reales, OAuth, teclado físico/virtual, carga y comprobaciones de recuperación, aislamiento y costes en producción.
 Último commit anterior 4c79705. Identificar el cierre exacto mediante git log -1 --format=%H -- REPORTE_HITO_6_DASHBOARD_GENERAL.md. Siguiente acción, revisar la entrega y preparar staging con DESPLIEGUE_SARELA_H5_H6.md cuando se autorice. No se publicó ni se inició el Hito 7.
+
+## Evolución local desde 0a7bfae
+
+| Hito | Resultado y alcance comprobable |
+| --- | --- |
+| 5 | Contexto limitado y generación condicionada al proveedor. Faltan evaluación conversacional real y cobertura completa de herramientas. |
+| 6.1 | Debt deshabilitado por defecto en los accesos públicos. Se preservan código, pruebas y datos. |
+| 7.1 | Rangos y evidencias visibles, información secundaria plegable y capturas reales de la aplicación con datos de prueba. Queda validar con usuarios. |
+| 7.2 | Requisitos de formularios web y respuesta laboral cifrada. Faltan otros tipos de requisitos y canales verificados. |
+| 8 | Alcance individual, caducidad, revocación y controles de propietario en simulación. Pendientes revisión jurídica y políticas para datos reales. |
+| 8.1 | Cola durable y formulario con receptor local. Sin proveedor real autorizado. Correo, WhatsApp y API solo tienen pruebas de contrato con transporte simulado. |
+
+Las migraciones V2_14 a V2_16 se ejecutaron en bases desechables PostgreSQL 16.16 y 18.6. El ejercicio de DDL usó un esquema mínimo con app_users y migraciones de tareas y conversaciones. El escenario integral utilizó otra base con esquema generado por Hibernate. No demuestra la actualización de una réplica completa de producción.
+
+El flujo --actions pasó en ambos motores con dos turnos de Brain, investigación sintética, requisito laboral guardado y recuperado, decisión autenticada, formulario local, referencia y visualización en Chromium y WebKit móvil. La prueba autoriza desde la API. Falta validar todo el recorrido por clics y la recuperación ante todos los puntos de caída.
+
+Ver [informe de ejecución](REPORTE_HITO_8_1_ACTION_ENGINE.md) y [despliegue](DESPLIEGUE_SARELA_H5_H8_1.md). No se realizó push, publicación ni despliegue.

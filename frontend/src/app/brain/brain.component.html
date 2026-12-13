@@ -53,6 +53,8 @@
   <header><h2>Tu actividad</h2><button (click)="navigate.emit('activity')">Ver toda <app-icon name="arrow" [size]="16"/></button></header>
 } @else {
   <h1>Actividad</h1>
+  <button (click)="applications=!applications">Mis solicitudes y autorizaciones</button>
+  @if (applications) { <app-applications source=""/> }
   <div class="filters">
     <label>Agente<select [(ngModel)]="state.agent" (change)="state.refresh()">
       <option value="">Todos</option><option value="credit">Credit</option>

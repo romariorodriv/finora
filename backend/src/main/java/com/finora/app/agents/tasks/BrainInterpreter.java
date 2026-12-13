@@ -15,8 +15,9 @@ class BrainInterpreter {
     enum Operation { GENERAL, CREATE, CLARIFY, STATUS, RESULT, LIST, CONTINUE, CANCEL, CHANGE, UNSUPPORTED }
     record Decision(Operation operation, String agent, BigDecimal amount, Integer term, String purpose,
                     boolean yesterday, boolean latest, boolean pending, String reply) {}
+    record Context(String status, BigDecimal amount, Integer term, int references, java.util.List<String> preferences) {}
     record Exchange(String message, String reply) {}
-    record Intake(String message, String previous, java.util.List<Exchange> history) {}
+    record Intake(String message, String previous, java.util.List<Exchange> history, Context context) {}
     private final RestClient client;
     private final String key;
     private final String url;
@@ -30,13 +31,13 @@ class BrainInterpreter {
         client = RestClient.builder().requestFactory(factory).build();
     }
 
-    Decision interpret(Long owner, String message, java.util.List<BrainTurn> turns) {
+    Decision interpret(Long owner, String message, java.util.List<BrainTurn> turns, Context context) {
         if (key.isBlank() || url.isBlank()) throw unavailable();
         try {
             var decision = client.post().uri(url + "/internal/v1/brain")
                     .header("X-Sarela-Agent-Key", key).header("X-Sarela-Owner", owner.toString())
                     .body(new Intake(message, turns.isEmpty() || !turns.getFirst().operation.equals("CLARIFY") ? null : turns.getFirst().agent,
-                            turns.reversed().stream().map(t -> new Exchange(t.message, t.reply)).toList())).retrieve().body(Decision.class);
+                            turns.reversed().stream().map(t -> new Exchange(t.message, t.reply)).toList(), context)).retrieve().body(Decision.class);
             if (decision == null || decision.operation == null || decision.reply != null && decision.reply.length() > 2400
                     || decision.agent != null && !Set.of("credit", "debt").contains(decision.agent)
                     || decision.amount != null && (decision.amount.scale() > 2 || decision.amount.signum() <= 0

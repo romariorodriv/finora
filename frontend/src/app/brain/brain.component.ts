@@ -1,3 +1,4 @@
+import {ApplicationsComponent} from '../agents/applications.component';
 import { Component, ElementRef, EventEmitter, Input, Output, ViewChild, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -8,13 +9,14 @@ import { TaskCardComponent } from './task-card.component';
 
 @Component({
   selector: 'app-brain',
-  imports: [CommonModule, FormsModule, IconComponent, TaskCardComponent],
+  imports: [ApplicationsComponent, CommonModule, FormsModule, IconComponent, TaskCardComponent],
   templateUrl: './brain.component.html',
   styleUrl: './brain.component.css'
 })
 export class BrainComponent {
   @Input() name = '';
   @Input() activity = false;
+  applications=false;
   @Output() navigate = new EventEmitter<'dashboard'|'activity'|'credit'|'debt'>();
   @Output() credit = new EventEmitter<Task>();
   @ViewChild('thread') thread?: ElementRef<HTMLElement>;

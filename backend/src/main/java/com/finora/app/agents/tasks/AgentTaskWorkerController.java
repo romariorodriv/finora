@@ -80,6 +80,14 @@ class AgentTaskWorkerController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(queue.memoryContext(task, run, body.worker()));
     }
 
+    @PostMapping("/{task}/runs/{run}/intent")
+    ResponseEntity<DurableTaskQueue.Permit> intent(
+            @RequestHeader(value = "X-Sarela-Task-Key", defaultValue = "") String supplied,
+            @PathVariable UUID task, @PathVariable UUID run, @Valid @RequestBody ContextRequest body) {
+        authorize(supplied);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(queue.authorizeIntent(task, run, body.worker()));
+    }
+
     private void authorize(String supplied) {
         if (key.length == 0 || !MessageDigest.isEqual(key, supplied.getBytes(StandardCharsets.UTF_8))) {
             throw new ApiException(401, "TASK_WORKER_AUTH_REQUIRED", "Credencial interna no válida.");

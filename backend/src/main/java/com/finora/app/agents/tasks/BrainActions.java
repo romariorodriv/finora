@@ -31,6 +31,25 @@ class BrainActions {
         }
     }
 
+    BrainInterpreter.Context context(Authentication auth, List<BrainTurn> history) {
+        var styles = memory.preferences(auth, "credit").stream()
+                .filter(p -> p.kind().name().matches("PRESENTATION|INTERACTION"))
+                .filter(p -> p.expiresAt() == null || p.expiresAt().isAfter(Instant.now()))
+                .map(AgentMemoryService.Preference::value).toList();
+        var owner = AgentTaskService.owner(auth);
+        for (var turn : history) {
+            var ids = turn.view().taskIds();
+            if (ids.size() != 1) continue;
+            var task = tasks.findByIdAndOwner_Id(ids.getFirst(), owner).orElse(null);
+            if (task == null || task.memoryExcluded || !task.agentType.equals("credit")) continue;
+            return new BrainInterpreter.Context(task.status.name(),
+                    task.objective.hasNonNull("amount") ? task.objective.path("amount").decimalValue() : null,
+                    task.objective.hasNonNull("term_months") ? task.objective.path("term_months").asInt() : null,
+                    task.result == null ? 0 : task.result.path("results").size(), styles);
+        }
+        return new BrainInterpreter.Context(null, null, null, 0, styles);
+    }
+
     Answer run(Authentication auth, BrainController.Chat input, Decision plan, BrainTurn last) {
         var agent = plan.agent();
         if (!queue.enabled(agent)) return new Answer(UNSUPPORTED, null, "Ese agente no está disponible.");

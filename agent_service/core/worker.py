@@ -113,6 +113,17 @@ async def execute_lease(client, registry, worker, lease):
 
     async def run():
         try:
+            if lease["agent"] == "application":
+                from .actions import execute
+                try:
+                    result = await execute(objective, lambda: client.post(route + "/intent", {"worker": worker}))
+                except Exception as exc:
+                    logger.warning("Application interrupted: %s", type(exc).__name__)
+                    # Spring knows whether intent was committed. Never retry this operation.
+                    result = {"state": "FAILED"}
+                report("action_ms", round((monotonic() - started) * 1000))
+                return {"outcome": "SUCCEEDED" if result["state"] == "SUBMITTED" else "FAILED",
+                        "result": result}
             research = None
             memory = None
             if lease["agent"] == "credit":
@@ -189,6 +200,8 @@ async def execute_lease(client, registry, worker, lease):
 async def poll(client, registry):
     worker = str(uuid4())
     agents = registry.names()
+    if os.getenv("SARELA_ACTION_MODE") == "SIMULATION":
+        agents = [*agents, "application"]
     while True:
         try:
             lease = await client.post("/claim", {"worker": worker, "agents": agents})

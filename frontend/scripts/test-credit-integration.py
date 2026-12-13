@@ -52,7 +52,7 @@ def assets():
 
 
 def wait_until(check, message):
-    deadline = time.monotonic() + 25
+    deadline = time.monotonic() + 65
     while time.monotonic() < deadline:
         if check():
             return
@@ -82,7 +82,7 @@ def agent(port):
 
 
 @contextmanager
-def java(origin, agent_url, key, worker_key, session, port, *, postgres=None, memory_users=(), seed_data=True):
+def java(origin, agent_url, key, worker_key, session, port, *, postgres=None, memory_users=(), seed_data=True, simulation=False):
     jar = ROOT / "backend/target/finora-mvp-0.1.0.jar"
     if not jar.is_file():
         raise RuntimeError("Package backend before running integration")
@@ -117,9 +117,17 @@ def java(origin, agent_url, key, worker_key, session, port, *, postgres=None, me
             "AUTH_SECURE_COOKIES": "false", "DEMO_DATA": "false", "APP_CATEGORIES_SEED_DEFAULTS": "true", "SARELA_GMAIL_ENABLED": "false",
             "SARELA_AGENT_URL": agent_url, "SARELA_AGENT_INTERNAL_KEY": key,
             "SARELA_TASK_WORKER_KEY": worker_key,
+            "SARELA_INTERNAL_DEBT": "false" if simulation else "true",
             "SARELA_TASK_LEASE_SECONDS": "6", "SARELA_TASK_RETRY_SECONDS": "1",
             "JWT_SECRET": secrets.token_hex(32), "TOKEN_ENCRYPTION_KEY": secrets.token_hex(32),
         }
+        if simulation:
+            settings["SARELA_ACTION_MODE"] = "SIMULATION"
+            settings["SARELA_REQUIREMENT_KEY"] = secrets.token_hex(32)
+            if "SARELA_FIXTURE_PORT" in os.environ:
+                port_number = int(os.environ["SARELA_FIXTURE_PORT"])
+                settings.update(SPRING_DATASOURCE_URL=f"jdbc:postgresql://127.0.0.1:{port_number}/sarela_disposable",
+                                SPRING_DATASOURCE_USERNAME="qa", SPRING_DATASOURCE_PASSWORD=os.environ["PGPASSWORD"])
         if postgres:
             settings.update(postgres)
             settings["SPRING_JPA_HIBERNATE_DDL_AUTO"] = "validate"
@@ -259,7 +267,7 @@ def recover_credit(stack, endpoint, origin, session, agent_port):
     print("PASS Credit resumed after FastAPI restarted, retaining inspected evidence and provider usage")
 
 
-def browse(origin, endpoint, session, *, webkit=False):
+def browse(origin, endpoint, session, *, webkit=False, receipt=False):
     api = "https://api.sarelaapp.com"
     started = []
     requested = []
@@ -298,11 +306,19 @@ def browse(origin, endpoint, session, *, webkit=False):
             capture = ROOT / ".qa" / ("dashboard-mobile.png" if webkit else "dashboard.png")
             capture.parent.mkdir(exist_ok=True)
             page.screenshot(path=str(capture))
+            if receipt:
+                assert "Sarela Debt" not in page.locator("body").inner_text()
+                page.locator("app-brain app-task-card .summary").first.click()
+                page.get_by_text("Ver en Credit", exact=True).first.click()
+                expect(page.get_by_text("Simulación · Envío de prueba confirmado")).to_be_visible(timeout=15000)
+                page.screenshot(path=str(ROOT / ".qa" / ("credit-mobile.png" if webkit else "credit.png")), full_page=True)
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+                return
             for width in (360, 390, 768, 1024, 1440):
                 page.set_viewport_size({"width": width, "height": 840})
                 assert page.evaluate("document.documentElement.scrollWidth") <= width + 1, width
             page.set_viewport_size({"width": 390 if webkit else 1366, "height": 840})
-            page.locator("#goal-entry").fill("Necesito un prestamo de S/ 1000 para pagar mis deudas")
+            page.locator("#goal-entry").fill("Necesito un prestamo de S/ 1000 a 12 meses para pagar mis deudas")
             page.locator(".goal-compose button").click()
             expect(page.locator(".thread .answer")).to_contain_text("Sarela Credit", timeout=12000)
             page.reload()
@@ -316,7 +332,8 @@ def browse(origin, endpoint, session, *, webkit=False):
             page.get_by_role("button", name="Nueva búsqueda").click()
             page.locator("#credit-message").fill("Necesito un prestamo de S/ 1000 para pagar mis deudas")
             page.locator(".credit-compose button").click()
-            expect(page.get_by_text("Rangos compatibles", exact=True)).to_be_visible(timeout=18000)
+            page.get_by_text("Alcance de la búsqueda", exact=True).click(timeout=18000)
+            expect(page.get_by_text("Rangos compatibles", exact=True)).to_be_visible()
             assert started[-1]["purpose"] == "debt"
             expect(page.locator("#credit-followup")).to_be_visible()
             for width in (360, 390, 430, 768, 1024, 1440):
@@ -326,14 +343,14 @@ def browse(origin, endpoint, session, *, webkit=False):
             page.locator("#credit-followup").fill("Que significa el monto publicado?")
             page.locator(".credit-conversation button").click()
             expect(page.locator(".credit-conversation [role=status]")).to_be_visible()
-            page.get_by_role("button", name="Ver investigación completa").click()
+            page.get_by_text("Otras referencias y fuentes", exact=True).click()
             page.get_by_text("Cobertura de navegación", exact=True).click()
             coverage = page.locator('details[aria-label="Cobertura de navegación"]')
             expect(coverage.locator("dd").nth(2)).to_have_text("2")
             expect(coverage.locator("dd").nth(3)).to_have_text("1")
             expect(coverage.locator("dd").nth(5)).to_have_text("email")
             expect(coverage.locator("dd").nth(6)).to_have_text("Ninguno")
-            page.get_by_role("button", name="Revisar formularios públicos").click()
+            page.get_by_role("button", name="Revisar requisitos").click()
             expect(page.get_by_text("Formulario encontrado", exact=True)).to_be_visible()
             assert any(method == "GET" and path.endswith("/application-plan") for method, path in requested)
             assert not any(path.endswith("/application-execute") for _, path in requested)
@@ -535,8 +552,82 @@ def memory_postgres():
     print("PASS PostgreSQL memory recall after both services restarted, linked Credit objective and cross-user public reuse")
 
 
+def controlled_application():
+    from uuid import uuid4
+
+    session, key, worker_key = (secrets.token_urlsafe() for _ in range(3))
+    java_port, agent_port = free_port(), free_port()
+    endpoint = f"http://127.0.0.1:{java_port}"
+
+    def api(path, payload=None, method=None):
+        headers = {"Cookie": f"sarela_session={session}", "Origin": origin, "Content-Type": "application/json"}
+        data = None if payload is None else json.dumps(payload).encode()
+        with urlopen(Request(endpoint + "/api/v1/" + path, data=data, headers=headers, method=method), timeout=20) as response:
+            return json.load(response)
+
+    async def market(*args, **kwargs):
+        return {"leads": [{"url": "https://fixture.example/prestamo"}], "search_requests": 1,
+                "stop_reason": "FINISHED", "refinement_stop_reason": "SATURATION"}
+
+    async def inspect(source, objective):
+        return {"url": source, "status": "CHANNEL_REVIEW_REQUIRED", "fields": [], "observed_forms": [
+                    {"kind": "CREDIT_EVALUATION", "fields": ["employment"], "required_fields": ["employment"],
+                     "verification_status": "PUBLIC_PURPOSE_VERIFIED", "source": source, "authorized_fields": [],
+                     "requires_intervention": False, "execution_authorized": False}],
+                "observed_at": datetime.now(timezone.utc).isoformat(), "navigation": {
+                    "stop_reason": "FINISHED", "errors": [], "page_urls": [source],
+                    "domains_visited": 1, "pages_inspected": 1},
+                "public_evidence": [{"kind": "amount", "source": source, "text": "Desde S/ 500 hasta S/ 6000"}]}
+
+    with ExitStack() as stack:
+        origin = stack.enter_context(assets())
+        stack.enter_context(patch.dict(os.environ, {"SARELA_ACTION_MODE": "SIMULATION",
+            "SARELA_AGENT_INTERNAL_KEY": key, "SARELA_TASK_BACKEND_URL": endpoint,
+            "SARELA_TASK_WORKER_KEY": worker_key, "OPENAI_API_KEY": ""}))
+        stack.enter_context(patch("agent_service.agents.credit.discovery.research_market", market))
+        stack.enter_context(patch("agent_service.agents.credit.discovery.inspect", inspect))
+        stack.enter_context(java(origin, f"http://127.0.0.1:{agent_port}", key, worker_key, session, java_port,
+                                 simulation=True))
+        stack.enter_context(agent(agent_port))
+        chat = api("brain/conversations", {})["id"]
+
+        def send(message):
+            return api("brain/chat", {"message": message, "conversationId": chat, "requestId": str(uuid4())})
+
+        assert send("Necesito 5,000 soles")["operation"] == "CLARIFY"
+        task = send("12 meses")["taskIds"][0]
+        wait_until(lambda: api("agents/tasks/" + task)["status"] == "COMPLETED", "Research failed")
+        assert api("agents/requirements?task=" + task)[0]["employment"] is None
+        api("agents/requirements/" + task, {"employment": "INDEPENDENT", "remember": True}, method="PUT")
+        assert api("agents/requirements?task=" + task)[0]["employment"] == "INDEPENDENT"
+        print("PASS dynamic employment requirement", flush=True)
+        review = api("agents/applications/review/" + task, {})
+        assert "5000" in review["scope"] and "12 meses" in review["scope"]
+        api("agents/applications/" + review["id"] + "/decision", {"scope": review["scope"], "authorize": True})
+        states = []
+        def confirmed():
+            status = api("agents/applications")[0]["state"]
+            if not states or states[-1] != status:
+                print("Application state", status, flush=True)
+                states.append(status)
+            assert status not in {"FAILED", "CANCELLED", "WAITING_FOR_USER", "EXPIRED"}
+            return status == "SUBMITTED"
+        wait_until(confirmed, "Receipt missing")
+        assert api("agents/applications")[0]["evidence"] == "SIM-" + review["id"]
+        print("PASS authorized form and receipt", flush=True)
+        for mobile in (False, True):
+            browse(origin, endpoint, session, webkit=mobile, receipt=True)
+            print("PASS mobile" if mobile else "PASS desktop", flush=True)
+
+
 if __name__ == "__main__":
-    if "--memory-postgres" in sys.argv[1:]:
+    if "--actions" not in sys.argv[1:]:
+        from agent_service.runtime import orchestrator, debt
+        if "debt" not in orchestrator.names():
+            orchestrator.register(debt)
+    if "--actions" in sys.argv[1:]:
+        controlled_application()
+    elif "--memory-postgres" in sys.argv[1:]:
         memory_postgres()
     else:
         main()

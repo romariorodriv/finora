@@ -50,6 +50,8 @@ class AgentTask {
     JsonNode activity;
     @Column(nullable = false)
     boolean memoryExcluded;
+    String employmentCipher;
+    Instant employmentExpiry;
 
     protected AgentTask() {}
 

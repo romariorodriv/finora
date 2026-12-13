@@ -14,15 +14,20 @@ import java.util.*;
 class ApplicationController {
     enum Mode { DISABLED, SIMULATION, CONTROLLED_LIVE }
     private final Consents consents;
+    @org.springframework.beans.factory.annotation.Autowired com.finora.app.auth.UserRepository users;
     private final AgentTaskRepository tasks;
     private final Mode mode;
+    private final DurableTaskQueue queue;
+    @Value("${SARELA_ACTION_LIMIT:3}")
+    private int perUser;
     static final String CHANNEL = "SIMULATION/v1 · Cooperativa Demo · formulario web local · préstamo personal";
 
-    ApplicationController(Consents consents, AgentTaskRepository tasks,
+    ApplicationController(Consents consents, AgentTaskRepository tasks, DurableTaskQueue queue,
                           @Value("${SARELA_ACTION_MODE:DISABLED}") Mode mode) {
         this.consents = consents;
         this.tasks = tasks;
         this.mode = mode;
+        this.queue = queue;
     }
 
     record Review(UUID id, UUID source, String scope, Instant expiresAt, Instant authorizedAt,
@@ -73,6 +78,7 @@ class ApplicationController {
 
     @PostMapping("/{id}/decision")
     Review decide(Authentication auth, @PathVariable UUID id, @RequestBody Approval choice) {
+        if (choice.authorize) users.locked(AgentTaskService.owner(auth)).orElseThrow(AgentTaskService::notFound);
         var c = consents.findByIdAndSource_Owner_Id(id, AgentTaskService.owner(auth))
                 .orElseThrow(AgentTaskService::notFound);
         if (c.intentAt != null || c.revokedAt != null || !c.scope.equals(choice.scope)) throw conflict();
@@ -81,7 +87,13 @@ class ApplicationController {
         else {
             if (!available() || !c.state(now).equals("WAITING_FOR_CONSENT") || !scope(c.source).equals(c.scope))
                 throw conflict();
+            if (perUser < 1 || consents.countBySource_Owner_IdAndAuthorizedAtAfter(
+                    AgentTaskService.owner(auth), now.minusSeconds(86400)) >= perUser) throw conflict();
             c.authorizedAt = now;
+            var objective = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode()
+                    .put("consent", c.id.toString());
+            var job = queue.enqueue(auth, "application", objective, "application:" + c.id);
+            c.execution = AgentTaskService.taskReference(job.id());
         }
         return view(c);
     }

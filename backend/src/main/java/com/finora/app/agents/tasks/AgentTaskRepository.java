@@ -18,6 +18,13 @@ interface AgentTaskRepository extends Repository<AgentTask, UUID> {
         """)
     List<AgentTask> browse(@Param("owner") Long owner, @Param("agent") String agent,
                            @Param("statuses") List<TaskStatus> statuses, Pageable page);
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("update AgentTask t set t.employmentCipher=null,t.employmentExpiry=null,t.version=t.version+1 where t.employmentExpiry<=:now")
+    int purgePrivateData(@Param("now") java.time.Instant now);
+
+    @Query("select t from AgentTask t where t.owner.id=:owner and t.employmentExpiry>:now order by t.employmentExpiry desc")
+    List<AgentTask> savedData(@Param("owner") Long owner, @Param("now") java.time.Instant now);
+
     AgentTask save(AgentTask task);
     Optional<AgentTask> findByIdAndOwner_Id(UUID id, Long userId);
     boolean existsByIdAndOwner_Id(UUID id, Long userId);

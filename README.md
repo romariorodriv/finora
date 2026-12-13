@@ -43,3 +43,7 @@ La documentación describe el código, no certifica el estado de producción. El
 
 - [Ruta de aprendizaje](docs/APRENDIZAJE.md)
 - [Marcha blanca](docs/MARCHA_BLANCA.md)
+
+## Hoja de ruta de Sarela
+
+La entrega H5 a H8.1 amplía Brain, limita el acceso público a Credit y prueba solicitudes locales con consentimiento. Consulta [estado y límites](REPORTE_HITO_8_1_ACTION_ENGINE.md) y [operación](DESPLIEGUE_SARELA_H5_H8_1.md). Antes de habilitar canales reales quedan la evaluación de seguridad, revisión legal y aprobación de cada proveedor. H8.2 incorporará recuperación de respuestas verificables. La investigación comercial con 1,000 personas queda pendiente.

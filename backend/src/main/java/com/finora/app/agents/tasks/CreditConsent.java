@@ -31,6 +31,7 @@ class CreditConsent {
 }
 
 interface Consents extends Repository<CreditConsent, UUID> {
+    long countBySource_Owner_IdAndAuthorizedAtAfter(Long owner, Instant since);
     CreditConsent saveAndFlush(CreditConsent consent);
     Optional<CreditConsent> findBySource_Id(UUID source);
     List<CreditConsent> findTop50BySource_Owner_IdOrderByCreatedAtDesc(Long owner);

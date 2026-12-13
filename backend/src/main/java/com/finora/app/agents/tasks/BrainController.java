@@ -73,7 +73,7 @@ class BrainController {
             throw new ApiException(400, "PRIVATE_DATA", "Omite documentos, claves y números de cuenta.");
         var history = turns.findByConversation_IdOrderByCreatedAtDescIdDesc(input.conversationId, PageRequest.of(0, 4));
         var last = history.isEmpty() ? null : history.getFirst();
-        var plan = interpreter.interpret(owner, input.message, history);
+        var plan = interpreter.interpret(owner, input.message, history, actions.context(auth, history));
         return tx.execute(status -> {
             users.locked(owner).orElseThrow(AgentTaskService::notFound);
             var conversation = owned(owner, input.conversationId);

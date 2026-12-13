@@ -42,6 +42,24 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(plan.operation, "CLARIFY")
                 ask.assert_awaited_once()
 
+    @patch("agent_service.core.llm.configured", return_value=True)
+    async def test_semantic_history(self, _):
+        reply = "Considera tus gastos mensuales."
+        with patch("agent_service.core.llm.ask", return_value={"content":
+                '{"operation":"GENERAL","agent":null,"reply":"Considera tus gastos mensuales."}'}) as ask:
+            plan = await interpret(Intake(message="¿Y cómo empiezo?",
+                history=[dict(message="Me interesa ahorrar", reply="Podemos hacer un presupuesto.")]), orchestrator)
+            self.assertEqual(plan.reply, reply)
+            self.assertEqual(ask.call_args.args[0][1]["content"], "Me interesa ahorrar")
+            ask.assert_awaited_once()
+
+    async def test_amount_and_term_without_credit_keyword(self):
+        plan = await interpret(Intake(message="Necesito 5000 soles en 12 meses"), orchestrator)
+        self.assertEqual((plan.operation, plan.agent, plan.amount, plan.term), ("CREATE", "credit", 5000, 12))
+        request = Intake(message="12 meses", previous="credit",
+                         history=[dict(message="Necesito 5000 dólares", reply="¿Qué monto necesitas en soles?")])
+        self.assertNotEqual((await interpret(request, orchestrator)).operation, "CREATE")
+
     async def test_context(self):
         first = "Necesito 5,000 soles"
         plan = await interpret(Intake(message=first), orchestrator)

@@ -32,3 +32,16 @@ Todos estos archivos están bajo frontend/src/app.
 | brain/brain.component.spec.ts | Prueba el flujo HTTP simulado y la interacción con tiempos controlados. frontend/scripts/test-credit-integration.py verifica el recorrido con servicios reales locales. |
 
 Para seguir el ejemplo de S/ 5000, busca primero el POST de chat y su lista taskIds. Después revisa GET /api/v1/agents/tasks/{id}. COMPLETED describe la ejecución. Si quality vale PARTIAL, el usuario verá también «Resultado parcial». Esa distinción permite identificar que el proceso terminó aunque la evidencia sea incompleta.
+
+## Credit y autorizaciones
+
+Spring resuelve los objetivos del propietario y solo transmite a Brain cuatro intercambios, las preferencias de estilo, monto, plazo, estado y conteo de referencias. FastAPI devuelve una decisión y puede incluir reply. El modelo solo propone lecturas o conversación. Las acciones externas se deciden desde una pantalla separada.
+
+Bajo /api/v1/agents se exponen estas operaciones autenticadas.
+
+- GET requirements?task={id} determina si un formulario observado requiere situación laboral. PUT requirements/{id} acepta employment y remember explícito. DELETE elimina el dato. GET requirements lista valores vigentes.
+- GET applications/simulation indica disponibilidad. POST applications/review/{task} genera el alcance. POST applications/{id}/decision recibe scope y authorize. El rechazo revoca antes de registrar intención.
+- GET applications recupera las 50 revisiones recientes del propietario. Para H8.2 se conservan source, id, scope, intentAt, state, evidence y resolvedAt. Falta incorporar referencias reales y conciliación.
+- POST interno /internal/v1/agent-tasks/{task}/runs/{run}/intent exige X-Sarela-Task-Key y el worker de un lease vigente. El objetivo en cola solo incluye el identificador del consentimiento. El permiso devuelve exclusivamente los datos necesarios para la prueba.
+
+Las pruebas y el procedimiento local están en [Guía de solicitudes controladas](GUIA_PRUEBAS_SOLICITUDES_CONTROLADAS.md).

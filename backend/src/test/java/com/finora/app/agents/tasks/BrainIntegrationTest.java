@@ -40,7 +40,7 @@ class BrainIntegrationTest {
         var plan = new BrainInterpreter.Decision(operation, "credit",
                 operation == CREATE || operation == CHANGE ? BigDecimal.valueOf(8000) : null,
                 null, null, false, false, false, null);
-        when(interpreter.interpret(anyLong(), eq(message), any())).thenReturn(plan);
+        when(interpreter.interpret(anyLong(), eq(message), any(), any())).thenReturn(plan);
         return new BrainController.Chat(chat, UUID.randomUUID(), message, task);
     }
 
@@ -96,7 +96,7 @@ class BrainIntegrationTest {
         var owner = user();
         var id = brain.create(owner).id();
         var input = request(id, "Consulta", null, RESULT);
-        when(interpreter.interpret(anyLong(), anyString(), any())).thenThrow(new ApiException(503, "DOWN", "test"));
+        when(interpreter.interpret(anyLong(), anyString(), any(), any())).thenThrow(new ApiException(503, "DOWN", "test"));
         assertThrows(ApiException.class, () -> brain.chat(owner, input));
         assertTrue(brain.messages(owner, id, 0).isEmpty());
         assertTrue(tasks.history(owner, 0, 10).isEmpty());

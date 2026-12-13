@@ -20,7 +20,7 @@
    <section class="credit-results" aria-label="Opciones de crédito">
     <div *ngIf="!busy" class="credit-message">
       <small>Sarela Credit</small>
-      <p>Investigué tu objetivo<span *ngIf="amount !== null"> de S/ {{amount | number:'1.0-2'}}</span><span *ngIf="result.requested_term_months"> a {{result.requested_term_months}} meses</span>.
+      <p>Investigué tu objetivo<span *ngIf="amount !== null"> de S/ {{amount | number:'1.0-2'}}</span><span *ngIf="result.requested_term_months || term"> a {{result.requested_term_months || term}} meses</span>.
         <ng-container *ngIf="verifiedRanges.length; else noRange">Encontré {{verifiedRanges.length === 1 ? 'un rango publicado compatible' : verifiedRanges.length + ' rangos publicados compatibles'}}.</ng-container>
         <ng-template #noRange>No encontré un rango publicado compatible.</ng-template>
         Ninguna entidad ha evaluado tu solicitud.</p>
