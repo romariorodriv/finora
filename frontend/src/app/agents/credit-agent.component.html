@@ -20,7 +20,7 @@
    <section class="credit-results" aria-label="Opciones de crédito">
     <div *ngIf="!busy" class="credit-message">
       <small>Sarela Credit</small>
-      <p>Investigué tu objetivo<span *ngIf="amount !== null"> de S/ {{amount | number:'1.0-2'}}</span>.
+      <p>Investigué tu objetivo<span *ngIf="amount !== null"> de S/ {{amount | number:'1.0-2'}}</span><span *ngIf="result.requested_term_months"> a {{result.requested_term_months}} meses</span>.
         <ng-container *ngIf="verifiedRanges.length; else noRange">Encontré {{verifiedRanges.length === 1 ? 'un rango publicado compatible' : verifiedRanges.length + ' rangos publicados compatibles'}}.</ng-container>
         <ng-template #noRange>No encontré un rango publicado compatible.</ng-template>
         Ninguna entidad ha evaluado tu solicitud.</p>
@@ -28,19 +28,25 @@
     </div>
     <div *ngIf="job?.state==='COMPLETED'" class="credit-conversation">
       <div *ngIf="followupReply" class="credit-message" role="status"><small>Sarela Credit</small><p>{{followupReply}}</p></div>
-      <form class="credit-compose" (ngSubmit)="askResult()"><label for="credit-followup">Continúa la conversación</label><div><input id="credit-followup" name="followup" [(ngModel)]="followup" maxlength="500" placeholder="Pregúntame sobre tus opciones" [disabled]="followupBusy"/><button class="credit-primary" [disabled]="followupBusy||!followup.trim()">Enviar</button></div></form>
+      <form class="credit-compose" (ngSubmit)="askResult()"><label for="credit-followup">Continúa la conversación</label><div><input id="credit-followup" name="followup" [(ngModel)]="followup" maxlength="500" placeholder="Pregúntame sobre tus opciones" [disabled]="followupBusy"/><button class="credit-secondary" [disabled]="followupBusy||!followup.trim()">Enviar</button></div></form>
     </div>
-    <dl class="credit-metrics" aria-label="Resumen de la investigación">
+    <details><summary>Alcance de la búsqueda</summary><dl class="credit-metrics" aria-label="Resumen de la investigación">
       <div><dt>Dominios visitados</dt><dd>{{result.browser_metrics?.domains_visited ?? 0}}</dd></div>
       <div><dt>Fichas con montos</dt><dd>{{result.browser_metrics?.products_observed ?? 0}}</dd></div>
       <div><dt>Rangos compatibles</dt><dd>{{verifiedRanges.length}}</dd></div>
       <div><dt>Posibles formularios de evaluación</dt><dd>{{result.browser_metrics?.evaluation_forms ?? 0}}</dd></div>
       <div><dt>Evaluaciones confirmadas</dt><dd>{{result.offers_verified}}</dd></div>
-    </dl>
+    </dl></details>
     <p class="credit-note">Información pública, no aprobación de crédito.</p><p *ngIf="cachedCount" class="credit-note">Incluye fuentes consultadas en las últimas 24 horas. {{busy?'Estamos actualizándolas.':'Consulta las condiciones vigentes en la fuente.'}}</p>
-    <ng-container *ngIf="showResearch">
+    <details><summary>Cómo comparar los costos</summary>
+      <p>La TEA es la tasa efectiva anual de interés. La TCEA incluye también los costos aplicables. La cuota es el pago periódico. Comprueba el total a devolver con la entidad.</p>
+    </details>
     <h2 *ngIf="verifiedRanges.length">Coincidencias con tu monto</h2>
-    <article class="credit-entity credit-option" *ngFor="let item of verifiedRanges"><div class="credit-option-heading"><strong>{{item.bank}}</strong><span class="credit-tag credit-tag-match">Rango compatible</span></div><small>Monto dentro del rango publicado</small><p *ngIf="item.directory">En directorio inicial SBS · <a [href]="item.directory.source" target="_blank" rel="noopener noreferrer">Comprobar</a></p><p *ngIf="!item.directory">Identidad regulatoria pendiente de comprobar.</p><strong class="credit-money">S/ {{amount | number:'1.0-2'}}</strong><a class="credit-secondary" [href]="item.matched_range?.source || item.url" target="_blank" rel="noopener noreferrer">{{item.directory?'Consultar crédito':'Ver evidencia'}}</a><p *ngIf="item.matched_range">Desde S/ {{item.matched_range.minimum | number:'1.0-2'}} hasta S/ {{item.matched_range.maximum | number:'1.0-2'}}</p><p *ngIf="item.observed_at" class="credit-note">Fuente consultada: {{item.observed_at | date:'dd/MM HH:mm'}}</p><details><summary>Ver condiciones</summary><div *ngFor="let evidence of item.public_evidence"><p>{{evidenceLabel(evidence.kind)}}: {{evidence.text}}</p><a [href]="evidence.source" target="_blank" rel="noopener noreferrer">Ver fuente</a></div></details></article>
+    <article class="credit-entity credit-option" *ngFor="let item of verifiedRanges"><div class="credit-option-heading"><strong>{{item.bank}}</strong><span class="credit-tag credit-tag-match">Rango compatible</span></div><small>Monto dentro del rango publicado</small><p *ngIf="item.directory">En directorio inicial SBS · <a [href]="item.directory.source" target="_blank" rel="noopener noreferrer">Comprobar</a></p><p *ngIf="!item.directory">Identidad regulatoria pendiente de comprobar.</p><strong class="credit-money">S/ {{amount | number:'1.0-2'}}</strong><a class="credit-secondary" [href]="item.matched_range?.source || item.url" target="_blank" rel="noopener noreferrer">{{item.directory?'Consultar crédito':'Ver evidencia'}}</a><p *ngIf="item.matched_range">Desde S/ {{item.matched_range.minimum | number:'1.0-2'}} hasta S/ {{item.matched_range.maximum | number:'1.0-2'}}</p><p *ngIf="item.observed_at" class="credit-note">Fuente consultada: {{item.observed_at | date:'dd/MM HH:mm'}}</p><p *ngFor="let cost of costs(item)">{{cost.text}} <a [href]="cost.source" target="_blank" rel="noopener noreferrer">Fuente</a></p>
+      <p class="credit-note" *ngIf="!costs(item).length">Tasas y costos sin confirmar</p>
+      <p class="credit-note">Cuota y total personalizados pendientes de cotización</p>
+      <details><summary>Ver condiciones</summary><div *ngFor="let evidence of item.public_evidence"><p>{{evidenceLabel(evidence.kind)}}: {{evidence.text}}</p><a [href]="evidence.source" target="_blank" rel="noopener noreferrer">Ver fuente</a></div></details></article>
+    <details><summary>Otras referencias y fuentes</summary>
     <h2 *ngIf="amountCards.length">Otros montos publicados</h2>
     <article class="credit-entity credit-option" *ngFor="let item of amountCards"><div class="credit-option-heading"><strong>{{item.bank}}</strong><span class="credit-tag">{{item.relation==='LOWER_MAXIMUM'?'Monto menor':'Máximo publicado'}}</span></div><small>Hasta</small><strong class="credit-money">S/ {{item.published_max | number:'1.0-2'}}</strong><div class="credit-card-actions"><a class="credit-secondary" [href]="item.source" target="_blank" rel="noopener noreferrer">Ir a la fuente</a><details><summary>Ver detalle</summary><p>{{item.text}}</p><p>El máximo no garantiza disponibilidad para cualquier monto inferior.</p></details></div></article>
     <p *ngIf="!amountCards.length && !verifiedRanges.length" class="credit-empty">{{busy?'Seguimos verificando montos.':'No encontramos montos confirmados para comparar.'}} {{referenceCards.length?'Puedes revisar estas referencias.':'Prueba otra búsqueda.'}}</p>
@@ -85,11 +91,8 @@
         <a *ngIf="form.source" [href]="form.source" target="_blank" rel="noopener noreferrer">Origen</a>
       </div>
       <div *ngFor="let evidence of item.public_evidence"><p>{{evidenceLabel(evidence.kind)}}: {{evidence.text}}</p><a [href]="evidence.source" target="_blank" rel="noopener noreferrer">Fuente</a></div></article></details>
-    </ng-container>
-    <div class="credit-quick">
-      <button class="credit-secondary" type="button" (click)="showResearch=!showResearch">{{showResearch?'Ocultar investigación':'Ver investigación completa'}}</button>
-    </div>
-    <div *ngIf="job?.state==='COMPLETED' && !checkingEligibility" class="credit-eligibility"><button class="credit-primary" type="button" (click)="beginEligibility()">Revisar formularios públicos</button></div>
+    </details>
+    <div *ngIf="job?.state==='COMPLETED' && !checkingEligibility" class="credit-eligibility"><button class="credit-primary" type="button" (click)="beginEligibility()">Revisar requisitos</button></div>
     <section *ngIf="checkingEligibility" class="credit-entity" aria-label="Formularios públicos de crédito">
       <strong>Formularios públicos de crédito</strong>
       <p *ngIf="applicationBusy" role="status">Buscando formularios de evaluación en las páginas de las entidades…</p>
