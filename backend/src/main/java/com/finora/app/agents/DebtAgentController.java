@@ -10,6 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name="SARELA_INTERNAL_DEBT", havingValue="true")
 @RestController
 @RequestMapping({"/api/v1/agents/debt", "/api/agents/debt"})
 public class DebtAgentController {

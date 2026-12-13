@@ -12,9 +12,14 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
         plan = await interpret(Intake(message="Necesito un préstamo personal de S/ 5,000 a 12 meses"), orchestrator)
         self.assertEqual((plan.operation, plan.agent, plan.amount, plan.term, plan.purpose),
                          ("CREATE", "credit", 5000, 12, "personal"))
+        from .runtime import Orchestrator, credit, debt
+        internal = Orchestrator()
+        internal.register(credit)
+        internal.register(debt)
+        self.assertEqual((await interpret(Intake(message="Organiza mis deudas"), orchestrator)).operation, "UNSUPPORTED")
         for text, agent in [("Organiza mis deudas", "debt"), ("Necesito un préstamo", "credit")]:
-            self.assertEqual((await interpret(Intake(message=text), orchestrator)).operation, "CLARIFY")
-            plan = await interpret(Intake(message="S/ 500", previous=agent), orchestrator)
+            self.assertEqual((await interpret(Intake(message=text), internal)).operation, "CLARIFY")
+            plan = await interpret(Intake(message="S/ 500", previous=agent), internal)
             self.assertEqual((plan.operation, plan.agent), ("CREATE", agent))
 
     @patch("agent_service.core.llm.ask", new_callable=AsyncMock)

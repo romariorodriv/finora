@@ -32,13 +32,14 @@ class ActivityController {
     List<Card> list(Authentication auth, @RequestParam(required = false) String agent,
                     @RequestParam(required = false) TaskStatus status, @RequestParam(defaultValue = "0") int page) {
         if (page < 0 || page > 5000) throw new ApiException(400, "PAGE", "Página inválida.");
-        return tasks.browse(AgentTaskService.owner(auth), agent, status == null ? List.of(TaskStatus.values()) :
+        if (agent != null && !"credit".equals(agent)) return List.of();
+        return tasks.browse(AgentTaskService.owner(auth), "credit", status == null ? List.of(TaskStatus.values()) :
                 List.of(status), PageRequest.of(page, 12)).stream().map(t -> card(t, false)).toList();
     }
 
     @GetMapping("/{id}")
     Card get(Authentication auth, @PathVariable UUID id) {
         return card(tasks.findByIdAndOwner_Id(id, AgentTaskService.owner(auth))
-                .orElseThrow(AgentTaskService::notFound), true);
+                .filter(t -> "credit".equals(t.agentType)).orElseThrow(AgentTaskService::notFound), true);
     }
 }

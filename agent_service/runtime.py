@@ -4,4 +4,5 @@ from .agents.debt.specialist import debt
 
 orchestrator=Orchestrator()
 orchestrator.register(credit)
-orchestrator.register(debt)
+if __import__("os").getenv("SARELA_INTERNAL_DEBT") == "true":
+    orchestrator.register(debt)

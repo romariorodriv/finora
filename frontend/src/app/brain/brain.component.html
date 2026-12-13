@@ -25,9 +25,7 @@
         <app-task-card [id]="id" [linked]="true" [selection]="turn.operation==='CLARIFY' ? turn.message : ''"
           (action)="act($event,id)" (credit)="credit.emit($event)" />
       }
-      @if (turn.agent==='debt' && turn.operation==='CLARIFY') {
-        <button (click)="navigate.emit('debt')">Abrir Sarela Debt</button>
-      }
+
     }
   </div>
   @if (state.loading || state.sending) {
@@ -49,9 +47,7 @@
       <button (click)="navigate.emit('credit')">
         <app-icon name="bank"/><strong>Encontrar un préstamo</strong><span>Investiga alternativas con Credit</span>
       </button>
-      <button (click)="navigate.emit('debt')">
-        <app-icon name="wallet"/><strong>Organizar mis deudas</strong><span>Analiza tus saldos con Debt</span>
-      </button>
+
     </div>
   }
   <header><h2>Tu actividad</h2><button (click)="navigate.emit('activity')">Ver toda <app-icon name="arrow" [size]="16"/></button></header>
@@ -59,7 +55,7 @@
   <h1>Actividad</h1>
   <div class="filters">
     <label>Agente<select [(ngModel)]="state.agent" (change)="state.refresh()">
-      <option value="">Todos</option><option value="credit">Credit</option><option value="debt">Debt</option>
+      <option value="">Todos</option><option value="credit">Credit</option>
     </select></label>
     <label>Estado<select [(ngModel)]="state.status" (change)="state.refresh()">
       <option value="">Todos</option>

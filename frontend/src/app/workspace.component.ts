@@ -2,7 +2,6 @@ import { BrainComponent } from './brain/brain.component';
 import { BrainState } from './brain/brain-state.service';
 import { Task } from './brain/brain-api.service';
 import { Meta } from '@angular/platform-browser';
-import { DebtAgentComponent } from './agents/debt-agent.component';
 import { CreditAgentComponent } from './agents/credit-agent.component';
 import { Router, RouterOutlet, NavigationEnd } from '@angular/router';
 import { IconComponent } from './shared/icon.component';
@@ -35,7 +34,7 @@ import {
 @Component({
   selector: 'app-workspace',
   providers: [BrainState],
-  imports: [BrainComponent, CommonModule, FormsModule, IconComponent, FocusTrapDirective, RouterOutlet, CreditAgentComponent, DebtAgentComponent],
+  imports: [BrainComponent, CommonModule, FormsModule, IconComponent, FocusTrapDirective, RouterOutlet, CreditAgentComponent],
   templateUrl: './workspace.component.html',
   styleUrls: ['./dashboard/dashboard.styles.css', './app.component.css', './agents/agent-workspace.styles.css', './dashboard/dashboard-theme.css', './brain/shell.css']
 })
@@ -174,6 +173,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   }
 
   go(view: typeof this.view): void {
+    if (view === 'debt') return;
     if (view === 'import' && !this.gmailEnabled) return;
     if (!this.otherProductsEnabled && (view === 'movements' || view === 'agents' || view === 'ai' || view === 'goals')) view = 'credit';
     if (this.router.url.startsWith('/admin')) void this.router.navigateByUrl('/');

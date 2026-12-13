@@ -33,10 +33,11 @@ class BrainActions {
 
     Answer run(Authentication auth, BrainController.Chat input, Decision plan, BrainTurn last) {
         var agent = plan.agent();
+        if (!queue.enabled(agent)) return new Answer(UNSUPPORTED, null, "Ese agente no está disponible.");
         return switch (plan.operation()) {
             case GENERAL -> new Answer(GENERAL, null, plan.reply() == null ? "¡Hola! Estoy aquí para ayudarte. ¿Qué tienes en mente?" : plan.reply());
             case UNSUPPORTED -> new Answer(UNSUPPORTED, null,
-                    "Solo puedo investigar información pública y analizar deudas declaradas. No realizo trámites, pagos ni seguimiento externo.");
+                    "Solo puedo investigar información pública. No realizo trámites, pagos ni seguimiento externo.");
             case CLARIFY -> plan.reply() == null ? clarify(agent) : new Answer(CLARIFY, agent, plan.reply());
             case CREATE -> create(auth, input, plan, null);
             case LIST, CANCEL, STATUS -> activity(auth, input, plan, last);
@@ -49,7 +50,7 @@ class BrainActions {
                 "¿Cuánto debes en soles? Para detallar varias deudas, cuotas e ingresos, abre Sarela Debt.");
         if ("credit".equals(agent)) return new Answer(CLARIFY, agent,
                 "¿Qué monto necesitas en soles? También puedes indicar el plazo y el propósito.");
-        return new Answer(CLARIFY, null, "¿Quieres investigar un préstamo, organizar deudas o consultar una tarea?");
+        return new Answer(CLARIFY, null, "¿Puedes contarme un poco más sobre lo que necesitas?");
     }
 
     private Answer activity(Authentication auth, BrainController.Chat input, Decision plan, BrainTurn last) {
@@ -57,7 +58,7 @@ class BrainActions {
         var statuses = plan.operation() == CANCEL || plan.pending()
                 ? List.of(TaskStatus.QUEUED, TaskStatus.RUNNING, TaskStatus.WAITING_FOR_USER)
                 : List.of(TaskStatus.values());
-        var candidates = tasks.browse(owner, plan.agent(), statuses, org.springframework.data.domain.PageRequest.of(0, 12));
+        var candidates = tasks.browse(owner, plan.agent() == null ? "credit" : plan.agent(), statuses, org.springframework.data.domain.PageRequest.of(0, 12));
         var matches = candidates
                 .stream().filter(t -> plan.amount() == null ||
                         plan.amount().compareTo(t.objective.path("amount").decimalValue()) == 0)
@@ -82,7 +83,7 @@ class BrainActions {
 
     private AgentTask owned(Authentication auth, UUID id, String agent) {
         return tasks.findByIdAndOwner_Id(id, AgentTaskService.owner(auth))
-                .filter(t -> agent == null || t.agentType.equals(agent)).orElseThrow(AgentTaskService::notFound);
+                .filter(t -> queue.enabled(t.agentType)).filter(t -> agent == null || t.agentType.equals(agent)).orElseThrow(AgentTaskService::notFound);
     }
 
     private Answer choose(List<UUID> ids) {
@@ -98,7 +99,7 @@ class BrainActions {
             id = last.view().taskIds().getFirst();
         if (id == null) {
             var today = LocalDate.now(ZoneId.of("America/Lima")).atStartOfDay(ZoneId.of("America/Lima"));
-            var agents = plan.agent() == null ? List.of("credit", "debt") : List.of(plan.agent());
+            var agents = plan.agent() == null ? List.of("credit") : List.of(plan.agent());
             List<AgentMemoryService.Match> matches = new ArrayList<>();
             for (var agent : agents) {
                 boolean filter = agent.equals("credit") && plan.operation() != CHANGE;

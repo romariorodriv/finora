@@ -94,6 +94,7 @@ public class DurableTaskQueue {
 
     @Transactional
     public Job enqueue(Authentication auth, String agent, JsonNode objective, String key, UUID parent) {
+        if (!enabled(agent)) throw AgentTaskService.notFound();
         Long owner = AgentTaskService.owner(auth);
         if (!agent.matches("[a-z][a-z0-9_-]{0,39}") || !AgentTaskService.validObject(objective, 16_384)
                 || objective.isEmpty() || (key != null && !key.matches("[A-Za-z0-9._:-]{1,128}"))) {
@@ -159,7 +160,16 @@ public class DurableTaskQueue {
 
     // PostgreSQL serializes admission across instances. The monitor also lets the
     // local, single-process H2 profile exercise the same transaction end to end.
+    @org.springframework.beans.factory.annotation.Value("${SARELA_INTERNAL_DEBT:false}")
+    private boolean debtEnabled;
+
+    boolean enabled(String agent) {
+        return !"debt".equals(agent) || debtEnabled;
+    }
+
     public Lease claim(UUID worker, List<String> agents) {
+        agents = agents.stream().filter(this::enabled).toList();
+        if (agents.isEmpty()) return null;
         if (postgres) return claimTransaction(worker, agents);
         synchronized (this) {
             return claimTransaction(worker, agents);

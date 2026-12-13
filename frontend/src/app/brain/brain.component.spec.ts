@@ -110,7 +110,7 @@ describe('Sarela Brain workspace', () => {
     expect(root().textContent).toContain('Cancelada');
   });
 
-  it('filters the activity API and opens Debt from a clarification', () => {
+  it('filters the activity API and hides Debt from a clarification', () => {
     start();
     state.agent='debt';
     state.status='FAILED';
@@ -120,7 +120,6 @@ describe('Sarela Brain workspace', () => {
     spyOn(component.navigate,'emit');
     state.turns=[{operation:'CLARIFY',agent:'debt',message:'Deudas',requestId:id,createdAt:'',reply:'Saldo',taskIds:[]}];
     fixture.detectChanges();
-    root().querySelector<HTMLButtonElement>('.thread button')!.click();
-    expect(component.navigate.emit).toHaveBeenCalledWith('debt');
+    expect(root().textContent).not.toContain('Abrir Sarela Debt');
   });
 });
