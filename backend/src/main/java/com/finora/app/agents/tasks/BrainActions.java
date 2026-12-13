@@ -34,10 +34,10 @@ class BrainActions {
     Answer run(Authentication auth, BrainController.Chat input, Decision plan, BrainTurn last) {
         var agent = plan.agent();
         return switch (plan.operation()) {
-            case GENERAL -> new Answer(GENERAL, null, "Puedo investigar préstamos, organizar tus deudas o recuperar tus tareas.");
+            case GENERAL -> new Answer(GENERAL, null, plan.reply() == null ? "¡Hola! Estoy aquí para ayudarte. ¿Qué tienes en mente?" : plan.reply());
             case UNSUPPORTED -> new Answer(UNSUPPORTED, null,
                     "Solo puedo investigar información pública y analizar deudas declaradas. No realizo trámites, pagos ni seguimiento externo.");
-            case CLARIFY -> clarify(agent);
+            case CLARIFY -> plan.reply() == null ? clarify(agent) : new Answer(CLARIFY, agent, plan.reply());
             case CREATE -> create(auth, input, plan, null);
             case LIST, CANCEL, STATUS -> activity(auth, input, plan, last);
             case RESULT, CONTINUE, CHANGE -> recall(auth, input, plan, last);

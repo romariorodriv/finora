@@ -69,12 +69,11 @@ class BrainController {
         owned(owner, input.conversationId);
         var previous = replay(input);
         if (previous != null) return previous;
-        if (input.message.matches("(?is).*\\b(?:dni|otp|contraseña|clave|token|cvv)\\b.*|(?s).*\\d{8,}.*"))
+        if (input.message.contains("@") || input.message.matches("(?is).*\\b(?:password|dni|otp|contraseña|clave|token|cvv)\\b.*|(?s).*\\d{8,}.*"))
             throw new ApiException(400, "PRIVATE_DATA", "Omite documentos, claves y números de cuenta.");
-        var last = latest(input.conversationId);
-        // Network latency must never hold a user or task lock.
-        var plan = interpreter.interpret(owner, input.message,
-                last != null && last.operation.equals("CLARIFY") ? last.agent : null);
+        var history = turns.findByConversation_IdOrderByCreatedAtDescIdDesc(input.conversationId, PageRequest.of(0, 4));
+        var last = history.isEmpty() ? null : history.getFirst();
+        var plan = interpreter.interpret(owner, input.message, history);
         return tx.execute(status -> {
             users.locked(owner).orElseThrow(AgentTaskService::notFound);
             var conversation = owned(owner, input.conversationId);

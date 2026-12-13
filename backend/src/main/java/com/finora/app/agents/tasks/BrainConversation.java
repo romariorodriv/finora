@@ -47,7 +47,7 @@ class BrainTurn {
     UUID requestId;
     @Column(length = 500)
     String message;
-    @Column(length = 500)
+    @Column(length = 2400)
     String reply;
     String operation;
     String agent;

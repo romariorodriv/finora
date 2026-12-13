@@ -37,6 +37,17 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(plan.operation, "CLARIFY")
                 ask.assert_awaited_once()
 
+    async def test_context(self):
+        first = "Necesito 5,000 soles"
+        plan = await interpret(Intake(message=first), orchestrator)
+        self.assertEqual(plan.operation, "CLARIFY")
+        second = Intake(message="En 12 meses", previous=plan.agent,
+                        history=[{"message": first, "reply": plan.reply}])
+        follow = await interpret(second, orchestrator)
+        self.assertEqual((follow.operation, follow.amount, follow.term), ("CREATE", 5000, 12))
+        for text in ("Hola, ¿cómo estás?", "¿Qué es la inflación?", "¿TEA o TCEA?"):
+            self.assertEqual((await interpret(Intake(message=text), orchestrator)).operation, "GENERAL")
+
     async def test_internal_auth(self):
         with self.assertRaises(HTTPException):
             await brain(Intake(message="Hola"), "", "test")

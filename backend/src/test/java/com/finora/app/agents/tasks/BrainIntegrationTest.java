@@ -39,7 +39,7 @@ class BrainIntegrationTest {
     BrainController.Chat request(UUID chat, String message, UUID task, BrainInterpreter.Operation operation) {
         var plan = new BrainInterpreter.Decision(operation, "credit",
                 operation == CREATE || operation == CHANGE ? BigDecimal.valueOf(8000) : null,
-                null, null, false, false, false);
+                null, null, false, false, false, null);
         when(interpreter.interpret(anyLong(), eq(message), any())).thenReturn(plan);
         return new BrainController.Chat(chat, UUID.randomUUID(), message, task);
     }
