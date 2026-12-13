@@ -78,6 +78,25 @@ def candidate_urls(job):
     return urls
 
 
+def requirements(provider, forms, objective, dates):
+    for form in forms:
+        source = form.get("source", "")
+        domain = host(source)
+        if (domain not in SEEDS or SEEDS[domain].casefold() != provider.casefold()
+                or form.get("kind") not in EVALUATION_FORMS):
+            continue
+        for field in dict.fromkeys(form.get("required_fields", [])):
+            if field not in FIELDS:
+                continue
+            objective_key = "term_months" if field == "term" else field
+            known = field in {"amount", "term"} and objective.get(objective_key) is not None
+            yield dict(field=field, required=True, channel="WEB", source=source,
+                       observed_at=dates.get(domain), status="OBSERVED", available=known,
+                       purpose="Evaluación de crédito", sensitive=field not in {"amount", "term"},
+                       data_type="number" if field in {"income", "amount", "term", "tenure"} else "text",
+                       intervention=not known or bool(form.get("requires_intervention")))
+
+
 async def discover_forms(job, inspector):
     plan = prepare(job)
     result = job.get("result") or {}
@@ -114,6 +133,7 @@ async def discover_forms(job, inspector):
                 task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
+    dates = {host(item.get("url", "")): item.get("observed_at") for item in result.get("results", [])}
     by_provider = {SEEDS.get(domain, domain).casefold(): entry for domain, entry in observations.items()}
     for row in plan["entities"]:
         found = by_provider.get(row["provider"].casefold())
@@ -122,6 +142,7 @@ async def discover_forms(job, inspector):
             continue
         forms, ok, reason = found
         row.update(
+            requirements=list(requirements(row["provider"], forms, job.get("objective") or {}, dates))[:40],
             forms=forms, candidate_fields=sorted({key for form in forms for key in form["fields"]}),
             required_fields=sorted({key for form in forms for key in form.get("required_fields", [])}),
             stop_reason=reason,

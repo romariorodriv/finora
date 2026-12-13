@@ -103,6 +103,11 @@
         <p role="status">{{plan.message}}</p>
         <div *ngFor="let entity of plan.entities | slice:0:(showApplicationDetails?100:3)">
           <div class="credit-result-row"><span>{{entity.provider}}</span><small>{{applicationStatus(entity.status)}}</small></div>
+          <p *ngFor="let need of entity.requirements">
+            {{labels([need.field])}} · {{need.available ? 'Ya indicado' : 'Completar en la entidad'}}
+            <a [href]="need.source" target="_blank" rel="noopener noreferrer">Ver formulario</a>
+            <small *ngIf="need.observed_at">{{need.observed_at | date:'dd/MM/yyyy'}}</small>
+          </p>
           <details *ngIf="entity.forms?.length">
             <summary>Controles observados</summary>
             <ul><li *ngFor="let form of entity.forms">{{formLabel(form.kind)}}<span *ngIf="form.evidence as evidence"> · {{evidence.buttons.join(' · ')}}</span></li></ul>

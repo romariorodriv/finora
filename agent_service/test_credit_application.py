@@ -1,6 +1,15 @@
 import unittest
 from .agents.credit.application import prepare
 class ApplicationPlanTests(unittest.TestCase):
+    def test_observed_requirements(self):
+        from .agents.credit.autonomous_browser import requirements, EVALUATION_FORMS, SEEDS
+        form = dict(kind=next(iter(EVALUATION_FORMS)), source="https://www.viabcp.com/a",
+                    required_fields=["amount", "employment", "otp"])
+        rows = list(requirements(SEEDS["viabcp.com"], [form], {"amount": 500}, {}))
+        self.assertEqual([r["available"] for r in rows], [True, False])
+        self.assertTrue(rows[1]["intervention"])
+        self.assertEqual(list(requirements("Otra", [form], {}, {})), [])
+
     def test_public_range_never_confirms_eligibility(self):
         result=prepare({"id":"test","result":{"results":[{"url":"https://www.viabcp.com/creditos","public_comparison":{"amount":"WITHIN_TEXT_RANGE"}}]}})
         self.assertEqual(result["ready_count"],0)

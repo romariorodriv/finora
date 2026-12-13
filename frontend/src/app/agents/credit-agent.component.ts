@@ -12,7 +12,8 @@ interface Lead {url:string;title:string;status:string;host?:string;excerpt?:stri
 interface MarketMetrics {domains_discovered:number;search_requests:number;search_failures:number;stop_reason:string;}
 interface AmountAlternative {bank:string;published_max:number;source:string;text:string;relation:string;}
 interface ApplicationForm {kind:string;fields:string[];requires_intervention:boolean;required_fields?:string[];source?:string;verification_status?:string;evidence?:{heading:string;buttons:string[]};}
-interface ApplicationEntity {forms?:ApplicationForm[];provider:string;status:string;range_matches:boolean;channel:string;required_fields:string[];submitted:boolean;message:string;}
+interface Requirement {field:string;source:string;observed_at?:string;available:boolean;intervention:boolean;}
+interface ApplicationEntity {requirements?:Requirement[];forms?:ApplicationForm[];provider:string;status:string;range_matches:boolean;channel:string;required_fields:string[];submitted:boolean;message:string;}
 interface ApplicationPlan {forms_found?:number;inspected_count?:number;job_id:string;stage:string;entities:ApplicationEntity[];entities_total:number;ready_count:number;submitted_count:number;confirmed_count:number;message:string;}
 interface CreditChannel {provider:string;status:string;officialGuide:string;message:string;}
 interface CreditFollowup {id:string;provider:string;status:string;updatedAt:string;message:string;}
@@ -51,7 +52,7 @@ export class CreditAgentComponent implements OnDestroy {
  messages:Message[]=[{role:'agent',text:'¿Cuánto dinero necesitas?'}];
  private polling?:Subscription;private completion?:Subscription;
  private url=environment.apiBaseUrl+'/agents/credit/jobs';
- private names:Record<string,string>={dni:'DNI',name:'Nombre',email:'Correo',phone:'Celular',birth_date:'Fecha de nacimiento',income:'Ingresos',amount:'Monto',employment:'Situación laboral'};
+ private names:Record<string,string>={dni:'DNI',name:'Nombre',email:'Correo',phone:'Celular',birth_date:'Fecha de nacimiento',income:'Ingresos',amount:'Monto',employment:'Situación laboral',term:'Plazo',tenure:'Antigüedad laboral'};
  constructor(private http:HttpClient){this.loadPilot();this.loadFollowups();this.loadChannels();}
  followups:CreditFollowup[]=[];followupProvider='';followupStatus='NOT_VERIFIED';followupConsent=false;trackingBusy=false;trackingError='';trackingMessage='';
  readonly trackingProviders=['BCP','Interbank','BBVA','Scotiabank','Mibanco','Caja Arequipa','Prestamype','Merite','Solventa','Wandoo'];
