@@ -9,12 +9,20 @@ PATTERNS = {
     "fee": re.compile(r"\b(?:comisión|comisiones|seguro de desgravamen|gastos administrativos)\b", re.I),
 }
 NUMBER = re.compile(r"\d")
+# Marketing amounts, campaign dates and prizes are not credit conditions.
+PROMOTION = re.compile(r"\b(?:sorteos?|premios?|ganadores?|campaña(?:s)?|promoci[oó]n(?:es)?|tipo de cambio|cashback)\b", re.I)
+
+def relevant_statement(text):
+    return not PROMOTION.search(text)
+
 def extract_evidence(text, source):
     results = []
     seen = set()
     for raw in text[:60000].splitlines():
         line = " ".join(raw.split())
         # Compact rate labels (e.g. "TCEA 12%") still have a specific kind and numeric validation.
+        if not relevant_statement(line):
+            continue
         if len(line) > 300 or len(line) < 12 and not PATTERNS["rate"].search(line):
             continue
         if not NUMBER.search(line) and not PATTERNS["requirement"].search(line):
