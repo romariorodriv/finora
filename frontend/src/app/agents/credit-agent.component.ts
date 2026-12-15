@@ -10,7 +10,7 @@ import { IconComponent } from '../shared/icon.component';
 
 interface PublicEvidence {kind:string;text:string;source:string;}
 interface PublicCriterion {field:'income'|'tenure';minimum:number;source:string;text:string;}
-interface PublicScreening {criteria?:PublicCriterion[];status:string;reason:string;form_status:string;required_fields:string[];personal_evaluation:string;}
+interface PublicScreening {product_source?:string;product_evidence?:PublicEvidence[];criteria?:PublicCriterion[];status:string;reason:string;form_status:string;required_fields:string[];personal_evaluation:string;}
 interface EntityResult {public_screening?:PublicScreening;bank:string;status:string;url:string;candidate_fields?:string[];offer_status?:string;evaluation_reason?:string;public_evidence?:PublicEvidence[];observed_at?:string;cached?:boolean;directory?:{name:string;source:string;reviewed_at:string};matched_range?:{minimum:number;maximum:number;source:string}|null;public_comparison?:{amount:string;term:string};observed_forms?:ApplicationForm[];navigation?:{pages_inspected?:number;errors:string[];stop_reason:string};}
 interface Lead {url:string;title:string;status:string;host?:string;excerpt?:string;source_kind?:string;}
 interface MarketMetrics {domains_discovered:number;search_requests:number;search_failures:number;stop_reason:string;}
@@ -185,10 +185,19 @@ export class CreditAgentComponent implements OnDestroy {
  readonly quickAmounts=[500,1000,3000,5000];
  quickSearch(value:number){if(this.busy||this.chatting||this.job)return;this.draft='Necesito un préstamo de S/ '+value;this.send();}
  get lastMessage(){return [...this.messages].reverse().find(m=>m.role==='agent')?.text||'';}
+ private informativeSource(url:string){try{const h=new URL(url).hostname.toLowerCase();return h==='gob.pe'||h.endsWith('.gob.pe');}catch{return true;}}
+ private relevantStatement(text:string){return !/\b(?:sorteos?|premios?|ganadores?|campaña(?:s)?|promoci[oó]n(?:es)?|tipo de cambio|cashback)\b/i.test(text);}
+ productEvidence(item:EntityResult):PublicEvidence[]{
+   const screen=item.public_screening;
+   if(!screen?.product_source || this.informativeSource(screen.product_source))return [];
+   return (screen.product_evidence??item.public_evidence??[]).filter(e=>e.source===screen.product_source && this.relevantStatement(e.text));
+ }
  get amountCards(){
    const result=this.job?.result;
    const unique=new Map<string,AmountAlternative>();
    for(const item of result?.amount_summary?.alternatives||[]){
+     if(this.informativeSource(item.source)||!this.relevantStatement(item.text))continue;
+     if(this.resultsOnly && !(result?.results||[]).some(row=>row.bank===item.bank && this.productEvidence(row).some(e=>e.kind==='amount'&&e.source===item.source&&e.text===item.text)))continue;
      const key=item.source;
      const current=unique.get(key);
      if(!current||item.published_max>current.published_max)unique.set(key,item);
