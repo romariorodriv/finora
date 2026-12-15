@@ -1,5 +1,5 @@
-<section class="credit-v2 credit-simple">
- <header class="credit-header"><div><small>SARELA CREDIT</small><h1>{{job?.state==='COMPLETED'?'Tus opciones de crédito':'Encuentra opciones de crédito'}}</h1></div><button *ngIf="job || messages.length>1" class="credit-secondary" type="button" (click)="reset()" [disabled]="busy||finishing||chatting">Nueva búsqueda</button></header>
+<section class="credit-v2 credit-simple" [class.credit-dashboard]="job?.state==='COMPLETED' && !!job?.result">
+ <header class="credit-header"><div><small>SARELA CREDIT</small><h1>{{job?.state==='COMPLETED'?'Tu investigación de crédito':'Encuentra opciones de crédito'}}</h1></div><button *ngIf="job || messages.length>1" class="credit-secondary" type="button" (click)="reset()" [disabled]="busy||finishing||chatting">Nueva búsqueda</button></header>
  <div class="credit-chat">
   <ng-container *ngIf="!job && !busy">
    <form (ngSubmit)="send()" class="credit-compose">
@@ -17,9 +17,11 @@
   <button *ngIf="error && !job && !busy && step==='ready'" class="credit-secondary" type="button" (click)="start()">Reintentar búsqueda</button>
   <div *ngIf="job?.state==='WAITING_DATA'" class="credit-approval"><label><input type="checkbox" [(ngModel)]="consent"/> Autorizo preparar un resumen sin enviar mis datos.</label><button class="credit-primary" type="button" (click)="finish()" [disabled]="!canFinish">Ver resumen</button></div>
   <ng-container *ngIf="job?.result as result">
+   <div class="credit-result-layout" [class.has-assistant]="job?.state==='COMPLETED'">
    <section class="credit-results" aria-label="Opciones de crédito">
+    <div class="credit-objective credit-goal"><small>Tu objetivo</small><strong><span *ngIf="amount !== null">S/ {{amount | number:'1.0-2'}}</span><span *ngIf="amount === null">Monto por definir</span> · {{term || result.requested_term_months || 'Plazo por definir'}}<ng-container *ngIf="term || result.requested_term_months"> meses</ng-container></strong></div>
     <div *ngIf="!busy" class="credit-message">
-      <small>Sarela Credit</small>
+      <small>Conclusión de Sarela Credit</small>
       <p>Investigué tu objetivo<span *ngIf="amount !== null"> de S/ {{amount | number:'1.0-2'}}</span><span *ngIf="result.requested_term_months || term"> a {{result.requested_term_months || term}} meses</span>.
         Encontré {{compatibleRows.length}} opciones con monto y plazo compatibles; {{pendingRows.length}} por confirmar.
         Ninguna entidad ha evaluado tu solicitud.</p>
@@ -27,10 +29,10 @@
       <p *ngIf="result.completion && result.completion !== 'COMPLETED'" class="credit-note">{{scanStopLabel(result.completion)}}</p>
     </div>
     <ng-container *ngIf="!busy">
-      <div class="credit-summary">
-        <div><small>Monto y plazo compatibles</small><strong>{{compatibleRows.length}}</strong></div>
-        <div><small>Por confirmar</small><strong>{{pendingRows.length}}</strong></div>
-        <div><small>No compatibles con el objetivo</small><strong>{{incompatibleRows.length}}</strong></div>
+      <div class="credit-summary credit-screening-summary">
+        <div><strong>{{compatibleRows.length}}</strong><small>Compatibles</small><span>Monto y plazo</span></div>
+        <div><strong>{{pendingRows.length}}</strong><small>Por confirmar</small><span>Falta evidencia</span></div>
+        <div><strong>{{incompatibleRows.length}}</strong><small>No compatibles</small><span>Fuera del objetivo</span></div>
       </div>
       <section *ngIf="hasScreeningCriteria" class="credit-entity">
         <strong>Comprueba los requisitos publicados</strong>
@@ -58,18 +60,14 @@
         </article>
       </ng-template>
       <ng-container *ngFor="let item of compatibleRows"><ng-container *ngTemplateOutlet="screenCard;context:{$implicit:item}"></ng-container></ng-container>
-      <h2 *ngIf="pendingRows.length">Por confirmar</h2>
-      <ng-container *ngFor="let item of pendingRows"><ng-container *ngTemplateOutlet="screenCard;context:{$implicit:item}"></ng-container></ng-container>
-      <details *ngIf="incompatibleRows.length"><summary>No coinciden con tu objetivo ({{incompatibleRows.length}})</summary>
+      <details *ngIf="pendingRows.length" class="credit-group"><summary>Pendientes de verificar ({{pendingRows.length}})</summary>
+      <ng-container *ngFor="let item of pendingRows"><ng-container *ngTemplateOutlet="screenCard;context:{$implicit:item}"></ng-container></ng-container></details>
+      <details *ngIf="incompatibleRows.length" class="credit-group"><summary>No coinciden con tu objetivo ({{incompatibleRows.length}})</summary>
         <ng-container *ngFor="let item of incompatibleRows"><ng-container *ngTemplateOutlet="screenCard;context:{$implicit:item}"></ng-container></ng-container>
       </details>
       <p class="credit-note">Los formularios públicos se revisan durante la investigación, dentro de sus límites. No se ingresan datos ni se envían solicitudes.</p>
     </ng-container>
-    <app-applications *ngIf="job?.state==='COMPLETED' && job as finished" [source]="finished.id"/>
-    <div *ngIf="job?.state==='COMPLETED'" class="credit-conversation">
-      <div *ngIf="followupReply" class="credit-message" role="status"><small>Sarela Credit</small><p>{{followupReply}}</p></div>
-      <form class="credit-compose" (ngSubmit)="askResult()"><label for="credit-followup">Continúa la conversación</label><div><input id="credit-followup" name="followup" [(ngModel)]="followup" maxlength="500" placeholder="Pregúntame sobre tus opciones" [disabled]="followupBusy"/><button class="credit-secondary" [disabled]="followupBusy||!followup.trim()">Enviar</button></div></form>
-    </div>
+    <details *ngIf="job?.state==='COMPLETED' && job as finished"><summary>Evaluaciones y seguimiento</summary><app-applications [source]="finished.id"/></details>
     <details><summary>Alcance de la búsqueda</summary><dl class="credit-metrics" aria-label="Resumen de la investigación">
       <div><dt>Dominios visitados</dt><dd>{{result.browser_metrics?.domains_visited ?? 0}}</dd></div>
       <div><dt>Fichas con montos</dt><dd>{{result.browser_metrics?.products_observed ?? 0}}</dd></div>
@@ -158,6 +156,12 @@
      <div *ngIf="simulationPayment!==null"><strong class="credit-money">S/ {{simulationPayment | number:'1.2-2'}} / mes</strong><p>Total teórico: S/ {{simulationTotal | number:'1.2-2'}}</p><p *ngIf="budgetMargin!==null">Margen después de cuota: S/ {{budgetMargin - simulationPayment | number:'1.2-2'}}. {{budgetMargin < simulationPayment ? 'La cuota supera tu margen declarado.':'Considera imprevistos y costos adicionales.'}}</p></div>
     </details>
    </section>
+    <div *ngIf="job?.state==='COMPLETED'" class="credit-conversation credit-assistant-panel">
+      <header><small>SARELA CREDIT</small><h2>Continúa con Sarela Credit</h2><p class="credit-note">Conversa sobre tus opciones, requisitos y próximos pasos.</p></header>
+      <div *ngIf="followupReply" class="credit-message" role="status"><small>Sarela Credit</small><p>{{followupReply}}</p></div>
+      <form class="credit-compose" (ngSubmit)="askResult()"><label for="credit-followup">Tu mensaje</label><div><input id="credit-followup" name="followup" [(ngModel)]="followup" maxlength="500" placeholder="Pregúntame sobre tus opciones" [disabled]="followupBusy"/><button class="credit-secondary" [disabled]="followupBusy||!followup.trim()">Enviar</button></div></form>
+    </div>
+   </div>
   </ng-container>
   <p *ngIf="job?.state==='FAILED' && !job?.result" class="credit-error">No pudimos completar la búsqueda. Intenta nuevamente.</p>
   <details class="credit-more" (toggle)="showTools=$any($event.target).open"><summary>Historial, presupuesto y seguimiento</summary>
