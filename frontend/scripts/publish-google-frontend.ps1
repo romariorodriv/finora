@@ -23,7 +23,8 @@ if(-not $LegalOnly){
   if($sarelaIndex -notmatch 'data-sarela-prerender="anonymous-landing"'){
     throw 'Public index lacks the verified prerendered landing. Run npm run build and npm run qa:prerender. No AWS writes.'
   }
-  foreach($sarelaHref in @('/mis-finanzas.html','/suscripciones.html','/calculadoras.html','/aprende.html','/guia-salir-de-deudas-peru.html')){
+  # The current anonymous landing promotes Credit; other product pages remain required build artifacts.
+  foreach($sarelaHref in @('/sarela-credit.html','/aprende.html','/como-funciona.html','/guia-salir-de-deudas-peru.html','/privacidad.html','/terminos.html','/eliminar-datos.html')){
     if(-not $sarelaIndex.Contains('href="'+$sarelaHref+'"')){throw "Prerendered index missing $sarelaHref. No AWS writes."}
   }
 }
