@@ -1,7 +1,7 @@
 """Offline contract tests. No network, production data or credentials required."""
 import unittest
 from datetime import datetime, timezone
-from unittest.mock import Mock
+from unittest.mock import Mock, AsyncMock
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -56,9 +56,11 @@ class SecurityTest(unittest.TestCase):
 class ApiTest(unittest.TestCase):
     def setUp(self):
         self.db, self.accounts, self.history, self.jobs = Mock(), Mock(), Mock(), Mock()
+        self.applications = Mock()
+        self.applications.submit = AsyncMock(return_value={"state":"WAITING_EMAIL"})
         self.token = random_token()
         self.accounts.profile.side_effect = lambda token: PROFILE if token == self.token else None
-        app = create_app(settings(), self.db, self.accounts, self.history, self.jobs)
+        app = create_app(settings(), self.db, self.accounts, self.history, self.jobs, self.applications)
         self.client = TestClient(app, base_url="https://api.sarelaapp.com")
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
@@ -107,6 +109,23 @@ class ApiTest(unittest.TestCase):
         self.accounts.callback.side_effect = AccountError("GOOGLE_FLOW_INVALID")
         response = self.client.get("/api/v1/auth/google/callback?state=s&code=c", follow_redirects=False)
         self.assertEqual(response.headers["location"], ORIGIN + "/?auth=failed#acceso")
+
+    def test_application_post_requires_session_origin_and_explicit_scope(self):
+        path="/api/v1/agents/credit/jobs/"+uuid4().hex+"/application-execute"
+        body={"provider":"Demo","scope_id":"a"*64,"authorize":True,"profile":{"email":"test@example.invalid"}}
+        self.assertEqual(self.client.post(path,json=body,headers={"Origin":ORIGIN}).status_code,401)
+        self.signed_in()
+        self.assertEqual(self.client.post(path,json=body).status_code,403)
+        invalid=dict(body,scope_id="bad",profile={"email":"sensitive@example.invalid"})
+        response=self.client.post(path,json=invalid,headers={"Origin":ORIGIN})
+        self.assertEqual(response.status_code,422)
+        self.assertNotIn("sensitive",response.text)
+        self.applications.submit.assert_not_called()
+        response=self.client.post(path,json=body,headers={"Origin":ORIGIN})
+        self.assertEqual(response.status_code,200)
+        owner,_,approved=self.applications.submit.call_args.args
+        self.assertEqual(owner,7)
+        self.assertTrue(approved.authorize)
 
     def test_jobs_contract_and_csrf(self):
         self.signed_in()

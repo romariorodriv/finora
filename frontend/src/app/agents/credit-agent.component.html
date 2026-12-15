@@ -1,8 +1,8 @@
 <section class="credit-v2 credit-simple" [class.credit-dashboard]="job?.state==='COMPLETED' && !!job?.result">
- <header class="credit-header"><div><small>SARELA CREDIT</small><h1>{{job?.state==='COMPLETED'?'Tus opciones de crédito':'Encuentra opciones de crédito'}}</h1></div><button *ngIf="job" class="credit-secondary" type="button" (click)="reset()" [disabled]="busy||finishing">Nueva búsqueda</button></header>
+ <header class="credit-header"><div><small>SARELA CREDIT</small><h1>{{job?.state==='COMPLETED'?'Tus opciones de crédito':'Encuentra opciones de crédito'}}</h1></div><button *ngIf="job" class="credit-secondary" type="button" (click)="reset()" [disabled]="busy||finishing||applicationBusy||sendBusy">Nueva búsqueda</button></header>
  <div class="credit-work">
    <form *ngIf="!job && !busy" class="credit-intake" (ngSubmit)="start()">
-     <p>Indica cuánto necesitas y el plazo. Credit buscará productos y canales públicos de evaluación.</p>
+     <p>Indica cuánto necesitas y el plazo. Credit buscará productos y revisará qué canales permiten evaluar tu solicitud.</p>
      <div class="credit-fields">
        <label for="credit-amount">¿Cuánto dinero necesitas? (S/)<input id="credit-amount" type="number" name="amount" [(ngModel)]="amount" min="0.01" max="1000000" step="0.01" required/></label>
        <label for="credit-term">¿En cuántos meses?<input id="credit-term" type="number" name="term" [(ngModel)]="term" min="1" max="120" step="1" required/></label>
@@ -26,7 +26,7 @@
       <strong *ngIf="compatibleRows.length">Encontré {{compatibleRows.length}} {{compatibleRows.length === 1 ? 'opción compatible' : 'opciones compatibles'}} con tu monto y plazo.</strong>
       <strong *ngIf="!compatibleRows.length && pendingRows.length">Encontré {{pendingRows.length}} {{pendingRows.length === 1 ? 'opción por verificar' : 'opciones por verificar'}}.</strong>
       <strong *ngIf="!compatibleRows.length && !pendingRows.length">Aún no encontré opciones compatibles.</strong>
-      <p class="credit-note">Ninguna entidad ha evaluado tu solicitud.</p>
+      <p class="credit-note" *ngIf="!applicationAttempts.length">Ninguna entidad ha evaluado tu solicitud.</p>
       <p *ngIf="result.completion && result.completion !== 'COMPLETED'" class="credit-note">Investigación parcial.</p>
     </div>
     <ng-container *ngIf="!busy">
@@ -59,33 +59,47 @@
         <ng-container *ngFor="let item of incompatibleRows"><ng-container *ngTemplateOutlet="screenCard;context:{$implicit:item}"></ng-container></ng-container>
       </details>
     </ng-container>
-     <button *ngIf="job?.state==='COMPLETED'" class="credit-primary" type="button" (click)="beginEligibility()" [disabled]="applicationBusy">Revisar canales de evaluación</button>
-   <details *ngIf="job?.state==='COMPLETED' && job as finished"><summary>Evaluaciones y seguimiento</summary><app-applications [source]="finished.id"/></details>
+     <button *ngIf="job?.state==='COMPLETED' && !checkingEligibility" class="credit-primary" type="button" (click)="beginEligibility()" [disabled]="applicationBusy">Revisar canales de evaluación</button>
     <section *ngIf="checkingEligibility" class="credit-entity" aria-label="Formularios públicos de crédito">
-      <strong>Formularios públicos de crédito</strong>
-      <p *ngIf="applicationBusy" role="status">Buscando formularios de evaluación en las páginas de las entidades…</p>
+      <h2>Evaluaciones y solicitudes</h2>
+      <p *ngIf="applicationBusy" role="status">Sarela está revisando los canales de evaluación. Todavía no se envían datos.</p>
       <p *ngIf="applicationError" role="alert">{{applicationError}}</p>
-      <button *ngIf="applicationError && !applicationBusy" class="credit-secondary" type="button" (click)="beginEligibility()">Reintentar</button>
+      <button *ngIf="applicationError && !applicationBusy" class="credit-secondary" type="button" (click)="beginEligibility()">Reintentar revisión</button>
       <ng-container *ngIf="applicationPlan as plan">
-        <div class="credit-summary"><div><small>Entidades inspeccionadas</small><strong>{{plan.inspected_count ?? 0}}</strong></div><div><small>Formularios encontrados</small><strong>{{plan.forms_found ?? 0}}</strong></div></div>
-        <p role="status">{{plan.message}}</p>
-        <div *ngFor="let entity of plan.entities | slice:0:(showApplicationDetails?100:3)">
-          <div class="credit-result-row"><span>{{entity.provider}}</span><small>{{applicationStatus(entity.status)}}</small></div>
-          <p *ngFor="let need of entity.requirements">
-            {{labels([need.field])}} · {{need.available ? 'Ya indicado' : 'Completar en la entidad'}}
-            <a [href]="need.source" target="_blank" rel="noopener noreferrer">Ver formulario</a>
-            <small *ngIf="need.observed_at">{{need.observed_at | date:'dd/MM/yyyy'}}</small>
-          </p>
-          <details *ngIf="entity.forms?.length">
-            <summary>Controles observados</summary>
-            <ul><li *ngFor="let form of entity.forms">{{formLabel(form.kind)}}<span *ngIf="form.evidence as evidence"> · {{evidence.buttons.join(' · ')}}</span></li></ul>
+        <div class="credit-summary"><div><small>Listas para autorizar</small><strong>{{plan.ready_count}}</strong></div><div><small>Canales inspeccionados</small><strong>{{plan.inspected_count ?? 0}}</strong></div></div>
+        <p class="credit-note" *ngIf="!plan.ready_count">Todavía no hay canales de envío automatizado validados para esta búsqueda. Puedes consultar las páginas oficiales.</p>
+        <div *ngFor="let entity of plan.entities">
+          <div class="credit-result-row"><strong>{{entity.provider}}</strong><small>{{executionLabel(entity.execution_status)}}</small></div>
+          <p class="credit-note">{{entity.execution_message || 'Encontrar un formulario no confirma una evaluación.'}}</p>
+          <a *ngIf="entity.official_product" [href]="entity.official_product" target="_blank" rel="noopener noreferrer">Ver página oficial</a>
+          <details *ngIf="entity.requirements?.length"><summary>Requisitos observados</summary>
+            <p *ngFor="let need of entity.requirements">{{labels([need.field])}} · {{need.available ? 'Ya indicado' : 'Por completar'}}</p>
           </details>
         </div>
-        <button *ngIf="plan.entities.length>3" class="credit-secondary" type="button" (click)="showApplicationDetails=!showApplicationDetails">{{showApplicationDetails?'Ver menos':'Ver estados por entidad'}}</button>
-        <p class="credit-note">Aún no se han realizado consultas personales. Encontrar un formulario no significa que califiques.</p>
+        <ng-container *ngIf="scopes.length && !applicationHistoryError && !applicationHistoryBusy">
+          <h3>Elige dónde solicitar una evaluación</h3>
+          <div *ngFor="let scope of scopes" class="credit-entity">
+            <label><input type="checkbox" [checked]="selectedScopes.has(scope.scope_id)" [disabled]="sendBusy || (!selectedScopes.has(scope.scope_id) && selectedScopes.size>=3)" (change)="selectApplication(scope,$any($event.target).checked)"/> {{scope.provider}} · {{scope.action==='CONSULT'?'Consulta':'Solicitud'}} · S/ {{scope.objective.amount}} a {{scope.objective.term_months}} meses</label>
+            <p class="credit-note">Datos: {{labels(scope.fields) || 'Solo monto y plazo'}}. <a [href]="scope.privacy_url" target="_blank" rel="noopener noreferrer">Privacidad de la entidad</a></p>
+          </div>
+          <div *ngIf="selectedApplications.length" class="credit-fields">
+            <label *ngFor="let field of applicationFields">{{labels([field])}}<input [type]="field==='email'?'email':field==='phone'?'tel':'text'" maxlength="254" [ngModel]="applicationProfile[field]" (ngModelChange)="applicationProfile[field]=$event;applicationAuthorized=false" [ngModelOptions]="{standalone:true}" [disabled]="sendBusy"/></label>
+          </div>
+          <label *ngIf="selectedApplications.length"><input type="checkbox" [(ngModel)]="applicationAuthorized" [disabled]="sendBusy"/> Autorizo compartir únicamente estos datos con las entidades seleccionadas para evaluar mi crédito. No autoriza aceptar ni contratar un préstamo.</label>
+          <button *ngIf="selectedApplications.length" class="credit-primary" type="button" (click)="submitApproved()" [disabled]="!canSendApplications">Enviar {{selectedApplications.length}} evaluaciones autorizadas</button>
+        </ng-container>
+        <p *ngIf="sendBusy" role="status">Enviando las evaluaciones autorizadas…</p>
+        <p *ngIf="sendError" role="alert">{{sendError}}</p>
+        <p *ngIf="applicationHistoryError" role="alert">No pude recuperar el historial. No se habilitan nuevos envíos hasta verificarlo.</p>
+        <div *ngIf="applicationAttempts.length">
+          <h3>Seguimiento de tus evaluaciones</h3>
+          <div *ngFor="let attempt of applicationAttempts" class="credit-result-row"><span>{{attempt.provider}}</span><strong>{{attemptLabel(attempt.state)}}</strong></div>
+        </div>
+        <button *ngIf="plan.attempts_supported" class="credit-secondary" type="button" (click)="loadApplicationAttempts()" [disabled]="sendBusy">Actualizar seguimiento</button>
       </ng-container>
     </section>
     <details class="credit-research-details"><summary>Detalles de la investigación</summary>
+    <details *ngIf="job?.state==='COMPLETED' && job as finished"><summary>Autorizaciones anteriores y pruebas</summary><app-applications [source]="finished.id"/></details>
     <p class="credit-note">Los formularios públicos se revisan dentro de los límites de la investigación. No se ingresan datos ni se envían solicitudes.</p>
     <details><summary>Alcance de la búsqueda</summary><dl class="credit-metrics" aria-label="Resumen de la investigación">
       <div><dt>Dominios visitados</dt><dd>{{result.browser_metrics?.domains_visited ?? 0}}</dd></div>

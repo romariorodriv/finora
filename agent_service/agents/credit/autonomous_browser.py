@@ -160,7 +160,8 @@ async def discover_forms(job, inspector):
         authorized_fields=[],
         message=f"Formularios públicos encontrados: {forms_found}. Ninguna entidad evaluó tu solicitud.",
     )
-    return plan
+    from .reviewed_flow import enrich
+    return enrich(job, plan)
 
 
 async def exercise_fixture(page, profile):

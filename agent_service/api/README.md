@@ -13,16 +13,33 @@ Redis/brokers at this stage. No Brain/chat or parallel product architecture.
   linking with password proof and bounded attempts, logout).
 - Owner-scoped Credit history and job create/read/cancel; original queue tables,
   owner lock, idempotency, rate limit, parent ownership and audit events.
+- Public channel review and classification, automatically displayed by Angular.
+- Candidate-specific application plan, explicit scope approval, durable one-shot
+  send intent/history, consent field minimization and conservative response
+  handling. The reviewed registry is intentionally empty; only a documented,
+  reviewed partner integration may register an adapter. No discovered HTML or
+  model output can enable external writes.
 - Offline API contract and security tests.
 
 ## Not yet deployable
 
 The existing Spring Boot service remains the production API and task coordinator.
 This candidate does not implement worker claim/heartbeat/research/context/intent/
-complete, private requirements, application consent/execution, credit follow-up,
+complete, private requirements, legacy simulation/consent contracts, credit follow-up,
 account deletion, Gmail disconnect or administration contracts. No production
 routing or data changes are included. Do not stop Spring Boot, point the public
 domain to this candidate, or start it using production credentials for testing.
+
+The candidate application ledger requires the additive `application_attempts.sql`
+migration on a disposable test database before integration tests. No real lender
+is configured. The partner transport only accepts reviewed, fixed HTTPS endpoints
+and explicitly mapped requests/responses; it does not derive a destination from
+discovery or bypass a portal's access restrictions. A send intent is committed
+before transmission; ambiguous outcomes are never automatically retried. A process
+interruption before/after submission requires checking the result. Execution
+still runs in a bounded API request, not a persistent worker queue; migrating
+submission dispatch to a durable worker and validating DB concurrency are
+required before general production use.
 
 The Java queue and consent execution controls must be ported and exercised using
 a disposable PostgreSQL test database before cutover. Verify concurrent claims,
@@ -38,7 +55,7 @@ this change creates none and has no backup deletion commands.
 From repository root:
 
 ```bash
-python -m unittest agent_service.api.test_api -v
+python -m unittest agent_service.api.test_api agent_service.api.test_applications -v
 ```
 
 These tests mock repositories and Google; they do not establish database or

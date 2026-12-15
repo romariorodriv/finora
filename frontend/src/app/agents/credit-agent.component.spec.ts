@@ -54,6 +54,41 @@ describe('Credit without conversation',()=>{
     expect(credit.error).toContain('no coincide');
     http.expectNone(base+'/credit/jobs');
   }));
+  it('automatically reviews discovered channels without posting applications',fakeAsync(()=>{
+    const credit=fixture.componentInstance;
+    credit.amount=1500;credit.term=5;
+    credit.start();
+    http.expectOne(base+'/credit/jobs').flush({id:'job',state:'QUEUED'});tick(0);
+    http.expectOne(base+'/credit/jobs/job').flush({id:'job',state:'COMPLETED',result:{results:[{bank:'BCP',url:'https://www.viabcp.com',status:'OK'}],requested_amount:1500,requested_term_months:5,offers_verified:0,message:''}});
+    const plan=http.expectOne(base+'/credit/jobs/job/application-plan');
+    expect(plan.request.method).toBe('GET');
+    plan.flush({job_id:'job',entities:[],ready_count:0,execution_enabled:false,submitted_count:0});
+    expect(credit.checkingEligibility).toBeTrue();
+    expect(credit.canSendApplications).toBeFalse();
+    credit.submitApproved();
+    http.expectNone(base+'/credit/jobs/job/application-execute');
+  }));
+  it('requires explicit approval and sends only selected channel fields',()=>{
+    const credit=fixture.componentInstance;
+    credit.job={id:'job',state:'COMPLETED'};
+    const scope={scope_id:'abc',provider:'Demo',action:'CONSULT',fields:['email'],objective:{amount:'1500',term_months:5,purpose:'personal'},product_source:'https://example.invalid',privacy_url:'https://example.invalid/privacy'};
+    credit.beginEligibility();
+    http.expectOne(base+'/credit/jobs/job/application-plan').flush({job_id:'job',entities:[],execution_enabled:true,attempts_supported:true,scopes:[scope]});
+    http.expectOne(base+'/credit/jobs/job/application-attempts').flush([]);
+    credit.selectApplication(scope,true);
+    credit.applicationProfile={email:'test@example.invalid',dni:'12345678'};
+    credit.submitApproved();
+    http.expectNone(base+'/credit/jobs/job/application-execute');
+    credit.applicationAuthorized=true;
+    credit.submitApproved();
+    const send=http.expectOne(base+'/credit/jobs/job/application-execute');
+    expect(send.request.body).toEqual({provider:'Demo',scope_id:'abc',authorize:true,profile:{email:'test@example.invalid'}});
+    const row={id:'attempt',provider:'Demo',state:'WAITING_EMAIL',submitted:true};
+    send.flush(row);
+    http.expectOne(base+'/credit/jobs/job/application-attempts').flush([row]);
+    expect(credit.scopes.length).toBe(0);
+    expect(credit.applicationProfile).toEqual({});
+  });
   it('lists durable credit jobs without reading conversations',()=>{
     const history=TestBed.createComponent(CreditHistoryComponent);
     history.detectChanges();
