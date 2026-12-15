@@ -45,3 +45,14 @@ Bajo /api/v1/agents se exponen estas operaciones autenticadas.
 - POST interno /internal/v1/agent-tasks/{task}/runs/{run}/intent exige X-Sarela-Task-Key y el worker de un lease vigente. El objetivo en cola solo incluye el identificador del consentimiento. El permiso devuelve exclusivamente los datos necesarios para la prueba.
 
 Las pruebas y el procedimiento local están en [Guía de solicitudes controladas](GUIA_PRUEBAS_SOLICITUDES_CONTROLADAS.md).
+
+## Estabilización 8.1.1 · entrega local
+
+La [entrega de estabilización](REPORTE_HITO_8_1_1_ESTABILIZACION.md) incluye contexto persistente, consultas fundamentadas y recuperación tras reintentos. Aplicar V2_17 después de V2_16 en una base autorizada antes de iniciar esta revisión con JPA validate. Mantener SARELA_INTERNAL_DEBT=false y SARELA_ACTION_MODE=DISABLED. La simulación con receptor local es exclusiva de QA.
+
+- [Diagnóstico y límites de atribución](DIAGNOSTICO_HITO_8_1_1.md)
+- [Resultados, criterios y capturas](RESULTADOS_QA_HITO_8_1_1.md)
+- [Guía de auditoría y evaluación presupuestada](GUIA_AUDITORIA_HITO_8_1_1.md)
+- [Despliegue, diagnóstico y recuperación](DESPLIEGUE_HITO_8_1_1.md)
+
+La evaluación del modelo real y la auditoría independiente de producción siguen pendientes.
