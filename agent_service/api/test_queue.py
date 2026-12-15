@@ -15,7 +15,7 @@ from .main import create_app
 from .test_api import settings,PROFILE,ORIGIN
 from .queue import CreditQueue,check_state,check_activity,fingerprint
 from .jobs import CreditJobs,Objective,JobError
-from .public_knowledge import observations
+from .public_knowledge import observations,publish
 
 
 class QueueContractTests(TestCase):
@@ -65,6 +65,23 @@ class QueueContractTests(TestCase):
         self.assertFalse(observations({"results":[dict(item,cached=True)]},now))
 
 
+    def test_unchanged_observation_binds_sql_null_for_previous_content(self):
+        now=datetime.now(timezone.utc)
+        url="https://example.com/prestamo-personal"
+        conn=Mock()
+        conn.execute.return_value.fetchone.return_value={
+            "id":uuid4(),"verified_at":now-timedelta(minutes=1),
+            "content":{"statements":{"term":["12 meses"]}},
+            "previous_content":None,"previous_verified_at":None}
+        result={"results":[{"url":url,"observed_at":now.isoformat(),
+            "status":"CHANNEL_REVIEW_REQUIRED","navigation":{"page_urls":[url]},
+            "public_evidence":[{"source":url,"kind":"term","text":"12 meses"}]}]}
+        publish(conn,result,now)
+        args=conn.execute.call_args.args[1]
+        self.assertIsNone(args[1])
+        self.assertIsNone(args[2])
+
+
 @skipUnless(os.getenv("SARELA_TEST_DSN"),"Requires a dedicated sarela_test PostgreSQL database")
 class PostgresQueueTests(TestCase):
     def setUp(self):
@@ -101,9 +118,16 @@ class PostgresQueueTests(TestCase):
                 research_write_id uuid,UNIQUE(task_id,attempt));
               CREATE TABLE agent_task_events(id bigserial PRIMARY KEY,task_id uuid,run_id uuid,event_type varchar(20),
                 status varchar(20),progress smallint,created_at timestamptz);
-              CREATE TABLE agent_public_knowledge(id uuid PRIMARY KEY,source_url varchar(512),kind varchar(24),topic varchar(16),
-                content jsonb,previous_content jsonb,previous_verified_at timestamptz,verified_at timestamptz,
-                expires_at timestamptz,needs_review boolean,version bigint,UNIQUE(source_url,kind));""")
+              CREATE TABLE agent_public_knowledge(id uuid PRIMARY KEY,
+                source_url varchar(512) NOT NULL CHECK(source_url LIKE 'https://%'),
+                kind varchar(24) NOT NULL CHECK(kind IN ('PRODUCT_TERMS','FORM','ROUTE')),
+                topic varchar(16) NOT NULL CHECK(topic IN ('general','personal','vehicle','business','debt','housing','card')),
+                content jsonb NOT NULL CHECK(jsonb_typeof(content)='object'),
+                previous_content jsonb CHECK(previous_content IS NULL OR jsonb_typeof(previous_content)='object'),
+                previous_verified_at timestamptz,verified_at timestamptz NOT NULL,
+                expires_at timestamptz NOT NULL CHECK(expires_at>verified_at),
+                needs_review boolean NOT NULL DEFAULT false,version bigint NOT NULL,UNIQUE(source_url,kind),
+                CHECK((previous_content IS NULL)=(previous_verified_at IS NULL)));""")
         self.jobs=CreditJobs(self.db)
         self.queue=CreditQueue(self.db)
         self.queue.global_limit=1
@@ -162,3 +186,49 @@ class PostgresQueueTests(TestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             results=list(pool.map(lambda w:self.queue.claim(w,["credit"]),[uuid4(),uuid4()]))
         self.assertEqual(sum(r is not None for r in results),1)
+
+    @staticmethod
+    def public_result(at, term="De 3 a 60 meses"):
+        url="https://example.com/prestamo-personal"
+        return {"results":[{"url":url,"observed_at":at.isoformat(),"status":"CHANNEL_REVIEW_REQUIRED",
+                            "navigation":{"page_urls":[url]},
+                            "public_evidence":[{"source":url,"kind":"term","text":term}]}]}
+
+    def test_public_knowledge_repeated_and_changed_under_production_checks(self):
+        now=datetime.now(timezone.utc)
+        with self.db.tx() as conn:
+            first=now-timedelta(minutes=3)
+            publish(conn,self.public_result(first),now)
+            publish(conn,self.public_result(first+timedelta(minutes=1)),now)
+            row=conn.execute("SELECT * FROM agent_public_knowledge").fetchone()
+            self.assertIsNone(row["previous_content"])
+            self.assertIsNone(row["previous_verified_at"])
+            self.assertEqual(row["version"],1)
+            publish(conn,self.public_result(first+timedelta(minutes=2),"De 6 a 48 meses"),now)
+            row=conn.execute("SELECT * FROM agent_public_knowledge").fetchone()
+            self.assertEqual(row["previous_content"],{"statements":{"term":["De 3 a 60 meses"]}})
+            self.assertEqual(row["previous_verified_at"],first+timedelta(minutes=1))
+            self.assertTrue(row["needs_review"])
+            publish(conn,self.public_result(now,"De 6 a 48 meses"),now)
+            row=conn.execute("SELECT * FROM agent_public_knowledge").fetchone()
+            self.assertEqual(row["previous_content"],{"statements":{"term":["De 3 a 60 meses"]}})
+            self.assertEqual(row["version"],3)
+
+    def test_cache_constraint_violation_does_not_rollback_completed_job(self):
+        created=self.create()
+        worker=uuid4()
+        lease=self.queue.claim(worker,["credit"])
+        task,run=lease["taskId"],lease["runId"]
+        result=self.public_result(datetime.now(timezone.utc))
+        state={"version":1,"checkpoint":{"result":result},"budget":{}}
+        self.queue.research(task,run,worker,uuid4(),0,state)
+        with self.db.tx() as conn:
+            conn.execute("ALTER TABLE agent_public_knowledge ADD CHECK (false) NOT VALID")
+        completion={"outcome":"SUCCEEDED","result":result,"activity":{}}
+        with self.assertLogs("agent_service.api.queue",level="WARNING") as logs:
+            self.queue.complete(task,run,worker,completion)
+        self.assertIn("public_knowledge_write_skipped",logs.output[0])
+        self.queue.complete(task,run,worker,completion)
+        self.assertEqual(self.jobs.get(1,created["id"])["state"],"COMPLETED")
+        with self.db.tx() as conn:
+            self.assertEqual(conn.execute("SELECT count(*) AS total FROM agent_public_knowledge").fetchone()["total"],0)

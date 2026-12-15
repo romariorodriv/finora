@@ -91,10 +91,14 @@ def publish(conn,result,now):
         changed=bool(current and current["content"]!=content)
         review=changed or any(len(v)>1 for v in content["statements"].values())
         if current:
+            previous = current["content"] if changed else current["previous_content"]
+            # SQL NULL and JSON null are distinct. Existing PostgreSQL checks require
+            # an object or SQL NULL, paired with previous_verified_at.
+            previous_json = None if previous is None else json.dumps(previous)
             conn.execute("""UPDATE agent_public_knowledge SET content=%s::jsonb,
               previous_content=%s::jsonb,previous_verified_at=%s,verified_at=%s,
               expires_at=%s,needs_review=%s,version=version+1 WHERE id=%s""",
-              (json.dumps(content),json.dumps(current["content"] if changed else current["previous_content"]),
+              (json.dumps(content),previous_json,
                current["verified_at"] if changed else current["previous_verified_at"],at,at+timedelta(hours=48),review,current["id"]))
         else:
             conn.execute("""INSERT INTO agent_public_knowledge

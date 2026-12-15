@@ -7,6 +7,7 @@ is admitted; application submissions must use a separate consent ledger.
 from datetime import timedelta
 from hashlib import sha256
 import json
+import logging
 import os
 import re
 from uuid import uuid4
@@ -14,6 +15,8 @@ from uuid import uuid4
 from .jobs import JobError
 from .public_knowledge import publish
 from ..core.budget import integer_env
+
+logger = logging.getLogger(__name__)
 
 
 def conflict():
@@ -211,7 +214,7 @@ class CreditQueue:
             facts = [{"sourceUrl": r["source_url"], "kind": r["kind"], "topic":r["topic"],
                       "content": r["content"], "verifiedAt":r["verified_at"].isoformat(),
                       "expiresAt":r["expires_at"].isoformat(),
-                      "verification":"REVIEW_REQUIRED" if r["needs_review"] else "PUBLICLY_OBSERVED"} for r in rows]
+                      "verification":"NEEDS_REVIEW" if r["needs_review"] else "PUBLICLY_OBSERVED"} for r in rows]
             while facts and json_size(facts)>7000:
                 facts.pop()
             return {"resolution":"NONE","candidates":[],"relatedTask":None,"preferences":[],
@@ -238,7 +241,15 @@ class CreditQueue:
             if outcome != "RETRY" and run.get("research_state"):
                 checkpoint=run["research_state"].get("checkpoint")
                 if isinstance(checkpoint,dict):
-                    publish(conn,checkpoint.get("result"),now)
+                    # Public memory is auxiliary. An integrity violation in its
+                    # bounded batch must not roll back the fenced job completion.
+                    # A nested transaction rolls back only the cache savepoint.
+                    from psycopg import IntegrityError
+                    try:
+                        with conn.transaction():
+                            publish(conn,checkpoint.get("result"),now)
+                    except IntegrityError as exc:
+                        logger.warning("public_knowledge_write_skipped sqlstate=%s", exc.sqlstate)
             if outcome == "RETRY":
                 self.retry(conn, task, run, error, now)
             else:
