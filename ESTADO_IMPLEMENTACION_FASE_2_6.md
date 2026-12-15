@@ -131,6 +131,7 @@ Mis finanzas queda visible. Gmail conserva la bandera previa. Sin errores bloque
 | 7.2 | Requisitos de formularios web y respuesta laboral cifrada. Faltan otros tipos de requisitos y canales verificados. |
 | 8 | Alcance individual, caducidad, revocación y controles de propietario en simulación. Pendientes revisión jurídica y políticas para datos reales. |
 | 8.1 | Cola durable y formulario con receptor local. Sin proveedor real autorizado. Correo, WhatsApp y API solo tienen pruebas de contrato con transporte simulado. |
+| 8.1.1 | En curso. [Parte 1 de estabilización](AVANCE_HITO_8_1_1_PARTE_1.md) validada localmente. Pendientes pruebas integrales de la parte 2. |
 
 Las migraciones V2_14 a V2_16 se ejecutaron en bases desechables PostgreSQL 16.16 y 18.6. El ejercicio de DDL usó un esquema mínimo con app_users y migraciones de tareas y conversaciones. El escenario integral utilizó otra base con esquema generado por Hibernate. No demuestra la actualización de una réplica completa de producción.
 
