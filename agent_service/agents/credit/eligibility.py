@@ -4,6 +4,7 @@ import re
 from .directory import identity
 from .comparison import compare, range_evidence
 from .classification import EVALUATION_FORMS
+from .evidence import relevant_statement
 
 def host(url):
     try:
@@ -47,12 +48,14 @@ def annotate(result, amount=None, term=None):
             other_names = [name for name in ("BCP", "BBVA", "Interbank", "Scotiabank", "Mibanco", "Caja Arequipa")
                            if name != known["name"]]
             product_evidence = [e for e in item.get("public_evidence", [])
-                                if e.get("source") == source and not any(
+                                if e.get("source") == source and relevant_statement(e.get("text", "")) and not any(
                                     re.search(r"\b" + re.escape(name) + r"\b", e.get("text", ""), re.I)
                                     for name in other_names)]
             # Keep the product URL and only explicit, attributed thresholds.
             screen["product_source"] = source
             screen["criteria"] = []
+            # Expose only evidence from the reviewed product, not the entire domain.
+            screen["product_evidence"] = product_evidence
             for e in product_evidence:
                 if e.get("kind") != "requirement":
                     continue
