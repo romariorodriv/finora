@@ -19,3 +19,11 @@
   :host .app.sarela-home-shell .mobile-nav:has(button:nth-child(7)) {grid-template-columns:repeat(7,1fr)}
   :host .app.sarela-home-shell.sarela-home-active .topbar {min-height:60px}
 }
+
+.unified-workspace{min-width:0}
+.unified-workspace.with-results{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,.85fr);align-items:start;gap:24px;padding:0 12px}
+.unified-workspace.with-results app-brain{min-width:0;margin-top:18px}
+.unified-results{min-width:0;border-left:1px solid #e4e6e8;padding-left:18px}
+.unified-results[hidden]{display:none!important}
+.unified-panel-header{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12px;color:#52635b;padding:8px 4px;border-bottom:1px solid #e4e6e8}
+@media(max-width:1100px){.unified-workspace.with-results{grid-template-columns:minmax(0,1fr);padding:0;gap:16px}.unified-results{border-left:0;border-top:1px solid #e4e6e8;padding:12px 0 0}}
