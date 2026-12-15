@@ -66,14 +66,15 @@ class BrainController {
     @PostMapping("/chat")
     BrainTurn.View chat(Authentication auth, @Valid @RequestBody Chat input) {
         var owner = AgentTaskService.owner(auth);
-        owned(owner, input.conversationId);
+        var initial = owned(owner, input.conversationId);
         var previous = replay(input);
         if (previous != null) return previous;
         if (input.message.contains("@") || input.message.matches("(?is).*\\b(?:password|dni|otp|contraseña|clave|token|cvv)\\b.*|(?s).*\\d{8,}.*"))
             throw new ApiException(400, "PRIVATE_DATA", "Omite documentos, claves y números de cuenta.");
         var history = turns.findByConversation_IdOrderByCreatedAtDescIdDesc(input.conversationId, PageRequest.of(0, 4));
         var last = history.isEmpty() ? null : history.getFirst();
-        var plan = interpreter.interpret(owner, input.message, history, actions.context(auth, history));
+        var context = actions.context(auth, history, initial, input.taskId);
+        var plan = interpreter.interpret(owner, input.message, history, context);
         return tx.execute(status -> {
             users.locked(owner).orElseThrow(AgentTaskService::notFound);
             var conversation = owned(owner, input.conversationId);
@@ -82,7 +83,8 @@ class BrainController {
             var current = latest(conversation.id);
             if (!Objects.equals(last == null ? null : last.id, current == null ? null : current.id))
                 throw new ApiException(409, "CHAT_CHANGED", "Actualiza la conversación antes de enviar.");
-            var answer = actions.run(auth, input, plan, current);
+            var answer = actions.run(auth, input, plan, current, context);
+            conversation.remember(plan, answer);
             var turn = new BrainTurn();
             turn.conversation = conversation;
             turn.requestId = input.requestId;

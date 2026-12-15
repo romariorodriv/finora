@@ -87,6 +87,11 @@ public class DurableTaskQueue {
     public record Job(String id, String agent, String state, JsonNode objective, JsonNode activity, JsonNode result,
                       UUID parentTaskId) {}
 
+    @Value("${SARELA_RESEARCH_RPM:6}")
+    private int researchRpm = 6;
+    @Value("${SARELA_ACTION_RPM:3}")
+    private int actionRpm = 3;
+
     @Transactional
     public Job enqueue(Authentication auth, String agent, JsonNode objective, String key) {
         return enqueue(auth, agent, objective, key, null);
@@ -122,6 +127,12 @@ public class DurableTaskQueue {
         }
         if (active.size() >= 8) throw new ApiException(429, "TASK_QUEUE_FULL", "Tienes demasiadas tareas pendientes.");
         Instant now = now();
+        boolean action = "application".equals(agent);
+        if (tasks.countByOwner_IdAndAgentTypeAndCreatedAtAfter(owner, agent, now.minusSeconds(60))
+                >= Math.max(1, action ? actionRpm : researchRpm)) {
+            throw new ApiException(429, action ? "ACTION_LIMIT" : "RESEARCH_LIMIT",
+                    action ? "Límite de acciones alcanzado." : "Límite de investigaciones alcanzado.", 60);
+        }
         var task = new AgentTask(user, agent, objective, (short) 0, parent, now);
         task.availableAt = now;
         task.idempotencyKey = key;

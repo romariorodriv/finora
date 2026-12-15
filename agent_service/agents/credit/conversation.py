@@ -64,7 +64,11 @@ async def intake(message, previous, *, ask=None):
             if isinstance(parsed,dict):
                 objective=clean_objective({**objective,**{k:v for k,v in parsed.items() if v is not None}})
                 mode="model"
-        except (Exception,):
-            pass
+        except (TimeoutError, OSError, ValueError, KeyError, TypeError) as failure:
+            mode = "timeout" if isinstance(failure, TimeoutError) else "provider_error"
     intent=bool(objective) or bool(re.search(r"\b(?:pr[eé]stamos?|cr[eé]ditos?|financiamiento|dinero)\b",message,re.I))
-    return {"objective":objective,"ready":intent,"reply":question(objective) if intent else "Cuéntame qué crédito necesitas y buscaré alternativas.","mode":mode}
+    reply = question(objective) if intent else "Cuéntame qué crédito necesitas y buscaré alternativas."
+    if mode in ("timeout", "provider_error"):
+        warning = "El proveedor agotó el tiempo." if mode == "timeout" else "Falló el proveedor."
+        reply = warning + " Usé la interpretación local. " + reply
+    return {"objective": objective, "ready": intent, "reply": reply, "mode": mode}

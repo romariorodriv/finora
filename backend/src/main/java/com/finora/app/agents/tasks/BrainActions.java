@@ -31,36 +31,45 @@ class BrainActions {
         }
     }
 
-    BrainInterpreter.Context context(Authentication auth, List<BrainTurn> history) {
+    BrainInterpreter.Context context(Authentication auth, List<BrainTurn> history, BrainConversation chat, UUID selected) {
         var styles = memory.preferences(auth, "credit").stream()
                 .filter(p -> p.kind().name().matches("PRESENTATION|INTERACTION"))
                 .filter(p -> p.expiresAt() == null || p.expiresAt().isAfter(Instant.now()))
                 .map(AgentMemoryService.Preference::value).toList();
         var owner = AgentTaskService.owner(auth);
-        for (var turn : history) {
-            var ids = turn.view().taskIds();
-            if (ids.size() != 1) continue;
-            var task = tasks.findByIdAndOwner_Id(ids.getFirst(), owner).orElse(null);
-            if (task == null || task.memoryExcluded || !task.agentType.equals("credit")) continue;
-            return new BrainInterpreter.Context(task.status.name(),
-                    task.objective.hasNonNull("amount") ? task.objective.path("amount").decimalValue() : null,
-                    task.objective.hasNonNull("term_months") ? task.objective.path("term_months").asInt() : null,
-                    task.result == null ? 0 : task.result.path("results").size(), styles);
-        }
-        return new BrainInterpreter.Context(null, null, null, 0, styles);
+        var draft = chat.draftCurrency == null ? null : new Draft(chat.draftAmount, chat.draftCurrency,
+                chat.draftTerm, chat.draftPurpose);
+        UUID id = selected != null ? selected : chat.creditTask;
+        if (id == null) id = history.stream().filter(t -> "credit".equals(t.agent))
+                .map(t -> t.view().taskIds()).filter(ids -> ids.size() == 1)
+                .map(List::getFirst).findFirst().orElse(null);
+        var task = id == null ? null : tasks.findByIdAndOwner_Id(id, owner)
+                .filter(t -> !t.memoryExcluded && "credit".equals(t.agentType)).orElse(null);
+        if (task == null) return new Context(null, null, null, 0, styles, null, null, draft, List.of(), null);
+        return new Context(task.status.name(),
+                task.objective.hasNonNull("amount") ? task.objective.path("amount").decimalValue() : null,
+                task.objective.hasNonNull("term_months") ? task.objective.path("term_months").asInt() : null,
+                task.result == null ? 0 : task.result.path("results").size(), styles,
+                task.objective.path("purpose").asText(null), task.objective.path("currency").asText("PEN"),
+                draft, CreditContext.from(task.result), task.id);
     }
 
-    Answer run(Authentication auth, BrainController.Chat input, Decision plan, BrainTurn last) {
+    Answer run(Authentication auth, BrainController.Chat input, Decision plan, BrainTurn last, Context context) {
         var agent = plan.agent();
         if (!queue.enabled(agent)) return new Answer(UNSUPPORTED, null, "Ese agente no está disponible.");
         return switch (plan.operation()) {
+            case EVIDENCE -> {
+                if (context.source() == null || plan.reply() == null || owned(auth, context.source(), "credit").memoryExcluded)
+                    throw AgentTaskService.notFound();
+                yield new Answer(RESULT, "credit", plan.reply(), context.source());
+            }
             case GENERAL -> new Answer(GENERAL, null, plan.reply() == null ? "¡Hola! Estoy aquí para ayudarte. ¿Qué tienes en mente?" : plan.reply());
             case UNSUPPORTED -> new Answer(UNSUPPORTED, null,
                     "Solo puedo investigar información pública. No realizo trámites, pagos ni seguimiento externo.");
             case CLARIFY -> plan.reply() == null ? clarify(agent) : new Answer(CLARIFY, agent, plan.reply());
             case CREATE -> create(auth, input, plan, null);
             case LIST, CANCEL, STATUS -> activity(auth, input, plan, last);
-            case RESULT, CONTINUE, CHANGE -> recall(auth, input, plan, last);
+            case RESULT, CONTINUE, CHANGE -> recall(auth, input, plan, last, context);
         };
     }
 
@@ -110,12 +119,16 @@ class BrainActions {
                 : "¿A cuál te refieres? Elige una tarea para continuar.", ids);
     }
 
-    private Answer recall(Authentication auth, BrainController.Chat input, Decision plan, BrainTurn last) {
+    private Answer recall(Authentication auth, BrainController.Chat input, Decision plan, BrainTurn last, Context context) {
         UUID id = input.taskId();
         if (id == null && last != null && !plan.yesterday() && !plan.latest()
                 && last.view().taskIds().size() == 1 && (plan.agent() == null || plan.agent().equals(last.agent))
                 && (plan.amount() == null || plan.operation() == CHANGE))
             id = last.view().taskIds().getFirst();
+        if (id == null && !plan.yesterday() && !plan.latest()
+                && (plan.agent() == null || "credit".equals(plan.agent()))
+                && (plan.operation() == CHANGE || plan.amount() == null && plan.purpose() == null))
+            id = context.source();
         if (id == null) {
             var today = LocalDate.now(ZoneId.of("America/Lima")).atStartOfDay(ZoneId.of("America/Lima"));
             var agents = plan.agent() == null ? List.of("credit") : List.of(plan.agent());
@@ -148,6 +161,7 @@ class BrainActions {
         if (agent == null || source == null && plan.amount() == null) return clarify(agent);
         var objective = json.createObjectNode().put("research_only", true);
         if (agent.equals("credit")) {
+            objective.put("currency", "PEN");
             if (source != null) {
                 for (String field : List.of("amount", "purpose", "term_months"))
                     if (source.objective.hasNonNull(field)) objective.set(field, source.objective.get(field));

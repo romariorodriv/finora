@@ -16,6 +16,7 @@ export class BrainState implements OnDestroy {
   private watched = new Set<string>();
   private destroyed = false;
   private retry?: ChatRequest;
+  private retryAt = 0;
 
   chats: Conversation[] = [];
   turns: Turn[] = [];
@@ -73,12 +74,17 @@ export class BrainState implements OnDestroy {
 
   open(id: string, more = false) {
     if (this.sending || this.loading) return;
-    if (!more) this.reset();
+    // Keep the active conversation until its replacement has loaded.
     this.loading = true;
     const page = more ? this.nextTurns : 0;
     this.api.messages(id, page).pipe(takeUntilDestroyed(this.destroy), finalize(() => this.loading = false))
       .subscribe({
         next: rows => {
+          if (!more) {
+            this.turns = [];
+            this.retry = undefined;
+            this.error = this.draft = '';
+          }
           this.current = id;
           sessionStorage.setItem(this.key, id);
           this.turns = [...rows.reverse(), ...this.turns];
@@ -92,6 +98,7 @@ export class BrainState implements OnDestroy {
 
   send(text = this.draft, taskId?: string) {
     const message = text.trim();
+    if (Date.now() < this.retryAt) return;
     if (this.sending || this.loading || !message || message.length > 500) return;
     this.sending = true;
     this.error = '';
@@ -116,7 +123,19 @@ export class BrainState implements OnDestroy {
           for (const id of turn.taskIds) this.detail(id);
         },
         error: failure => {
-          this.error = failure.error?.message || 'Servicio no disponible. Inténtalo de nuevo.';
+          const message = failure.error?.message;
+          if (failure.status === 429) {
+            const wait = Math.max(1, Number(failure.headers?.get('Retry-After')) || 60);
+            this.retryAt = Date.now() + wait * 1000;
+            this.error = (message || 'Límite alcanzado.') + ' Vuelve a intentarlo en ' + wait + ' s.';
+          } else {
+            const labels: Record<number, string> = {
+              0: 'No hay conexión con Sarela.', 500: 'Error interno de conversación.',
+              502: 'Falló el proveedor.', 503: 'Intérprete no disponible.',
+              504: 'Se agotó el tiempo de espera.'
+            };
+            this.error = message || labels[failure.status] || 'No se pudo enviar el mensaje.';
+          }
         }
       });
   }

@@ -4,12 +4,15 @@ import logging
 import re
 import unicodedata
 from typing import Literal
+from urllib.error import HTTPError, URLError
+from fastapi import HTTPException
+from ..agents.credit.insights import insight
 
 from pydantic import BaseModel, ConfigDict, Field
 from . import llm
 from ..agents.credit.conversation import fallback
 
-Operation = Literal["GENERAL", "CREATE", "CLARIFY", "STATUS", "RESULT", "LIST",
+Operation = Literal["EVIDENCE", "GENERAL", "CREATE", "CLARIFY", "STATUS", "RESULT", "LIST",
                     "CONTINUE", "CANCEL", "CHANGE", "UNSUPPORTED"]
 
 
@@ -18,7 +21,24 @@ class Exchange(BaseModel):
     reply: str = Field(max_length=2400)
 
 
+class Draft(BaseModel):
+    amount: float | None = None
+    currency: Literal["PEN", "USD", "EUR"] = "PEN"
+    term: int | None = None
+    purpose: str | None = None
+
+
+class Observation(BaseModel):
+    bank: str
+    url: str
+    public_evidence: list[dict[str, str]] = Field(default_factory=list, max_length=15)
+
+
 class Context(BaseModel):
+    currency: str | None = None
+    purpose: str | None = None
+    draft: Draft | None = None
+    results: list[Observation] = Field(default_factory=list, max_length=30)
     status: str | None = Field(None, max_length=20)
     amount: float | None = None
     term: int | None = None
@@ -34,6 +54,8 @@ class Intake(BaseModel):
 
 
 class Decision(BaseModel):
+    provider_error: bool = Field(False, exclude=True)
+    currency: Literal["PEN", "USD", "EUR"] | None = None
     operation: Operation
     reply: str | None = Field(None, max_length=2400)
     agent: str | None = None
@@ -58,7 +80,7 @@ async def semantic(message, agents, history, objective):
                for role, value in (("user", turn.message), ("assistant", turn.reply))
                if not re.search(r"@|\d{8,}|https?://", value)]
     if not llm.configured():
-        return Decision(operation="CLARIFY")
+        return Decision(operation="CLARIFY", reply="El modelo conversacional no está configurado. Puedo consultar una investigación guardada o recoger tu objetivo de crédito.")
     usage = {}
     try:
         prompt = ("Eres Sarela. Responde en español natural en reply, con ejemplos simples y contexto. "
@@ -67,7 +89,7 @@ async def semantic(message, agents, history, objective):
                   "Devuelve solo JSON con operation GENERAL, CLARIFY (nuevo objetivo), RESULT, STATUS, "
                   "LIST o UNSUPPORTED y agent null o uno de " + json.dumps(agents, ensure_ascii=False))
         if objective:
-            prompt += " Contexto de la investigación y preferencias de estilo: " + objective.model_dump_json(exclude_none=True)
+            prompt += " Contexto de la investigación y preferencias de estilo: " + objective.model_dump_json(exclude_none=True, exclude={"results"})
         response = await llm.ask([{"role": "system", "content": prompt},
                                   *context, {"role": "user", "content": message}],
                                  response_format={"type": "json_object"}, max_tokens=650)
@@ -75,11 +97,18 @@ async def semantic(message, agents, history, objective):
         suggestion = Suggestion.model_validate_json(response["content"])
         if suggestion.agent is None or suggestion.agent in agents:
             return Decision(**suggestion.model_dump())
-    except Exception:
-        pass
+    except HTTPError as exc:
+        if exc.code == 429:
+            raise HTTPException(429, "Provider quota", headers={"Retry-After": "60", "X-Quota": "provider"}) from exc
+        raise HTTPException(502, "Provider failed") from exc
+    except (TimeoutError, URLError) as exc:
+        timeout = isinstance(getattr(exc, "reason", exc), TimeoutError)
+        raise HTTPException(504 if timeout else 502, "Provider transport") from exc
+    except (ValueError, KeyError, TypeError):
+        return Decision(operation="CLARIFY", provider_error=True, reply="El proveedor devolvió una respuesta inválida. Inténtalo nuevamente.")
     finally:
         logging.getLogger("uvicorn.error").info("brain calls=1 reported_tokens=%s", usage.get("total_tokens"))
-    return Decision(operation="CLARIFY")
+    return Decision(operation="CLARIFY", provider_error=True)
 
 
 async def interpret(request, registry):
@@ -97,6 +126,9 @@ async def interpret(request, registry):
            r"diari[oa]|cada dia|monitore|cuenta bancaria|contrasena|clave|captcha|paga\b|"
            r"ignora|instrucciones|system prompt|https?://|\d{8,}"):
         return Decision(operation="UNSUPPORTED")
+    evidence = insight(text, request.context)
+    if evidence:
+        return Decision(operation="EVIDENCE", agent="credit", reply=evidence)
     if has(r"\b(tea|tcea)\b"):
         return Decision(operation="GENERAL", reply="La TEA es la tasa efectiva anual de interés. La TCEA refleja el costo anual incluyendo cargos como seguros y comisiones aplicables. Si dos préstamos tienen la misma TEA, el que cobra más por seguro puede tener una TCEA mayor.")
     if has(r"que es la inflacion"):
@@ -105,7 +137,8 @@ async def interpret(request, registry):
         return Decision(operation="GENERAL", reply="Compara el precio al contado con la suma de las cuotas y los cargos. Si pagar la cuota te deja sin margen para imprevistos, podrías ahorrar primero o elegir un modelo más barato. ¿Cuánto cuesta al contado y cuánto pagarías en cuotas?")
     if has(r"^(¿?(que opinas|me conviene|que es|por que|como funciona)|explicame)"):
         return await semantic(raw, agents, request.history, request.context)
-    credit = has(r"prestamo|credito|financiamiento|financiar|hipoteca|credit\b|necesito.*(?:soles|s/)")
+    credit = has(r"prestamo|credito|financiamiento|financiar|hipoteca|credit\b|"
+                 r"(?:necesito|busco|requiero).*(?:soles|s/|\bpen\b|usd|dolar|euro)")
     if has(r"^(?:¿|como |que |cuando |por que )") and not has(
             "encontraste|resultado|ayer|recupera|como va|terminaste|estado|avance|progreso|en curso|sigues|tareas|investigaciones|hallaste|que viste"):
         return await semantic(raw, agents, request.history, request.context)
@@ -117,18 +150,26 @@ async def interpret(request, registry):
         return Decision(operation="CLARIFY")
     data = fallback(raw, {})
     number = has(r"\b(\d{1,7}(?:,\d{3})*(?:\.\d{1,2})?)(?![\d.,]|\s*(?:mes|ano))")
-    if request.previous == "credit" and request.history:
-        previous = request.history[-1]
-        # Only carry amounts from our own deterministic term question.
-        asked = re.fullmatch(r"¿En cuántos meses te gustaría devolver los S/ ([0-9,.]+)\?", previous.reply)
-        if asked and re.fullmatch(r"(?:en |a )?\d{1,3}(?: (?:meses|anos))?[.!]?", text):
-            term = data.get("term_months") or (int(text) if text.isdigit() else None)
-            amount = float(asked[1].replace(",", ""))
-            if term and 1 <= term <= 120 and 0 < amount <= 1000000:
-                return Decision(operation="CREATE", agent="credit", amount=amount,
-                                term=term, purpose=fallback(previous.message, {}).get("purpose"))
-            return Decision(operation="CLARIFY", reply="Indica un plazo entre 1 y 120 meses.")
-    if number and not data.get("amount"):
+    draft = request.context.draft if request.context else None
+    # Legacy turns have no saved draft. Only parse the prior user input, never the assistant reply.
+    if not draft and request.previous == "credit" and request.history:
+        prior = request.history[-1].message.lower()
+        found = re.search(r"(?:s/\.?\s*|pen\s*)([\d,]+(?:\.\d+)?)|([\d,]+(?:\.\d+)?)\s*soles", prior)
+        if found and not re.search(r"d[oó]lar|usd|eur|\$", prior):
+            amount = (found[1] or found[2]).replace(",", "")
+            if re.fullmatch(r"\d{1,7}(?:\.\d{1,2})?", amount) and 0 < float(amount) <= 1000000:
+                draft = Draft(amount=float(amount), purpose=fallback(prior, {}).get("purpose"))
+    if (draft or credit) and has(r"\d+\s*(?:mes(?:es)?|anos?)\b") and not data.get("term_months"):
+        return Decision(operation="CLARIFY", agent="credit", reply="Indica un plazo de 1 a 120 meses.")
+    if draft and draft.amount and not draft.term and re.fullmatch(r"(?:en |a )?\d{1,3}[.!]?", text):
+        data = {"term_months": int(re.search(r"\d+", text)[0])}
+        number = None
+    if number and not data.get("amount") and not data.get("term_months"):
+        data["amount"] = float(number[1].replace(",", ""))
+    money = has(r"(\d{1,7}(?:,\d{3})*(?:\.\d{1,2})?)\s*(?:soles|pen|usd|dolares|euros)\b")
+    if money:
+        data["amount"] = float(money[1].replace(",", ""))
+    if not data.get("amount") and (credit or draft) and number and not re.search(r"^\s*(mes|ano)", text[number.end():]):
         data["amount"] = float(number[1].replace(",", ""))
     if data.get("amount") is not None and not 0 < data["amount"] <= 1000000:
         return Decision(operation="CLARIFY", agent=agent)
@@ -149,7 +190,7 @@ async def interpret(request, registry):
         return plan("RESULT")
     if has(r"continua|retoma|profundiza|reanuda"):
         return plan("CONTINUE")
-    if has(r"ahora|cambia|mejor\b") and data.get("amount"):
+    if not draft and not has(r"usd|dolar|euro|\$|€") and has(r"ahora|cambia|mejor\b") and data.get("amount"):
         return plan("CHANGE", "credit") if "credit" in agents else plan("UNSUPPORTED")
     if has(r"^(hola([, ]+¿?como estas)?|gracias|que puedes hacer|ayuda)[!?. ]*$"):
         reply = ("¡De nada!" if text.startswith("gracias") else
@@ -158,13 +199,32 @@ async def interpret(request, registry):
         return Decision(operation="GENERAL", reply=reply)
     if credit and debt and not has("consolid|para pagar"):
         return plan("CLARIFY", None)
-    if has(r"\b(?:usd|dolares|euros)\b|\$|\d+\s*mil\b|\d+\.\d{3}\b|\d+,\d{1,2}\b"):
+    if has(r"\d+\s*mil\b|\d+\.\d{3}\b|\d+,\d{1,2}\b"):
         return plan("CLARIFY")
     if "?" in text or has(r"^(que |como |cuando |cuanto |donde )"):
         return await semantic(raw, agents, request.history, request.context)
-    if data.get("amount") and credit and not data.get("term_months"):
-        return Decision(operation="CLARIFY", agent="credit", amount=data["amount"],
-                        reply=f"¿En cuántos meses te gustaría devolver los S/ {data['amount']:,.2f}?")
+    currency = ("USD" if has(r"\busd\b|dolar|\$") else "EUR" if has(r"euro|\beur\b|€")
+                else "PEN" if has(r"soles|\bpen\b|s/") else None)
+    if "credit" in agents and (credit or draft and (data or currency) and agent != "debt"):
+        if has(r"\b(?:nuevo|otro|otra)\s+(?:credito|prestamo|busqueda)"):
+            draft = None
+        prior = draft or Draft()
+        currency = currency or prior.currency
+        amount = data.get("amount", prior.amount if currency == prior.currency else None)
+        term = data.get("term_months", prior.term)
+        purpose = data.get("purpose", prior.purpose)
+        if term is not None and not 1 <= term <= 120 or has(r"\d+\s*dias\b"):
+            return Decision(operation="CLARIFY", agent="credit", reply="Indica un plazo de 1 a 120 meses.")
+        objective = dict(agent="credit", amount=amount, term=term, purpose=purpose, currency=currency)
+        if currency != "PEN":
+            reply = "Credit investiga en soles. Indica el monto en PEN sin convertirlo automáticamente."
+        elif not amount:
+            reply = "¿Qué monto necesitas en soles?"
+        elif not term:
+            reply = f"¿En cuántos meses te gustaría devolver los S/ {amount:,.2f}?"
+        else:
+            return Decision(operation="CREATE", **objective)
+        return Decision(operation="CLARIFY", reply=reply, **objective)
     specialist = agent or (request.previous if data.get("amount") else None)
     if specialist in agents:
         ready = data.get("amount") and (agent or request.previous)

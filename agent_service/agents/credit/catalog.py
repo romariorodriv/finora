@@ -30,7 +30,7 @@ def save(item, path=None, now=None):
     now=time.time() if now is None else now
     evidence=[]
     for e in item.get("public_evidence",[]):
-        if e.get("kind") in ("amount","term","rate","fee") and safe_source(e.get("source","")) and urlsplit(e["source"]).hostname==urlsplit(item["url"]).hostname:
+        if e.get("kind") in ("amount","term","rate","fee","requirement") and safe_source(e.get("source","")) and urlsplit(e["source"]).hostname==urlsplit(item["url"]).hostname:
             evidence.append({k:str(e[k])[:300] if k=="text" else e[k] for k in ("kind","text","source")})
     if not evidence: return
     # Only public evidence, no objectives, form metadata, conversation or user ID.

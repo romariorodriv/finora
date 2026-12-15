@@ -217,6 +217,7 @@ async def _run_discovery(progress, objective, usage, research=None):
                 "navigation_errors": sum(len(report["errors"]) for report in reports),
                 "stop_reason": stop_reason,
             },
+            "requested_term_months": objective.get("term_months"),
             "amount_summary": summarize_amounts(available, objective.get("amount")),
             "candidate_requirements": sorted({field for item in available if item["status"] != "ERROR" for field in candidates(item)}),
             "offers_verified": 0,

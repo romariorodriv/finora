@@ -1,6 +1,6 @@
 from ...core.agent import Agent
 from .discovery import discover
-from .comparison import compare
+from .comparison import compare, range_evidence
 
 def finish(result,amount,consent):
     if not consent or not 0<amount<=1000000:
@@ -10,7 +10,10 @@ def finish(result,amount,consent):
     for item in result["results"]:
         item["offer_status"]="NOT_EVALUATED"
         item["evaluation_reason"]="Canal de consulta personalizada no autorizado o no validado."
-    return compare(result,amount,result.get("requested_term_months"))
+    compare(result, amount, result.get("requested_term_months"))
+    for item in result["results"]:
+        item["matched_range"] = range_evidence(item, amount)
+    return result
 
 credit = Agent("credit", "Investigar información pública de créditos sin solicitar ni contratar préstamos.",
                discover, finish, investigate_with_progress=discover, investigate_objective=discover,

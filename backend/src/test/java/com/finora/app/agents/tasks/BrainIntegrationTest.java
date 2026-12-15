@@ -101,4 +101,53 @@ class BrainIntegrationTest {
         assertTrue(brain.messages(owner, id, 0).isEmpty());
         assertTrue(tasks.history(owner, 0, 10).isEmpty());
     }
+
+    @Autowired Conversations conversations;
+    @Autowired DurableTaskQueue queue;
+
+    @Test
+    void storedDraftAndRetry() {
+        var owner = user();
+        var id = brain.create(owner).id();
+        var first = request(id, "Capital para mi negocio", null, CLARIFY);
+        when(interpreter.interpret(anyLong(), eq(first.message()), any(), any())).thenReturn(
+                new BrainInterpreter.Decision(CLARIFY, "credit", BigDecimal.valueOf(4600), null, "business",
+                        false, false, false, "Elige el plazo", "PEN"));
+        brain.chat(owner, first);
+        for (int i = 0; i < 5; i++) brain.chat(owner, request(id, "Otro tema " + i, null, GENERAL));
+        var next = request(id, "En 2 años", null, CREATE);
+        when(interpreter.interpret(anyLong(), eq(next.message()), any(), any()))
+                .thenThrow(new ApiException(429, "CHAT_LIMIT", "test"))
+                .thenAnswer(invocation -> {
+                    BrainInterpreter.Context context = invocation.getArgument(3);
+                    var draft = context.draft();
+                    assertEquals(4600, draft.amount().intValueExact());
+                    assertEquals("business", draft.purpose());
+                    assertEquals("PEN", draft.currency());
+                    return new BrainInterpreter.Decision(CREATE, "credit", draft.amount(), 24, draft.purpose(),
+                            false, false, false, null, draft.currency());
+                });
+        assertThrows(ApiException.class, () -> brain.chat(owner, next));
+        assertEquals(6, brain.messages(owner, id, 0).size());
+        assertThrows(ApiException.class, () -> brain.messages(user(), id, 0));
+        var answer = brain.chat(owner, next);
+        assertEquals(answer.taskIds(), brain.chat(owner, next).taskIds());
+        assertEquals(1, tasks.history(owner, 0, 10).size());
+        var saved = conversations.findByIdAndOwner_Id(id, (Long) owner.getPrincipal()).orElseThrow();
+        assertNull(saved.draftCurrency);
+        assertEquals(answer.taskIds().getFirst(), saved.creditTask);
+        assertEquals(24, tasks.get(owner, saved.creditTask).objective().path("term_months").asInt());
+    }
+
+    @Test
+    void admissionIsPerOwnerAndReplayIsFree() {
+        var first = user();
+        var objective = json.createObjectNode().put("amount", 3300);
+        var initial = queue.enqueue(first, "credit", objective, "key0");
+        for (int i = 1; i < 6; i++) queue.enqueue(first, "credit", objective, "key" + i);
+        var failure = assertThrows(ApiException.class, () -> queue.enqueue(first, "credit", objective, "key6"));
+        assertEquals("RESEARCH_LIMIT", failure.code);
+        assertEquals(initial.id(), queue.enqueue(first, "credit", objective, "key0").id());
+        assertNotEquals(initial.id(), queue.enqueue(user(), "credit", objective, "key0").id());
+    }
 }

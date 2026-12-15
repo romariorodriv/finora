@@ -25,6 +25,33 @@ class BrainConversation {
     Instant createdAt;
     Instant updatedAt;
 
+    @Column(precision = 12, scale = 2)
+    java.math.BigDecimal draftAmount;
+    @Column(length = 3)
+    String draftCurrency;
+    Integer draftTerm;
+    @Column(length = 20)
+    String draftPurpose;
+    UUID creditTask;
+
+    void remember(BrainInterpreter.Decision plan, BrainActions.Answer answer) {
+        if (!"credit".equals(answer.agent())) return;
+        if (answer.operation() == BrainInterpreter.Operation.CLARIFY && plan.currency() != null) {
+            draftAmount = plan.amount();
+            draftCurrency = plan.currency();
+            draftTerm = plan.term();
+            draftPurpose = plan.purpose();
+        }
+        if (answer.ids().size() == 1) {
+            creditTask = answer.ids().getFirst();
+            if (Set.of("CREATE", "CHANGE", "CONTINUE").contains(answer.operation().name())) {
+                draftAmount = null;
+                draftCurrency = draftPurpose = null;
+                draftTerm = null;
+            }
+        }
+    }
+
     record Summary(UUID id, String title, Instant updatedAt) {}
     Summary summary() { return new Summary(id, title, updatedAt); }
 }

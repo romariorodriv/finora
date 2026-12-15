@@ -2,6 +2,7 @@
 import re
 
 PATTERNS = {
+    "requirement": re.compile(r"\b(?:independientes?|requisitos?|boletas?|honorarios|sustento de ingresos)\b", re.I),
     "rate": re.compile(r"\b(?:TCEA|TEA|tasa (?:de interés|efectiva|anual))\b", re.I),
     "amount": re.compile(r"\b(?:desde|hasta|entre|monto|préstamo|crédito)\b.{0,65}(?:S/\s*\.?\s*\d|PEN\s*\d|\d[\d,. ]*\s*soles)", re.I),
     "term": re.compile(r"\b(?:plazo|cuotas|meses|días)\b", re.I),
@@ -13,10 +14,14 @@ def extract_evidence(text, source):
     seen = set()
     for raw in text[:60000].splitlines():
         line = " ".join(raw.split())
-        if not 12 <= len(line) <= 300 or not NUMBER.search(line):
+        if not 12 <= len(line) <= 300 or not NUMBER.search(line) and not PATTERNS["requirement"].search(line):
             continue
         for kind, pattern in PATTERNS.items():
             if (kind,line) in seen or sum(e["kind"]==kind for e in results)>=3 or not pattern.search(line):
+                continue
+            if kind != "requirement" and not NUMBER.search(line):
+                continue
+            if kind == "requirement" and re.search(r"@|\d{8,}|https?://", line):
                 continue
             if kind == "rate" and not re.search(r"\d+(?:[.,]\d+)?\s*%", line):
                 continue

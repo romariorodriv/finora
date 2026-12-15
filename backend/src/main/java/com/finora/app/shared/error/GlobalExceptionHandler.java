@@ -12,7 +12,9 @@ public class GlobalExceptionHandler {
   private static final org.slf4j.Logger log=org.slf4j.LoggerFactory.getLogger(GlobalExceptionHandler.class);
   @ExceptionHandler(ApiException.class)
   ResponseEntity<?> api(ApiException e, HttpServletRequest r) {
-    return ResponseEntity.status(e.status).body(body(e.status, e.code, e.getMessage(), r));
+    var response = ResponseEntity.status(e.status);
+    if (e.retryAfter > 0) response.header(HttpHeaders.RETRY_AFTER, Integer.toString(e.retryAfter));
+    return response.body(body(e.status, e.code, e.getMessage(), r));
   }
 
   @ExceptionHandler(MethodArgumentNotValidException.class)

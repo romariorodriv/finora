@@ -12,6 +12,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 interface AgentTaskRepository extends Repository<AgentTask, UUID> {
+    long countByOwner_IdAndAgentTypeAndCreatedAtAfter(Long owner, String agent, java.time.Instant since);
+
     @Query("""
         select t from AgentTask t where t.owner.id = :owner and (:agent is null or t.agentType = :agent)
         and t.status in :statuses order by t.updatedAt desc, t.id desc

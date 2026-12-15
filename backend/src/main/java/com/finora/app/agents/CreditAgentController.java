@@ -152,7 +152,11 @@ public class CreditAgentController {
       return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_JSON).body(result);
     } catch(RestClientResponseException ex) {
       int status=ex.getStatusCode().value();
-      return ResponseEntity.status(status==404||status==400||status==429?status:502).build();
+      if (status == 429) {
+        String retry = ex.getResponseHeaders() == null ? null : ex.getResponseHeaders().getFirst("Retry-After");
+        return ResponseEntity.status(429).header("Retry-After", retry == null ? "60" : retry).build();
+      }
+      return ResponseEntity.status(status==404||status==400||status==504?status:502).build();
     } catch(RestClientException ex) { return ResponseEntity.status(502).build(); }
   }
 }
