@@ -32,13 +32,22 @@
         <div><small>Por confirmar</small><strong>{{pendingRows.length}}</strong></div>
         <div><small>No compatibles con el objetivo</small><strong>{{incompatibleRows.length}}</strong></div>
       </div>
+      <section *ngIf="hasScreeningCriteria" class="credit-entity">
+        <strong>Comprueba los requisitos publicados</strong>
+        <p class="credit-note">Opcional. Estos datos se comparan en tu navegador; no se guardan ni se envían al modelo o a las entidades.</p>
+        <div class="credit-fields">
+          <label>Ingreso mensual (S/)<input type="number" min="0" max="1000000" [(ngModel)]="screeningIncome"/></label>
+          <label>Antigüedad laboral (meses)<input type="number" min="0" max="720" [(ngModel)]="screeningTenure"/></label>
+        </div>
+      </section>
       <h2 *ngIf="compatibleRows.length">Opciones que coinciden con tu objetivo</h2>
       <p *ngIf="!compatibleRows.length" class="credit-note">Todavía no encontramos un producto identificado que confirme ambos rangos. Esto no significa que no puedas conseguir un préstamo.</p>
       <ng-template #screenCard let-item>
         <article class="credit-entity credit-option">
           <div class="credit-option-heading"><strong>{{item.bank}}</strong><span class="credit-tag">{{screeningLabel(item)}}</span></div>
           <p>{{item.public_screening?.reason || 'Investigación anterior: falta verificar el producto y sus requisitos.'}}</p>
-          <p class="credit-note">{{formSummary(item)}} · Sin evaluación personal</p>
+          <p *ngIf="item.public_screening?.status==='COMPATIBLE_OBJECTIVE'">{{profileScreening(item)}}</p>
+          <p class="credit-note">{{formSummary(item)}} · Sin evaluación personal de la entidad</p>
           <details>
             <summary>Requisitos, condiciones y fuentes</summary>
             <p *ngIf="item.public_screening?.required_fields?.length">Campos observados: {{labels(item.public_screening?.required_fields || [])}}</p>
@@ -73,6 +82,7 @@
       <p>La TEA es la tasa efectiva anual de interés. La TCEA incluye también los costos aplicables. La cuota es el pago periódico. Comprueba el total a devolver con la entidad.</p>
     </details>
     <details><summary>Otras referencias y fuentes (no son ofertas)</summary>
+    <p *ngFor="let item of unverifiedRows"><strong>{{item.bank}}</strong> · Identidad o producto por verificar. <a [href]="item.url" target="_blank" rel="noopener noreferrer">Fuente</a></p>
     <h2 *ngIf="amountCards.length">Otros montos publicados</h2>
     <article class="credit-entity credit-option" *ngFor="let item of amountCards"><div class="credit-option-heading"><strong>{{item.bank}}</strong><span class="credit-tag">{{item.relation==='LOWER_MAXIMUM'?'Monto insuficiente':'Plazo y condiciones por verificar'}}</span></div><small>Hasta</small><strong class="credit-money">S/ {{item.published_max | number:'1.0-2'}}</strong><div class="credit-card-actions"><a class="credit-secondary" [href]="item.source" target="_blank" rel="noopener noreferrer">Ir a la fuente</a><details><summary>Ver detalle</summary><p>{{item.text}}</p><p>El máximo no garantiza disponibilidad para cualquier monto inferior.</p></details></div></article>
     <p *ngIf="!amountCards.length && !verifiedRanges.length" class="credit-empty">{{busy?'Seguimos verificando montos.':'No encontramos montos confirmados para comparar.'}} {{referenceCards.length?'Puedes revisar estas referencias.':'Prueba otra búsqueda.'}}</p>
