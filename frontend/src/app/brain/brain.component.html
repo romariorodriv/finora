@@ -55,7 +55,7 @@
 
     </div>
   }
-  <header><h2>Mis trabajos</h2><button (click)="navigate.emit('activity')">Ver toda <app-icon name="arrow" [size]="16"/></button></header>
+  @if (!state.turns.length) { <p class="work-hint">Tus investigaciones y análisis aparecerán en Mis trabajos.</p> }
 } @else {
   <h1>Mis trabajos</h1>
   <button (click)="applications=!applications">Mis solicitudes y autorizaciones</button>
@@ -70,6 +70,7 @@
     </select></label>
   </div>
 }
+@if (activity) {
 @if (state.activityError) {
   <button (click)="state.refresh()">Actividad no disponible. Reintentar</button>
 } @else if (state.busy) {
@@ -84,4 +85,6 @@
     @if (state.page) { <button (click)="state.refresh(state.page-1)">Anterior</button> }
     @if (state.ids.length===12) { <button (click)="state.refresh(state.page+1)">Siguiente</button> }
   }
+}
+
 }
