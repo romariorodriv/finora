@@ -63,7 +63,7 @@ describe('Sarela Brain workspace', () => {
     http.expectOne(tasks+'/'+id).flush({...card,status:'COMPLETED',quality:'PARTIAL',result:{results:[]}});
     fixture.detectChanges();
     expect(root().textContent).toContain('Resultado parcial');
-    expect(root().textContent).toContain('Ver en Credit');
+    expect(root().textContent).toContain('Ver resultados');
   });
 
   it('refreshes active cards and stops polling after completion', fakeAsync(() => {
