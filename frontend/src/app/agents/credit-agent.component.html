@@ -45,7 +45,9 @@
           <p *ngIf="item.public_screening?.status==='COMPATIBLE_OBJECTIVE'">{{profileScreening(item)}}</p>
           <p class="credit-note">{{formSummary(item)}} · Sin evaluación personal de la entidad</p>
           <p *ngIf="item.public_screening?.required_fields?.length">Campos observados: {{labels(item.public_screening?.required_fields || [])}}. No confirman elegibilidad.</p>
-          <div *ngFor="let evidence of item.public_evidence"><p>{{evidence.text}} <a [href]="evidence.source" target="_blank" rel="noopener noreferrer">Fuente</a></p></div>
+          <p *ngIf="!productEvidence(item).length" class="credit-note">Sin condiciones verificadas para este producto.</p>
+          <div *ngFor="let evidence of productEvidence(item) | slice:0:3"><p>{{evidence.text}} <a [href]="evidence.source" target="_blank" rel="noopener noreferrer">Fuente</a></p></div>
+          <details *ngIf="productEvidence(item).length>3"><summary>Más condiciones publicadas</summary><div *ngFor="let evidence of productEvidence(item) | slice:3"><p>{{evidence.text}} <a [href]="evidence.source" target="_blank" rel="noopener noreferrer">Fuente</a></p></div></details>
           <a [href]="item.url" target="_blank" rel="noopener noreferrer">Página consultada</a>
         </details>
       </ng-template>
@@ -100,7 +102,7 @@
         {{scanStopLabel(rejection.key)}} · {{rejection.value}}
       </p>
     </details>
-    <details *ngIf="result.results.length"><summary>Ver fuentes y condiciones completas</summary><article class="credit-entity" *ngFor="let item of result.results"><strong>{{item.bank}}</strong><p *ngIf="item.public_comparison?.term==='OUTSIDE_TEXT_RANGE'">Fuera del plazo solicitado</p><p>{{item.status==='ERROR'?'No disponible':'Portal revisado'}}</p>
+    <details *ngIf="result.results.length"><summary>Observaciones originales (sin validar como condiciones del producto)</summary><article class="credit-entity" *ngFor="let item of result.results"><strong>{{item.bank}}</strong><p *ngIf="item.public_comparison?.term==='OUTSIDE_TEXT_RANGE'">Fuera del plazo solicitado</p><p>{{item.status==='ERROR'?'No disponible':'Portal revisado'}}</p>
       <ng-container *ngIf="item.navigation as navigation">
         <p>Páginas: {{navigation.pages_inspected ?? 0}} · Errores: {{navigation.errors.length}} · {{scanStopLabel(navigation.stop_reason)}}</p>
         <ul *ngIf="navigation.errors.length"><li *ngFor="let error of navigation.errors">{{scanStopLabel(error)}}</li></ul>
