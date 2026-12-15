@@ -46,3 +46,37 @@
 .credit-assistant-panel .credit-message{max-width:100%;overflow-wrap:anywhere}
 @media(max-width:1150px){.credit-result-layout.has-assistant{grid-template-columns:minmax(0,1fr)}.credit-assistant-panel{position:static;min-height:240px}}
 @media(max-width:480px){.credit-screening-summary{grid-template-columns:1fr}.credit-screening-summary>div{grid-template-columns:auto 1fr;align-items:center}.credit-screening-summary>div span{grid-column:2}.credit-screening-summary strong{grid-row:span 2}.credit-dashboard .credit-results,.credit-assistant-panel{padding:12px}}
+
+/* Credit 3.0: a concise outcome, expandable evidence, and a lightweight assistant. */
+.credit-simple.credit-dashboard{max-width:1260px}
+.credit-dashboard .credit-header h1{font-size:clamp(24px,2.5vw,32px)}
+.credit-dashboard .credit-results{padding:clamp(16px,2vw,24px);gap:12px}
+.credit-dashboard .credit-goal{background:none;border:0;padding:0 0 14px;border-bottom:1px solid #e0e7e2;border-radius:0;gap:4px}
+.credit-dashboard .credit-goal strong{font-size:clamp(22px,2.5vw,30px)}
+.credit-verdict{display:grid;gap:5px;padding:12px 0 16px;border-bottom:1px solid #e0e7e2}
+.credit-verdict strong{font-size:17px;line-height:1.4;color:#0c1a30}
+.credit-verdict p{margin:0}
+.credit-list-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.credit-simple .credit-list-heading h2{font-size:17px;margin:0}
+.credit-dashboard .credit-compact-option{padding:0 12px;margin:0;gap:0;border-radius:10px}
+.credit-compact-option>summary{display:flex;align-items:center;gap:10px;min-height:48px;list-style:none;padding:8px 0;box-sizing:border-box}
+.credit-compact-option>summary::-webkit-details-marker{display:none}
+.credit-compact-option>summary::after{content:'';width:7px;height:7px;flex:none;border-right:1.5px solid #52635b;border-bottom:1.5px solid #52635b;transform:rotate(-45deg);margin-right:3px}
+.credit-compact-option[open]>summary::after{transform:rotate(45deg)}
+.credit-compact-option .credit-row-name{flex:1;min-width:0;font-size:14px;color:#0c1a30;font-weight:650}
+.credit-compact-option[open]{padding-bottom:12px}
+.credit-compact-option[open]>p,.credit-compact-option[open]>div{margin:8px 0}
+.credit-compact-option .credit-tag{white-space:normal;text-align:right;max-width:45%;background:#f6f3e9;color:#785b17}
+.credit-compact-option .credit-tag-match{background:#eaf5ee;color:#006843}
+.credit-research-details{border-top:1px solid #e0e7e2;padding-top:8px;margin-top:4px}
+.credit-dashboard .credit-assistant-panel{min-height:0;gap:14px;padding:18px}
+.credit-assistant-panel header{padding:0;border:0}
+.credit-assistant-panel h2{font-size:17px;margin:0}
+.credit-suggestions{display:flex;flex-wrap:wrap;gap:6px}
+.credit-suggestions .credit-secondary{min-height:36px;border-radius:18px;font-size:12px;padding:7px 10px;text-align:left}
+.credit-dashboard .credit-assistant-panel .credit-compose label{font-size:12px}
+.credit-dashboard .credit-assistant-panel .credit-compose input{min-height:44px;font-size:14px}
+.credit-dashboard .credit-assistant-panel .credit-primary{min-height:44px}
+.credit-dashboard .credit-more{font-size:12px}
+@media(max-width:1150px){.credit-dashboard .credit-assistant-panel{min-height:0}}
+@media(max-width:480px){.credit-dashboard .credit-results{padding:14px}.credit-compact-option>summary{gap:6px}.credit-compact-option .credit-tag{font-size:10px}.credit-dashboard .credit-assistant-panel{padding:14px}.credit-dashboard .credit-assistant-panel .credit-compose>div{flex-wrap:wrap}}
