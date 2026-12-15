@@ -44,11 +44,30 @@ def annotate(result, amount=None, term=None):
             # Restrict positive classification to one exact reviewed product URL.
             # Multiple pages or generic lender directories are not one product.
             source = known["product"]
-            product_evidence = [e for e in item.get("public_evidence", []) if e.get("source") == source
-                                and not re.search(r"\b(?:BCP|BBVA|Interbank|Scotiabank|Mibanco|Caja Arequipa)\b", e.get("text",""), re.I)
-                                or e.get("source") == source and known["name"].casefold() in e.get("text","").casefold()
-                                and not any(n.casefold() in e.get("text","").casefold() for n in
-                                            ("BCP","BBVA","Interbank","Scotiabank","Mibanco","Caja Arequipa") if n != known["name"])]
+            other_names = [name for name in ("BCP", "BBVA", "Interbank", "Scotiabank", "Mibanco", "Caja Arequipa")
+                           if name != known["name"]]
+            product_evidence = [e for e in item.get("public_evidence", [])
+                                if e.get("source") == source and not any(
+                                    re.search(r"\b" + re.escape(name) + r"\b", e.get("text", ""), re.I)
+                                    for name in other_names)]
+            # Keep the product URL and only explicit, attributed thresholds.
+            screen["product_source"] = source
+            screen["criteria"] = []
+            for e in product_evidence:
+                if e.get("kind") != "requirement":
+                    continue
+                line = e.get("text", "")
+                if re.search(r"ejemplo|referencial|hasta|aproximad|según|segun", line, re.I):
+                    continue
+                income = re.search(r"(?:ingresos?|sueldo|salario)(?:\s+mensual(?:es)?)?\s+m[ií]nim[oa]s?\s*(?:de|:)?\s*S/\s*(\d{1,3}(?:,\d{3})+|\d+)(?![\d.,])", line, re.I)
+                if income:
+                    value = int(income.group(1).replace(",", ""))
+                    if 0 < value <= 1000000:
+                        screen["criteria"].append({"field": "income", "minimum": value, "source": source, "text": line})
+                tenure = re.search(r"antig[uü]edad(?:\s+laboral)?\s+m[ií]nima\s*(?:de|:)?\s*(\d{1,2})\s+meses", line, re.I)
+                if tenure and int(tenure.group(1)) > 0:
+                    screen["criteria"].append({"field": "tenure", "minimum": int(tenure.group(1)), "source": source, "text": line})
+            screen["criteria"] = screen["criteria"][:6]
             row = {"public_evidence": product_evidence, "status": item.get("status")}
             compare({"results": [row]}, amount, term)
             dims = row["public_comparison"]
@@ -60,6 +79,8 @@ def annotate(result, amount=None, term=None):
             else:
                 status, reason, key = "PENDING", "Falta confirmar el producto, monto o plazo aplicable.", "pending"
         screen.update(status=status, reason=reason)
+        if status != "COMPATIBLE_OBJECTIVE":
+            screen["criteria"] = []
         counts[key] += 1
     result["public_screening_summary"] = counts
     result["offers_verified"] = 0
