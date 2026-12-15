@@ -168,8 +168,15 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     agent.reset();
     agent.amount = task.objective.amount ?? null;
     agent.term = task.objective.term_months ?? null;
-    agent.job = {id: task.id.replaceAll('-', ''), state: task.status,
-      result: task.result as NonNullable<typeof agent.job>['result']};
+    const result = task.result as NonNullable<typeof agent.job>['result'];
+    // Never present a result for a different financial objective as this task.
+    if (result && ((result.requested_amount != null && result.requested_amount !== agent.amount)
+      || (result.requested_term_months != null && result.requested_term_months !== agent.term))) {
+      agent.error = 'El resultado no coincide con el monto o plazo de esta investigación. No se mostrarán alternativas incorrectas.';
+      this.go('credit');
+      return;
+    }
+    agent.job = {id: task.id.replaceAll('-', ''), state: task.status, result};
     this.go('credit');
   }
 
