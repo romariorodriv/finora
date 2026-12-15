@@ -90,6 +90,9 @@ describe('Public Sarela landing and access flow', () => {
     fixture.detectChanges();
     expect(root().querySelector('app-workspace .dashboard-view')).not.toBeNull();
     click('.goal-options button:first-child');
+    // Template-driven ngModel writes to controls asynchronously.
+    await fixture.whenStable();
+    fixture.detectChanges();
     expect(root().querySelectorAll('app-brain #goal-entry').length).toBe(1);
     expect((root().querySelector('app-brain .agent-choice') as HTMLSelectElement).value).toBe('credit');
     expect((root().querySelector('#goal-entry') as HTMLTextAreaElement).value).toBe('Necesito un préstamo');
