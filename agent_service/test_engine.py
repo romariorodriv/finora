@@ -82,12 +82,19 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(results),1)
         self.assertEqual(results[0]["status"],"UNVERIFIED_LEAD")
 
-    async def test_general_credit_intent_is_ready(self):
+    async def test_general_credit_intent_requires_objective_or_explicit_flexibility(self):
         from .agents.credit.conversation import intake
         async def unavailable(*a,**kw): raise TimeoutError()
         result=await intake("Necesito un préstamo",{},ask=unavailable)
-        self.assertTrue(result["ready"])
+        self.assertFalse(result["ready"])
         self.assertEqual(result["objective"],{})
+        result=await intake("S/ 1000",{},ask=unavailable)
+        self.assertFalse(result["ready"])
+        result=await intake("12 meses",result["objective"],ask=unavailable)
+        self.assertTrue(result["ready"])
+        self.assertEqual(result["objective"],{"amount":1000,"term_months":12})
+        result=await intake("Busco un préstamo sin monto definido",{},ask=unavailable)
+        self.assertTrue(result["ready"])
 
     async def test_market_stops_on_saturation_not_entity_count(self):
         from .agents.credit.market import research_market
