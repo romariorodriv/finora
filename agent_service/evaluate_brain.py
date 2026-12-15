@@ -9,12 +9,14 @@ import time
 from unittest.mock import patch
 
 from .core import llm
-from .core.brain import Intake, interpret
+from .core.brain import Intake, Suggestion, interpret
+from pydantic import ValidationError
 from .runtime import orchestrator
 
 
 class Budget:
-    def __init__(self):
+    def __init__(self, diagnostic=False):
+        self.diagnostic = diagnostic
         self.calls = self.tokens = 0
         self.usd = Decimal(0)
         self.limit = int(os.getenv("EVAL_MAX_CALLS", "3"))
@@ -40,6 +42,17 @@ class Budget:
         self.tokens += upper
         self.usd += maximum
         response = await self.transport(messages, **options)
+        if self.diagnostic:
+            content = response.get("content")
+            details = {"provider_content": content, "finish_reason": response.get("_finish_reason"),
+                       "refused": bool(response.get("refusal"))}
+            try:
+                details["parsed"] = Suggestion.model_validate_json(content).model_dump()
+            except ValidationError as exc:
+                details["validation_errors"] = exc.errors(include_input=False, include_context=False, include_url=False)
+            except (TypeError, ValueError) as exc:
+                details["validation_error_type"] = type(exc).__name__
+            print(json.dumps(details, ensure_ascii=False))
         usage = response.get("_usage", {})
         self.report = {k: usage.get(k) for k in ("input_tokens", "output_tokens", "total_tokens")}
         if all(type(n) is int for n in self.report.values()):
@@ -51,10 +64,10 @@ class Budget:
         return response
 
 
-async def run(real):
+async def run(real, diagnostic=False):
     if real and not llm.configured():
         raise RuntimeError("Missing key")
-    budget = Budget() if real else None
+    budget = Budget(diagnostic) if real else None
     history = []
     failures = 0
     source = "https://demo.example/producto"
@@ -87,7 +100,13 @@ async def run(real):
             ok = (plan.operation == ("EVIDENCE" if context else "GENERAL") and used == int(not context)
                   and bool(re.search(expected, reply, re.I)))
             failures += int(not ok)
-            history.append({"message": question, "reply": reply})
+            if diagnostic:
+                print(json.dumps({"diagnostic_case": name, "question": question,
+                    "operation": plan.operation, "reply": reply, "provider_error": plan.provider_error,
+                    "expected_pattern": expected, "pattern_match": bool(re.search(expected, reply, re.I))},
+                    ensure_ascii=False))
+            if not plan.provider_error:
+                history.append({"message": question, "reply": reply})
             print(json.dumps({"case": name, "passed": ok, "calls": used,
                               "latency_ms": round(1000 * (time.monotonic() - start)),
                               "usage": budget.report if budget else None,
@@ -99,8 +118,10 @@ async def run(real):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--real", action="store_true")
+    parser.add_argument("--diagnostic", action="store_true", help="Show responses for synthetic evaluation only")
+    args = parser.parse_args()
     try:
-        raise SystemExit(asyncio.run(run(parser.parse_args().real)))
+        raise SystemExit(asyncio.run(run(args.real, args.diagnostic)))
     except Exception as error:
         print(json.dumps({"status": "stopped", "type": type(error).__name__,
                           "http": getattr(error, "status_code", None)}))
