@@ -90,7 +90,7 @@ def suggestion_format(agents):
 
 
 async def semantic(message, agents, history, objective):
-    context = [{"role": role, "content": value[:500]} for turn in history[-4:]
+    context = [{"role": role, "content": value[:500]} for turn in history[-8:]
                if turn.reply != "El proveedor devolvió una respuesta inválida. Inténtalo nuevamente."
                for role, value in (("user", turn.message), ("assistant", turn.reply))
                if not re.search(r"@|\d{8,}|https?://", value)]
@@ -194,6 +194,51 @@ async def interpret(request, registry):
            r"diari[oa]|cada dia|monitore|cuenta bancaria|contrasena|clave|captcha|paga\b|"
            r"ignora|instrucciones|system prompt|https?://|\d{8,}"):
         return Decision(operation="UNSUPPORTED")
+    # Conversation and operational questions must be distinguished before evidence lookup.
+    ctx = request.context
+    def plain(value):
+        return "".join(c for c in unicodedata.normalize("NFD", value.lower()) if not unicodedata.combining(c))
+    variable_income = r"(?:ingresos? (?:variables?|irregulares?)|(?:no tengo|sin) (?:un )?(?:sueldo|ingreso) fijo|gano distinto)"
+    variable_now = bool(has(variable_income))
+    variable_before = any(re.search(variable_income, plain(t.message)) for t in request.history)
+    recap = has(r"(?:de que|sobre que).*(?:hablad|hablando|conversad|conversando)|(?:resum\w*|recapitul\w*).*(?:convers|chat|temas)")
+    if recap:
+        parts = []
+        if any(re.search(r"\b(?:tea|tcea)\b", plain(t.message)) for t in request.history):
+            parts.append("la diferencia entre TEA y TCEA")
+        if any(re.search(r"\bdeudas?\b", plain(t.message)) for t in request.history):
+            parts.append("cómo organizar tus deudas")
+        if variable_now or variable_before:
+            parts.append("cómo organizar tus finanzas con ingresos variables")
+        goal = (ctx.draft or ctx) if ctx else None
+        if goal and goal.amount:
+            parts.append(f"tu objetivo de S/ {goal.amount:,.2f}" +
+                         (f" a {goal.term} meses" if goal.term else "") +
+                         (f" para {LABELS[goal.purpose]}" if goal.purpose in LABELS else ""))
+        if parts:
+            return Decision(operation="GENERAL", reply="Hemos hablado de " + "; ".join(parts) + ".")
+        # Preserve semantic context for other topics, but never list account tasks.
+        decision = await semantic(raw, agents, request.history, ctx)
+        return Decision(operation="GENERAL", reply=decision.reply if decision.operation == "GENERAL" else
+                        "No tengo un resumen fiable de los temas recientes. Podemos continuar con lo que necesites.")
+    if has(r"(?:que|cual).*agente.*(?:trabaj|asign|caso|investig|encarg)"):
+        if ctx and ctx.status:
+            status = {"COMPLETED": "terminó la investigación", "RUNNING": "está investigando",
+                      "QUEUED": "está pendiente de ejecución", "FAILED": "no pudo completar la investigación",
+                      "CANCELLED": "tiene la investigación cancelada"}.get(ctx.status, "tiene una investigación registrada")
+            return Decision(operation="GENERAL", reply=f"Sarela Credit {status} para tu objetivo.")
+        return Decision(operation="GENERAL", reply="No tengo una investigación seleccionada en esta conversación.")
+    if ctx and ctx.status and has(r"cuantas?\s+(?:opciones|referencias|entidades|alternativas).*?(?:encontr|hall|identific|hay)"):
+        return Decision(operation="GENERAL", reply=f"Encontré {ctx.references} referencias públicas en esta investigación. No equivalen a opciones compatibles ni a ofertas personalizadas.")
+    personal_question = has(r"(?:que|cual).*?(?:informacion|datos|necesitas|falta).*?(?:sobre mi|de mi|para ayudarme|conocerme)")
+    if personal_question and (variable_before or variable_now or (ctx and ctx.status)):
+        return Decision(operation="GENERAL", reply="Para orientarte necesito tus ingresos mensuales aproximados" +
+                        (" (incluido un mes de ingresos bajos)" if variable_before or variable_now else "") +
+                        ", gastos esenciales y cuotas actuales. " +
+                        ("También tu situación laboral y antigüedad. Ya conozco el objetivo de crédito; no necesito documentos ni claves." if ctx and ctx.status else
+                         "Con eso podemos organizar tu presupuesto sin compartir datos sensibles."))
+    if variable_now and has(r"organiza|finanzas|presupuesto|ahorr|gastos|deudas"):
+        return Decision(operation="GENERAL", reply="Con ingresos variables, prepara tu presupuesto usando un mes de ingresos bajos. Separa gastos esenciales, cuotas y ahorro para imprevistos. ¿Cuánto recibes aproximadamente en un mes bajo y cuánto necesitas para tus gastos esenciales?")
     evidence = insight(text, request.context)
     if evidence:
         return Decision(operation="EVIDENCE", agent="credit", reply=evidence)
@@ -246,7 +291,7 @@ async def interpret(request, registry):
     money = has(r"(\d{1,7}(?:,\d{3})*(?:\.\d{1,2})?)\s*(?:soles|pen|usd|dolares|euros)\b")
     if money:
         data["amount"] = float(money[1].replace(",", ""))
-    if not data.get("amount") and (credit or draft) and number and not re.search(r"^\s*(mes|ano)", text[number.end():]):
+    if not data.get("amount") and not data.get("term_months") and (credit or draft) and number and not re.search(r"^\s*(mes|ano)", text[number.end():]):
         data["amount"] = float(number[1].replace(",", ""))
     if data.get("amount") is not None and not 0 < data["amount"] <= 1000000:
         return Decision(operation="CLARIFY", agent=agent)
@@ -261,7 +306,7 @@ async def interpret(request, registry):
         return plan("CANCEL")
     if has(r"pendientes|activas|investigaciones|tareas|historial|lista\b"):
         return plan("LIST")
-    if has(r"como va|terminaste|estado|avance|progreso|en curso|sigues"):
+    if has(r"como va|terminaste|\bestado\b(?!\s+hablando)|avance|progreso|en curso|sigues"):
         return plan("STATUS")
     if has(r"encontraste|resultado|anterior|ayer|que viste|recupera|muestrame|que hallaste") and not has("continua|profundiza"):
         return plan("RESULT")
