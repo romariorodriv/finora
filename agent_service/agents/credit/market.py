@@ -37,7 +37,9 @@ def plan_candidates(leads, objective):
         path = urlsplit(url).path.lower()
         title = str(lead.get("title", ""))
         context = " ".join((path, title, str(lead.get("excerpt", ""))))
-        if re.search(r"comparador|compare (?:rates|loans)|/comparar", path + " " + title, re.I):
+        if host == "gob.pe" or host.endswith(".gob.pe"):
+            kind = "PUBLIC_INFORMATION"
+        elif re.search(r"comparador|compare (?:rates|loans)|/comparar", path + " " + title, re.I):
             kind = "COMPARATOR"
         elif re.search(r"/blog(?:/|$)|/noticias(?:/|$)|/gu[ií]as?(?:/|$)", path):
             kind = "EDITORIAL"
@@ -48,7 +50,7 @@ def plan_candidates(leads, objective):
         else:
             kind = "OTHER"
         lead.update(url=url, host=host, source_kind=kind)
-        if kind in {"COMPARATOR", "EDITORIAL"}:
+        if kind in {"COMPARATOR", "EDITORIAL", "PUBLIC_INFORMATION"}:
             rejected[kind] += 1
             continue
         score = 4 * bool(re.search(topic, path + " " + title, re.I)) + 2 * bool(re.search(topic, context, re.I))
@@ -79,7 +81,9 @@ async def research_market(objective, *, lookup=search, seconds=None, max_request
                           refinement=False, prior_leads=(), prior_queries=(), gaps=(), yield_candidates=False):
     purpose={"business":"negocio microempresa","vehicle":"vehicular","housing":"vivienda","debt":"compra de deuda","personal":"personal","other":"personal","card":"tarjetas de crédito"}.get(objective.get("purpose"),"personal")
     amount=objective.get("amount")
-    focus=f" monto S/ {amount:g} y montos menores" if amount else " montos mínimos y máximos"
+    focus=f" monto S/ {amount:g}" if amount else " montos mínimos y máximos"
+    if objective.get("term_months"):
+        focus += f" plazo {objective['term_months']} meses"
     deadline=time.monotonic()+(market_seconds() if seconds is None else seconds)
     budget=search_budget() if max_requests is None else max_requests
     categories=["bancos","cajas municipales y rurales","financieras","fintech préstamos en línea","cooperativas registradas","microfinanzas","entidades regionales","préstamos pequeños y primer crédito"]
@@ -104,7 +108,7 @@ async def research_market(objective, *, lookup=search, seconds=None, max_request
         remaining=deadline-time.monotonic()
         if remaining<=0: stop="TIME_BUDGET"; break
         prior=", ".join(sorted(hosts)[:12])
-        query=f"Perú crédito {purpose} {category}{focus}; productos y páginas oficiales con condiciones públicas"
+        query=f"Perú crédito {purpose} {category}{focus}; fichas directas de prestamistas con condiciones públicas; no promociones ni portales informativos"
         if refinement:
             query += ("; incluye páginas públicas de requisitos e inicio del canal" if "credit_channels" in gaps
                       else "; busca fichas alternativas con montos, plazos y URL canónica")
