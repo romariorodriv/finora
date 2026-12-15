@@ -121,3 +121,26 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
     async def test_internal_auth(self):
         with self.assertRaises(HTTPException):
             await brain(Intake(message="Hola"), "", "test")
+
+    async def test_conversation_and_task_context_are_distinct(self):
+        history = [dict(message="¿Qué diferencia hay entre TEA y TCEA?", reply="Tasas"),
+                   dict(message="¿Cómo puedo organizar mis deudas?", reply="Anota tus saldos"),
+                   dict(message="No tengo un sueldo fijo", reply="Ingresos variables")]
+        context = dict(status="COMPLETED", amount=7500, term=18, references=4, purpose="housing")
+        for message, expected in [
+            ("No tengo un sueldo fijo, ¿cómo puedo organizar mis finanzas?", "ingresos variables"),
+            ("¿De qué hemos estado hablando?", "TEA y TCEA"),
+            ("¿Qué información necesitas para ayudarme?", "ingresos mensuales"),
+            ("¿Qué agente está trabajando en mi caso?", "Sarela Credit terminó"),
+            ("¿Cuántas opciones encontraste?", "4 referencias"),
+            ("¿Qué información te falta conocer sobre mí?", "situación laboral"),
+        ]:
+            with self.subTest(message=message):
+                plan = await interpret(Intake(message=message, history=history, context=context), orchestrator)
+                self.assertEqual(plan.operation, "GENERAL")
+                self.assertIn(expected, plan.reply)
+
+    async def test_bare_term_never_overwrites_amount(self):
+        for term in (3, 5, 18):
+            plan = await interpret(Intake(message=str(term), context=dict(draft=dict(amount=7500))), orchestrator)
+            self.assertEqual((plan.operation, plan.amount, plan.term), ("CREATE", 7500, term))
