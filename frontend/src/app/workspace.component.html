@@ -15,7 +15,7 @@
     <section class="chat-list" aria-label="Conversaciones">
       <h2>Conversaciones</h2>
       <button *ngFor="let chat of brain.chats" [class.selected]="brain.current===chat.id"
-        [disabled]="brain.sending || brain.loading" (click)="go('dashboard'); brain.open(chat.id)">{{chat.title}}</button>
+        [disabled]="brain.sending || brain.loading" (click)="closeCredit(); go('dashboard'); brain.open(chat.id)">{{chat.title}}</button>
       <small *ngIf="!brain.listing && !brain.chats.length && !brain.historyError">Tus chats aparecerán aquí.</small>
       <button *ngIf="brain.moreChats || brain.historyError" (click)="brain.history(!brain.historyError)">{{brain.historyError ? 'Reintentar' : 'Ver más'}}</button>
     </section>
@@ -37,7 +37,7 @@
     <div class="unified-workspace" [class.with-results]="view==='dashboard' && panelOpen && !!brain.focusedTask">
       <app-brain *ngIf="view==='dashboard' || view==='activity'" [name]="auth.user.name" [activity]="view==='activity'"
         (navigate)="go($event)" (credit)="showCredit($event)" />
-      <section [hidden]="view!=='dashboard' || !panelOpen || !brain.focusedTask" class="unified-results" aria-label="Resultados de Sarela Credit">
+      <section [hidden]="view!=='dashboard' || !panelOpen || !brain.focusedTask" id="credit-results-panel" tabindex="-1" class="unified-results" aria-label="Resultados de Sarela Credit">
         <div class="unified-panel-header"><span>Sarela Credit · Resultados</span><button type="button" class="ghost" (click)="closeCredit()" aria-label="Cerrar resultados">Cerrar</button></div>
         <app-credit-agent [resultsOnly]="true"></app-credit-agent>
       </section>
