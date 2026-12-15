@@ -55,24 +55,7 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         result=await plan({"amount":5000,"term_months":12,"purpose":"vehicle"},{"A":"https://a.example","B":"https://b.example"},ask=ask)
         self.assertEqual(result["ordered_portals"],["B","A"])
 
-    async def test_intake_natural_language_and_privacy(self):
-        from .agents.credit.conversation import intake
-        async def model(messages,**kwargs):
-            return {"content":'{"amount":5000,"term_months":12,"purpose":"business"}'}
-        result=await intake("Necesito S/ 5000 para mi negocio en 12 meses",{},ask=model)
-        self.assertTrue(result["ready"])
-        self.assertEqual(result["objective"]["purpose"],"business")
-        async def forbidden(*args,**kwargs): self.fail("Sensitive message reached model")
-        result=await intake("mi DNI es 12345678",{},ask=forbidden)
-        self.assertEqual(result["mode"],"privacy")
-        self.assertFalse(result["ready"])
 
-    async def test_intake_fallback_preserves_context(self):
-        from .agents.credit.conversation import intake
-        async def unavailable(*args,**kwargs): raise TimeoutError()
-        result=await intake("24 meses para un carro",{"amount":15000},ask=unavailable)
-        self.assertEqual(result["objective"],{"amount":15000,"term_months":24,"purpose":"vehicle"})
-        self.assertTrue(result["ready"])
 
     async def test_market_discovers_unknown_sources(self):
         from .agents.credit.market import discover_market
@@ -82,19 +65,6 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(results),1)
         self.assertEqual(results[0]["status"],"UNVERIFIED_LEAD")
 
-    async def test_general_credit_intent_requires_objective_or_explicit_flexibility(self):
-        from .agents.credit.conversation import intake
-        async def unavailable(*a,**kw): raise TimeoutError()
-        result=await intake("Necesito un préstamo",{},ask=unavailable)
-        self.assertFalse(result["ready"])
-        self.assertEqual(result["objective"],{})
-        result=await intake("S/ 1000",{},ask=unavailable)
-        self.assertFalse(result["ready"])
-        result=await intake("12 meses",result["objective"],ask=unavailable)
-        self.assertTrue(result["ready"])
-        self.assertEqual(result["objective"],{"amount":1000,"term_months":12})
-        result=await intake("Busco un préstamo sin monto definido",{},ask=unavailable)
-        self.assertTrue(result["ready"])
 
     async def test_market_stops_on_saturation_not_entity_count(self):
         from .agents.credit.market import research_market
@@ -155,10 +125,7 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         compare({"results":[item]},4000,None)
         self.assertIsNone(range_evidence(item,4000))
 
-    async def test_directory_exact_domain_and_grounded_followup(self):
+    async def test_directory_exact_domain(self):
         from .agents.credit.directory import identity
-        from .agents.credit.followup import answer
         self.assertEqual(identity("https://www.viabcp.com/creditos")["name"],"BCP")
         self.assertIsNone(identity("https://viabcp.com.fake.example"))
-        self.assertIn("No podemos confirmar",answer({"result":{"results":[]}},"¿Me aprueban?"))
-        self.assertIn("No hay tasas",answer({"result":{"results":[]}},"¿Qué tasas hay?"))

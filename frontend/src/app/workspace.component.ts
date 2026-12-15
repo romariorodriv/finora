@@ -1,14 +1,12 @@
+import { CreditHistoryComponent, CreditTask } from './agents/credit-history.component';
 import {ApplicationsComponent} from './agents/applications.component';
-import { BrainComponent } from './brain/brain.component';
-import { BrainState } from './brain/brain-state.service';
-import { Task } from './brain/brain-api.service';
 import { Meta } from '@angular/platform-browser';
 import { CreditAgentComponent } from './agents/credit-agent.component';
 import { Router, RouterOutlet, NavigationEnd } from '@angular/router';
 import { IconComponent } from './shared/icon.component';
 import { FocusTrapDirective } from './shared/focus-trap.directive';
 import { CommonModule } from '@angular/common';
-import { Component, HostListener, Input, OnInit, OnDestroy, output, ViewChild } from '@angular/core';
+import { Component, HostListener, Input, OnInit, OnDestroy, output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { finalize, Subscription, timer } from 'rxjs';
 import { ApiService } from './core/services/api.service';
@@ -34,13 +32,12 @@ import {
 
 @Component({
   selector: 'app-workspace',
-  providers: [BrainState],
-  imports: [ApplicationsComponent, BrainComponent, CommonModule, FormsModule, IconComponent, FocusTrapDirective, RouterOutlet, CreditAgentComponent],
+  imports: [ApplicationsComponent, CreditHistoryComponent, CommonModule, FormsModule, IconComponent, FocusTrapDirective, RouterOutlet, CreditAgentComponent],
   templateUrl: './workspace.component.html',
-  styleUrls: ['./dashboard/dashboard.styles.css', './app.component.css', './agents/agent-workspace.styles.css', './dashboard/dashboard-theme.css', './brain/shell.css']
+  styleUrls: ['./dashboard/dashboard.styles.css', './app.component.css', './agents/agent-workspace.styles.css', './dashboard/dashboard-theme.css', './agents/product-shell.css']
 })
 export class WorkspaceComponent implements OnInit, OnDestroy {
-  view: 'dashboard' | 'movements' | 'import' | 'feedback' | 'admin' | 'credit' | 'debt' | 'agents' | 'ai' | 'activity' | 'goals' | 'privacy' = 'dashboard';
+  view: 'dashboard' | 'movements' | 'import' | 'feedback' | 'admin' | 'credit' | 'activity' | 'privacy' = 'dashboard';
   dashboardLoading = false;
   dashboardError = '';
   transactionsLoading = false;
@@ -56,7 +53,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   // Temporary frontend rollout gate; backend availability is still required when enabled.
   readonly gmailRolloutEnabled = false;
   // Keep unfinished products in the codebase but out of the current Credit-only release.
-  readonly otherProductsEnabled = true;
+  readonly otherProductsEnabled = false;
   get gmailEnabled(): boolean { return this.gmailRolloutEnabled && !!this.gmail && this.gmail.status !== 'DISABLED'; }
   gmailConsentOpen = false;
   gmailConsentLoading = false;
@@ -103,7 +100,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   @Input() gmailResult: string | null = null;
   readonly signedOut = output<void>();
 
-  constructor(public brain: BrainState, private meta: Meta, public readonly auth: AuthService, private readonly api: ApiService, private readonly router: Router) {
+  constructor(private meta: Meta, public readonly auth: AuthService, private readonly api: ApiService, private readonly router: Router) {
     this.routeSubscription = router.events.subscribe(event => {
       if (event instanceof NavigationEnd) this.syncAdminView(event.urlAfterRedirects);
     });
@@ -113,7 +110,6 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.robots = this.meta.getTag('name=robots')?.content;
     this.meta.updateTag({name:'robots',content:'noindex,nofollow'});
-    if (this.auth.user) this.brain.init(this.auth.user.userId);
     this.syncAdminView(this.router.url === '/' ? location.pathname : this.router.url);
     this.onboardingRequested = this.googleConnected;
     this.autoOpenSummary = this.gmailResult === 'connected';
@@ -147,69 +143,20 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
 
   openAdmin(): void { void this.router.navigateByUrl('/admin'); }
 
-  @ViewChild(CreditAgentComponent) creditAgent?: CreditAgentComponent;
-  panelOpen = false;
-  closeCredit() { this.panelOpen = false; this.brain.clearFocus(); }
-  private revealCredit() {
-    this.panelOpen = true;
-    setTimeout(() => {
-      const panel = document.getElementById('credit-results-panel');
-      if (panel && this.panelOpen && this.brain.focusedTask) {
-        panel.focus({preventScroll:true});
-        if (window.matchMedia('(max-width: 1100px)').matches) panel.scrollIntoView({block:'start'});
-      }
-    });
-  }
-  startCredit() { this.go('dashboard'); this.brain.startCredit(); setTimeout(() => document.getElementById('goal-entry')?.focus()); }
-  @HostListener('document:visibilitychange')
-  refreshBrain() {
-    if (!document.hidden) this.brain.refresh(this.brain.page);
-  }
+  creditOpened = false;
+  selectedTask?: CreditTask;
+  startCredit() { this.go('credit'); }
 
-  newChat() {
-    this.closeCredit();
-    this.go('dashboard');
-    this.brain.reset();
-    setTimeout(() => document.getElementById('goal-entry')?.focus());
-  }
-
-  showCredit(task: Task) {
-    const agent = this.creditAgent;
-    if (!agent || agent.busy || agent.chatting || agent.finishing || agent.pilotBusy) {
-      this.showToast('Espera a que termine la operación actual de Credit.');
-      return;
-    }
-    agent.reset();
-    agent.amount = task.objective.amount ?? null;
-    agent.term = task.objective.term_months ?? null;
-    const result = task.result as NonNullable<typeof agent.job>['result'];
-    // Never present a result for a different financial objective as this task.
-    if (result && ((result.requested_amount != null && result.requested_amount !== agent.amount)
-      || (result.requested_term_months != null && result.requested_term_months !== agent.term))) {
-      agent.error = 'El resultado no coincide con el monto o plazo de esta investigación. No se mostrarán alternativas incorrectas.';
-      this.go('dashboard');
-      this.brain.focusTask(task);
-      this.revealCredit();
-      return;
-    }
-    agent.job = {id: task.id.replaceAll('-', ''), state: task.status, result};
-    this.go('dashboard');
-    this.brain.focusTask(task);
-    this.revealCredit();
+  showCredit(task: CreditTask) {
+    this.selectedTask = task;
+    this.go('credit');
   }
 
   go(view: typeof this.view): void {
-    if (view === 'debt') return;
-    if (view === 'credit') { this.startCredit(); return; }
-    if (view !== 'dashboard') this.closeCredit();
+    if (view === 'credit') this.creditOpened = true;
     if (view === 'import' && !this.gmailEnabled) return;
-    if (!this.otherProductsEnabled && (view === 'movements' || view === 'agents' || view === 'ai' || view === 'goals')) view = 'dashboard';
+    if (!this.otherProductsEnabled && view === 'movements') view = 'dashboard';
     if (this.router.url.startsWith('/admin')) void this.router.navigateByUrl('/');
-    if (view === 'ai') view = 'dashboard';
-    if (view === 'activity' || view === 'dashboard') {
-      this.brain.agent = this.brain.status = '';
-      this.brain.refresh();
-    }
     this.view = view;
     window.scrollTo(0, 0);
     if (view === 'movements') {

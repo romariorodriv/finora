@@ -88,16 +88,14 @@ describe('Public Sarela landing and access flow', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(root().querySelector('app-workspace .dashboard-view')).not.toBeNull();
-    click('.goal-options button:first-child');
-    // Template-driven ngModel writes to controls asynchronously.
+    expect(root().querySelector('app-workspace .product-home')).not.toBeNull();
+    click('.product-card button');
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(root().querySelectorAll('app-brain #goal-entry').length).toBe(1);
-    expect((root().querySelector('app-brain .agent-choice') as HTMLSelectElement).value).toBe('credit');
-    expect((root().querySelector('#goal-entry') as HTMLTextAreaElement).value).toBe('Necesito un préstamo');
-    expect(root().querySelector('.unified-results:not([hidden])')).toBeNull();
-    expect(root().querySelector('#credit-message')).toBeNull();
+    expect(root().querySelector('#credit-amount')).not.toBeNull();
+    expect(root().querySelector('#credit-term')).not.toBeNull();
+    expect(root().querySelector('app-brain')).toBeNull();
+    expect(root().querySelector('#goal-entry')).toBeNull();
     click('.sidebar-footer .logout');
     expect(root().querySelector('app-workspace')).toBeNull();
     expect(root().querySelector('app-landing')).not.toBeNull();

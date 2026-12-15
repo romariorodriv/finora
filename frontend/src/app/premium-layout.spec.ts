@@ -38,7 +38,7 @@ describe('Premium UI responsive layout in real browser viewports', () => {
             doc.head.appendChild(style);
           }
         };
-        for (const view of ['dashboard','movements','import','feedback'] as const) {
+        for (const view of ['dashboard','credit','movements','import','feedback'] as const) {
           workspace.go(view);fixture.detectChanges();await fixture.whenStable();copyStyles();
           await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
           expect(doc.documentElement.scrollWidth).withContext(`${view} at ${width}px`).toBeLessThanOrEqual(width+1);
@@ -49,7 +49,7 @@ describe('Premium UI responsive layout in real browser viewports', () => {
           expect(mobile.display).toBe(width<=900 ? 'grid' : 'none');
           if (width<=900) {
             const nav=doc.querySelector('.mobile-nav')!;
-            expect(nav.querySelectorAll('button').length).toBe(6);
+            expect(nav.querySelectorAll('button').length).toBe(7);
             expect(nav.textContent).toContain('Mis trabajos');
             expect(nav.textContent).not.toContain('Agentes');
             for (const button of Array.from(nav.querySelectorAll('button'))) expect(button.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);

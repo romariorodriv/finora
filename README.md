@@ -1,6 +1,6 @@
 # Sarela
 
-Plataforma financiera personal: movimientos, Gmail opcional y agentes especializados.
+Plataforma de agentes financieros especializados. El producto activo es Sarela Credit: objetivo estructurado, investigación y seguimiento de trabajos.
 
 ## Repositorio
 - `frontend/`: Angular, dashboard, movimientos, Gmail, administración, landing/SEO y espacio de agentes.
@@ -44,17 +44,8 @@ La documentación describe el código, no certifica el estado de producción. El
 - [Ruta de aprendizaje](docs/APRENDIZAJE.md)
 - [Marcha blanca](docs/MARCHA_BLANCA.md)
 
-## Hoja de ruta de Sarela
+## Dirección del producto
 
-La entrega H5 a H8.1 amplía Brain, limita el acceso público a Credit y prueba solicitudes locales con consentimiento. Consulta [estado y límites](REPORTE_HITO_8_1_ACTION_ENGINE.md) y [operación](DESPLIEGUE_SARELA_H5_H8_1.md). Antes de habilitar canales reales quedan la evaluación de seguridad, revisión legal y aprobación de cada proveedor. H8.2 incorporará recuperación de respuestas verificables. La investigación comercial con 1,000 personas queda pendiente.
+El usuario abre Sarela Credit, indica monto, plazo y destino; la interfaz crea una tarea directamente con `POST /api/v1/agents/credit/jobs`. Mis trabajos recupera las tareas del usuario desde `GET /api/v1/agents/tasks`. No hay chat ni orquestador conversacional.
 
-## Estabilización 8.1.1 · entrega local
-
-La [entrega de estabilización](REPORTE_HITO_8_1_1_ESTABILIZACION.md) incluye contexto persistente, consultas fundamentadas y recuperación tras reintentos. Aplicar V2_17 después de V2_16 en una base autorizada antes de iniciar esta revisión con JPA validate. Mantener SARELA_INTERNAL_DEBT=false y SARELA_ACTION_MODE=DISABLED. La simulación con receptor local es exclusiva de QA.
-
-- [Diagnóstico y límites de atribución](DIAGNOSTICO_HITO_8_1_1.md)
-- [Resultados, criterios y capturas](RESULTADOS_QA_HITO_8_1_1.md)
-- [Guía de auditoría y evaluación presupuestada](GUIA_AUDITORIA_HITO_8_1_1.md)
-- [Despliegue, diagnóstico y recuperación](DESPLIEGUE_HITO_8_1_1.md)
-
-La evaluación del modelo real y la auditoría independiente de producción siguen pendientes.
+El motor de investigación, navegación pública, cola durable, controles de consentimiento y seguimiento se conservan. Las postulaciones reales y la recuperación automatizada de respuestas aún no están habilitadas. La simulación local es exclusivamente de QA. Las migraciones históricas se conservan; esta revisión no elimina datos en producción. Los módulos anteriores de finanzas/Gmail quedan fuera de la navegación de este producto.

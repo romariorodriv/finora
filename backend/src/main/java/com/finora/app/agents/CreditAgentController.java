@@ -87,14 +87,6 @@ public class CreditAgentController {
       return ResponseEntity.status(502).build();
     }
   }
-  public record ChatRequest(@NotBlank @Size(max=500) String message, Map<String,Object> objective) {}
-  @PostMapping("/chat")
-  public ResponseEntity<?> chat(Authentication auth,@Valid @RequestBody ChatRequest body) { return proxy(auth,"/chat",HttpMethod.POST,body); }
-  public record Followup(@NotBlank @Size(max=500) String message) {}
-  @PostMapping("/jobs/{id}/ask")
-  public ResponseEntity<?> ask(Authentication auth,@PathVariable String id,@Valid @RequestBody Followup body) {
-    return artifact(auth, id, "/ask", body);
-  }
   public record Profile(@NotNull @DecimalMin("0.01") @DecimalMax("1000000") java.math.BigDecimal income,
       @NotNull @DecimalMin("0") @DecimalMax("1000000") java.math.BigDecimal expenses,
       @NotNull @DecimalMin("0") @DecimalMax("1000000") java.math.BigDecimal debts,

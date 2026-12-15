@@ -4,13 +4,10 @@ from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 from .agents.credit.discovery import discover
 from .runtime import orchestrator
-from .core.brain import Intake, Decision, interpret
 from .core.tasks import finish_summary
 from .core.worker import start_workers
 from .agents.credit.profile import FinancialProfile
 from .agents.credit.affordability import estimate
-from .agents.credit.conversation import intake
-import time
 import asyncio
 import logging
 from contextlib import asynccontextmanager
@@ -95,77 +92,6 @@ async def summary(request: SummaryRequest, x_sarela_agent_key: str = Header(defa
                               body.amount, body.consent, body.term_months)
     except ValueError:
         raise HTTPException(400,"Invalid state or consent")
-
-# Bounded, per-process intake quota. No conversation text is persisted.
-_chat_limits = {}
-def positive(name, default):
-    return max(1, int(os.getenv(name, str(default))))
-
-
-_chat_slots = asyncio.Semaphore(positive("SARELA_CHAT_CONCURRENCY", 4))
-_busy_owners = set()
-
-
-async def limited(owner, channel, handler, *args):
-    reserve_slot(owner, channel)
-    _busy_owners.add(owner)
-    try:
-        async with _chat_slots:
-            return await handler(*args)
-    finally:
-        _busy_owners.discard(owner)
-
-
-class ChatRequest(BaseModel):
-    message: str = Field(min_length=1, max_length=500)
-    objective: dict = Field(default_factory=dict)
-
-@app.post("/internal/v1/credit/chat")
-async def chat(body: ChatRequest, x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
-    authorized(x_sarela_agent_key)
-    return await limited(x_sarela_owner, "credit", intake, body.message, body.objective)
-
-
-@app.post("/internal/v1/brain", response_model=Decision)
-async def brain(body: Intake, x_sarela_agent_key: str = Header(default=""), x_sarela_owner: str = Header(default="")):
-    authorized(x_sarela_agent_key)
-    decision = await limited(x_sarela_owner, "brain", interpret, body, orchestrator)
-    if decision.provider_error:
-        raise HTTPException(502, "Invalid provider response")
-    return decision
-
-
-def reserve_slot(owner, channel="brain"):
-    if not owner:
-        raise HTTPException(400, "Owner required")
-    now = time.monotonic()
-    for key, (started, _) in list(_chat_limits.items()):
-        if now - started >= 60:
-            del _chat_limits[key]
-    key = (owner, channel)
-    started, count = _chat_limits.get(key, (now, 0))
-    limit = positive("SARELA_BRAIN_RPM", 30) if channel == "brain" else positive("SARELA_CREDIT_CHAT_RPM", 12)
-    if count >= limit:
-        raise HTTPException(429, "Chat quota", headers={"Retry-After": str(max(1, int(61 - (now - started))))})
-    if owner in _busy_owners or _chat_slots.locked() or key not in _chat_limits and len(_chat_limits) >= 4096:
-        raise HTTPException(429, "Chat capacity", headers={"Retry-After": "2"})
-    _chat_limits[key] = (started, count + 1)
-
-
-class Followup(BaseModel):
-    message: str = Field(min_length=1,max_length=500)
-
-class FollowupRequest(BaseModel):
-    job: CreditJob
-    input: Followup
-
-@app.post("/internal/v1/credit/ask")
-async def ask_credit(request: FollowupRequest, x_sarela_agent_key: str = Header(default=""),
-                     x_sarela_owner: str = Header(default="")):
-    authorized(x_sarela_agent_key)
-    reserve_slot(x_sarela_owner, "credit")
-    from .agents.credit.followup import answer
-    return {"reply": answer(request.job.completed(), request.input.message)}
 
 class PilotSnapshot(BaseModel):
     profile: FinancialProfile
