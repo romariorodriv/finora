@@ -1,6 +1,6 @@
 import { matchesPublishedRange } from './credit-range';
 import {ApplicationsComponent} from './applications.component';
-import { Component, OnDestroy } from '@angular/core';
+import { Component, Input, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
@@ -48,6 +48,7 @@ interface Message {role:'agent'|'user';text:string;}
  templateUrl:'./credit-agent.component.html',styleUrls:['./credit-agent.component.css']
 })
 export class CreditAgentComponent implements OnDestroy {
+ @Input() resultsOnly = false;
  job?:Job;busy=false;finishing=false;error='';amount:number|null=null;term:number|null=null;consent=false;
  purpose='personal';
  draft=''; chatting=false; natural=true; intakeReady=false; objective:Record<string,unknown>={};
