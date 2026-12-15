@@ -1,10 +1,11 @@
 """Only compare explicit public ranges, never combine independent product statements."""
 import re
+from .evidence import relevant_statement
 from decimal import Decimal, InvalidOperation
 
 MONEY = r"(?:S/\s*\.?\s*|PEN\s*)"
 NUM = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?"
-AMOUNT = re.compile(r"\bdesde\s+"+MONEY+"("+NUM+r")\s+hasta\s+"+MONEY+"("+NUM+r")(?![\d.,])",re.I)
+AMOUNT = re.compile(r"\b(?:desde\s+|(?:montos?\s+)?de\s+)"+MONEY+"("+NUM+r")\s+(?:hasta|a)\s+"+MONEY+"("+NUM+r")(?![\d.,])",re.I)
 TERM = re.compile(r"\b(?:de|desde|entre)\s+(\d{1,3})\s+(?:a|hasta|y)\s+(\d{1,3})\s+meses\b",re.I)
 
 REFERENCE = re.compile(r"ejemplo|referencial|ilustrativ|simulaci[oó]n|representativ", re.I)
@@ -24,7 +25,7 @@ def compare(result, amount, term):
                     continue
                 pattern=AMOUNT if kind=="amount" else TERM
                 text=evidence.get("text","")
-                if REFERENCE.search(text):
+                if REFERENCE.search(text) or not relevant_statement(text):
                     continue
                 if kind == "term" and term:
                     # Even the shortest calendar month has 28 days. Never infer a positive match from days.
@@ -83,7 +84,7 @@ def range_evidence(item, amount):
     if amount is None or item.get("public_comparison",{}).get("amount")!="WITHIN_TEXT_RANGE": return None
     for e in item.get("public_evidence",[]):
         if e.get("kind")!="amount" or not e.get("source"): continue
-        if REFERENCE.search(e.get("text","")): continue
+        if REFERENCE.search(e.get("text","")) or not relevant_statement(e.get("text","")): continue
         matches=list(AMOUNT.finditer(e.get("text","")))
         if len(matches)!=1: continue
         low,high=(Decimal(x.replace(",","")) for x in matches[0].groups())
