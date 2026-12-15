@@ -53,6 +53,53 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(ask.call_args.args[0][1]["content"], "Me interesa ahorrar")
             ask.assert_awaited_once()
 
+    @patch("agent_service.core.llm.configured", return_value=True)
+    async def test_strict_provider_contract(self, _):
+        import json
+        from agent_service.core.brain import semantic, suggestion_format
+        good = {"operation": "GENERAL", "agent": None, "reply": "Organiza un fondo."}
+        with patch("agent_service.core.llm.ask", return_value={"content": json.dumps(good), "_finish_reason": "stop"}) as ask:
+            plan = await semantic("¿Cómo ahorro?", {"credit": "Investiga"}, [], None)
+            self.assertEqual(plan.operation, "GENERAL")
+            self.assertEqual(plan.reply, good["reply"])
+            schema = ask.call_args.kwargs["response_format"]["json_schema"]
+            self.assertTrue(schema["strict"])
+            self.assertFalse(schema["schema"]["additionalProperties"])
+            self.assertEqual(set(schema["schema"]["required"]), set(good))
+            self.assertNotIn("CREATE", schema["schema"]["properties"]["operation"]["enum"])
+            self.assertEqual(schema["schema"]["properties"]["agent"]["anyOf"][0]["enum"], ["credit"])
+            self.assertEqual(suggestion_format({})["json_schema"]["schema"]["properties"]["agent"], {"type": "null"})
+
+        invalid = [
+            {"content": json.dumps({k: v for k, v in good.items() if k != "agent"})},
+            {"content": json.dumps({**good, "extra": True})},
+            {"content": json.dumps({**good, "operation": "CREATE"})},
+            {"content": json.dumps({**good, "agent": "debt"})},
+            {"content": json.dumps(good), "_finish_reason": "length"},
+            {"content": None, "refusal": "refused"},
+            {"content": "{", "_finish_reason": "stop"},
+        ]
+        for response in invalid:
+            with self.subTest(response=response):
+                with patch("agent_service.core.llm.ask", return_value=response):
+                    plan = await semantic("¿Cómo ahorro?", {"credit": "Investiga"}, [], None)
+                    self.assertEqual(plan.operation, "CLARIFY")
+                    self.assertTrue(plan.provider_error)
+
+    @patch("agent_service.core.llm.configured", return_value=True)
+    async def test_failed_turn_not_reused_as_context(self, _):
+        from agent_service.core.brain import Exchange, semantic
+        history = [
+            Exchange(message="Tengo ingresos variables", reply="Organiza un fondo."),
+            Exchange(message="Pregunta fallida", reply="El proveedor devolvió una respuesta inválida. Inténtalo nuevamente."),
+        ]
+        with patch("agent_service.core.llm.ask", return_value={"content":
+                '{"operation":"GENERAL","agent":null,"reply":"Usa el fondo."}'}) as ask:
+            plan = await semantic("¿Y en febrero?", {}, history, None)
+            self.assertEqual(plan.operation, "GENERAL")
+            self.assertNotIn("Pregunta fallida", str(ask.call_args.args[0]))
+            self.assertIn("Tengo ingresos variables", str(ask.call_args.args[0]))
+
     async def test_amount_and_term_without_credit_keyword(self):
         plan = await interpret(Intake(message="Necesito 5000 soles en 12 meses"), orchestrator)
         self.assertEqual((plan.operation, plan.agent, plan.amount, plan.term), ("CREATE", "credit", 5000, 12))
