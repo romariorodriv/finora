@@ -20,7 +20,8 @@ def complete(messages, *, model=None, timeout=7, **options):
     with urllib.request.urlopen(request,timeout=timeout) as response:
         data = json.loads(response.read(2_000_001))
     message = data["choices"][0]["message"]
-    return {**message, "_usage": provider_usage(data), "_model": data.get("model", payload["model"])}
+    return {**message, "_finish_reason": data["choices"][0].get("finish_reason"),
+            "_usage": provider_usage(data), "_model": data.get("model", payload["model"])}
 
 async def ask(messages, *, timeout=7, **options):
     return await asyncio.wait_for(asyncio.to_thread(complete,messages,timeout=timeout,**options),timeout=timeout+1)
