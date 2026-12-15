@@ -12,6 +12,7 @@ from .classification import summarize, candidates, EVALUATION_FORMS, FORM_TYPES
 from .comparison import summarize_amounts, compare, range_evidence
 from .directory import identity, ENTITIES
 from .evidence import extract_evidence
+from .eligibility import annotate
 from .market import plan_candidates, research_market
 from ...core.budget import investigation_seconds, market_seconds, search_budget
 from ...core.guardrails import public_citation, target
@@ -48,7 +49,7 @@ async def inspect(url, objective, *, engine=None):
     result.update(bank=domain.removeprefix("www."), observed_at=datetime.now(timezone.utc).isoformat())
     scan = await (engine or shared_browser()).explore(
         url, {key: value for key, value in objective.items() if key in {"amount", "term_months", "purpose"}},
-        instructions="Find public Peruvian credit product conditions and publicly visible form requirements.",
+        instructions="Find public Peruvian credit product conditions and publicly visible form requirements. Follow safe public product and requirements links; inspect visible evaluation forms before finishing when available. Never enter data or submit. Distinguish lender product pages from comparison articles.",
         model=os.getenv("SARELA_CREDIT_MODEL"),
         form_types=FORM_TYPES,
     )
@@ -117,7 +118,7 @@ async def _run_discovery(progress, objective, usage, research=None):
             replay["completion"] = "PARTIAL"
             if not any(evidence_found(item) for item in fresh):
                 replay["mode"] = "unavailable"
-        return {**replay, "research_usage": usage.snapshot()}
+        return annotate({**replay, "research_usage": usage.snapshot()}, objective.get("amount"), objective.get("term_months"))
     saved = saved or {}
     leads = saved.get("leads", [])
     market = saved.get("market")
@@ -217,6 +218,7 @@ async def _run_discovery(progress, objective, usage, research=None):
                 "navigation_errors": sum(len(report["errors"]) for report in reports),
                 "stop_reason": stop_reason,
             },
+            "requested_amount": objective.get("amount"),
             "requested_term_months": objective.get("term_months"),
             "amount_summary": summarize_amounts(available, objective.get("amount")),
             "candidate_requirements": sorted({field for item in available if item["status"] != "ERROR" for field in candidates(item)}),
@@ -229,7 +231,7 @@ async def _run_discovery(progress, objective, usage, research=None):
         }, objective.get("amount"), objective.get("term_months"))
         for item in result["results"]:
             item["matched_range"] = range_evidence(item, objective.get("amount"))
-        return result
+        return annotate(result, objective.get("amount"), objective.get("term_months"))
 
     def publish():
         callback = getattr(progress, "publish", None)
@@ -335,10 +337,8 @@ async def _run_discovery(progress, objective, usage, research=None):
                 for _, url in entries[1:limit]:
                     item = public_facts.get(url)
                     # A cached amount alone cannot answer a term-specific comparison.
-                    if objective.get("term_months") and item:
-                        kinds = {e["kind"] for e in item["public_evidence"]}
-                        if not {"term", "rate", "requirement"}.issubset(kinds):
-                            continue
+                    if item and (not item.get("observed_forms") or objective.get("term_months") and not {"term", "rate", "requirement"}.issubset({e["kind"] for e in item["public_evidence"]})):
+                        continue
                     if item and fresh_public_item(item) and len(results) < 2:
                         results.append(deepcopy(item))
             else:
