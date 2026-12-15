@@ -159,4 +159,36 @@ describe('Sarela Brain workspace', () => {
     expect(state.draft).toBe('');
     expect(sessionStorage.getItem('sarela:chat:qa')).toBe(next);
   });
+  it('routes a manually selected specialist through the central chat', () => {
+    start();
+    state.chooseAgent('credit');
+    state.draft='Necesito 5000 soles';
+    state.send();
+    http.expectOne(chats).flush({id});
+    const post=http.expectOne(base+'/brain/chat');
+    expect(post.request.body.message).toBe('Sarela Credit: Necesito 5000 soles');
+    post.flush({...post.request.body,reply:'¿En cuántos meses?',operation:'CLARIFY',agent:'credit',taskIds:[]});
+    http.expectOne(chats+'?page=0').flush([]);
+    http.expectOne(tasks+'?page=0').flush([]);
+    expect(state.selectedAgent).toBe('auto');
+    expect(state.draft).toBe('');
+  });
+
+  it('sends questions about an open result with the exact task ID', () => {
+    start();
+    state.current=id;
+    state.focusTask({...card,status:'COMPLETED',createdAt:'',updatedAt:'',resumable:false} as any);
+    state.draft='¿Qué requisitos me faltan?';
+    state.send();
+    const post=http.expectOne(base+'/brain/chat');
+    expect(post.request.body.taskId).toBe(id);
+    expect(post.request.body.message).toBe('¿Qué requisitos me faltan?');
+    post.flush({...post.request.body,reply:'Falta verificar requisitos.',operation:'RESULT',agent:'credit',taskIds:[]});
+    http.expectOne(chats+'?page=0').flush([]);
+    http.expectOne(tasks+'?page=0').flush([]);
+    expect(state.draft).toBe('');
+    state.clearFocus();
+    expect(state.focusedTask).toBe('');
+  });
+
 });
