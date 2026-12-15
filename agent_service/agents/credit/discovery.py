@@ -337,8 +337,10 @@ async def _run_discovery(progress, objective, usage, research=None):
                 for _, url in entries[1:limit]:
                     item = public_facts.get(url)
                     # A cached amount alone cannot answer a term-specific comparison.
-                    if item and (not item.get("observed_forms") or objective.get("term_months") and not {"term", "rate", "requirement"}.issubset({e["kind"] for e in item["public_evidence"]})):
-                        continue
+                    if objective.get("term_months") and item:
+                        kinds = {e["kind"] for e in item["public_evidence"]}
+                        if not {"term", "rate", "requirement"}.issubset(kinds):
+                            continue
                     if item and fresh_public_item(item) and len(results) < 2:
                         results.append(deepcopy(item))
             else:
