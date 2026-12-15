@@ -23,9 +23,9 @@ def clean_objective(value):
     return result
 
 def question(objective):
-    if "amount" not in objective: return "Buscaré alternativas generales de crédito en Perú, con distintos montos y plazos."
-    if "term_months" not in objective: return "Buscaré alternativas para tu monto con diferentes plazos."
-    if "purpose" not in objective: return "Buscaré alternativas de crédito para tu monto, sin limitarme a una finalidad."
+    if "amount" not in objective: return "¿Cuánto dinero necesitas? Si aún no lo sabes, puedes pedir una búsqueda general."
+    if "term_months" not in objective: return "¿En cuántos meses deseas devolverlo? Así podré comparar monto y plazo. Si no lo sabes, puedo buscar distintos plazos."
+    if "purpose" not in objective: return "Investigaré opciones para tu monto y plazo, incluidos sus requisitos y formularios públicos. No enviaré solicitudes."
     return ("Entiendo: necesitas S/ {:,.2f} para {} a {} meses. "
             "Investigaré información pública con ese objetivo. No enviaré solicitudes ni datos a las entidades.").format(
                 objective["amount"], LABELS[objective["purpose"]], objective["term_months"])
@@ -71,4 +71,8 @@ async def intake(message, previous, *, ask=None):
     if mode in ("timeout", "provider_error"):
         warning = "El proveedor agotó el tiempo." if mode == "timeout" else "Falló el proveedor."
         reply = warning + " Usé la interpretación local. " + reply
-    return {"objective": objective, "ready": intent, "reply": reply, "mode": mode}
+    flexible = bool(re.search(r"no s[eé] (?:cu[aá]nto|el plazo)|sin (?:monto|plazo) definido|b[uú]squeda general|distintos plazos|cualquier plazo", message, re.I))
+    ready = intent and (flexible or objective.get("purpose") == "card" or ("amount" in objective and "term_months" in objective))
+    if flexible and intent:
+        reply = "Buscaré información pública con los datos disponibles. Las condiciones faltantes quedarán por confirmar. No enviaré solicitudes."
+    return {"objective": objective, "ready": ready, "reply": reply, "mode": mode}
