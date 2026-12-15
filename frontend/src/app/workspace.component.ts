@@ -150,6 +150,16 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   @ViewChild(CreditAgentComponent) creditAgent?: CreditAgentComponent;
   panelOpen = false;
   closeCredit() { this.panelOpen = false; this.brain.clearFocus(); }
+  private revealCredit() {
+    this.panelOpen = true;
+    setTimeout(() => {
+      const panel = document.getElementById('credit-results-panel');
+      if (panel && this.panelOpen && this.brain.focusedTask) {
+        panel.focus({preventScroll:true});
+        if (window.matchMedia('(max-width: 1100px)').matches) panel.scrollIntoView({block:'start'});
+      }
+    });
+  }
   startCredit() { this.go('dashboard'); this.brain.startCredit(); setTimeout(() => document.getElementById('goal-entry')?.focus()); }
   @HostListener('document:visibilitychange')
   refreshBrain() {
@@ -178,14 +188,14 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
       || (result.requested_term_months != null && result.requested_term_months !== agent.term))) {
       agent.error = 'El resultado no coincide con el monto o plazo de esta investigación. No se mostrarán alternativas incorrectas.';
       this.go('dashboard');
-      this.panelOpen = true;
       this.brain.focusTask(task);
+      this.revealCredit();
       return;
     }
     agent.job = {id: task.id.replaceAll('-', ''), state: task.status, result};
     this.go('dashboard');
-    this.panelOpen = true;
     this.brain.focusTask(task);
+    this.revealCredit();
   }
 
   go(view: typeof this.view): void {
