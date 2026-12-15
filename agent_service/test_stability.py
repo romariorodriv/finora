@@ -104,3 +104,38 @@ class Stability(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(HTTPException) as caught:
                     await ask("¿Cómo empiezo a ahorrar?")
                 self.assertEqual(caught.exception.status_code, status)
+
+    async def test_compact_rate_and_example(self):
+        for label in ["TEA 2%", "TCEA 12%"]:
+            self.assertEqual(extract_evidence(label, "https://example.org")[0]["text"], label)
+        self.assertEqual(extract_evidence("TCEA", "https://example.org"), [])
+        example = await interpret(Intake(message="Ilustra lo anterior", history=[
+            dict(message="¿Qué es la inflación?", reply="Una explicación distinta")]), orchestrator)
+        self.assertIn("105", example.reply)
+
+    @patch.dict(os.environ, {"EVAL_INPUT_USD_M": "0.40", "EVAL_OUTPUT_USD_M": "1.60",
+                             "EVAL_MAX_TOKENS": "4000", "EVAL_MAX_CALLS": "1", "EVAL_MAX_USD": "0.01"})
+    async def test_evaluation_budget_blocks_before_transport(self):
+        from .evaluate_brain import Budget
+        with patch("agent_service.core.llm.ask", return_value={"_usage": {
+                "input_tokens": 12, "output_tokens": 3, "total_tokens": 15}}) as transport:
+            budget = Budget()
+            await budget.ask([], max_tokens=10)
+            self.assertEqual(budget.tokens, 15)
+            with self.assertRaises(RuntimeError):
+                await budget.ask([], max_tokens=10)
+            with self.assertRaises(RuntimeError):
+                await Budget().ask([], max_tokens=4000)
+            with patch.dict(os.environ, {"EVAL_MAX_USD": "0.000001"}):
+                with self.assertRaises(RuntimeError):
+                    await Budget().ask([], max_tokens=10)
+            transport.assert_awaited_once()
+
+    @patch("agent_service.core.llm.configured", return_value=True)
+    async def test_invalid_model_output_does_not_become_a_turn(self, _):
+        from .main import brain
+        with patch.dict(os.environ, {"SARELA_AGENT_INTERNAL_KEY": "local-test"}), patch(
+                "agent_service.core.llm.ask", return_value={"content": "invalid"}):
+            with self.assertRaises(HTTPException) as caught:
+                await brain(Intake(message="¿Cómo armo un presupuesto?"), "local-test", "qa-invalid")
+            self.assertEqual(caught.exception.status_code, 502)

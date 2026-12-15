@@ -50,7 +50,9 @@ class BrainActions {
                 task.objective.hasNonNull("amount") ? task.objective.path("amount").decimalValue() : null,
                 task.objective.hasNonNull("term_months") ? task.objective.path("term_months").asInt() : null,
                 task.result == null ? 0 : task.result.path("results").size(), styles,
-                task.objective.path("purpose").asText(null), task.objective.path("currency").asText("PEN"),
+                draft == null && task.id.equals(chat.creditTask) && chat.draftPurpose != null
+                        ? chat.draftPurpose : task.objective.path("purpose").asText(null),
+                task.objective.path("currency").asText("PEN"),
                 draft, CreditContext.from(task.result), task.id);
     }
 
@@ -58,16 +60,16 @@ class BrainActions {
         var agent = plan.agent();
         if (!queue.enabled(agent)) return new Answer(UNSUPPORTED, null, "Ese agente no está disponible.");
         return switch (plan.operation()) {
-            case EVIDENCE -> {
+            case PURPOSE, EVIDENCE -> {
                 if (context.source() == null || plan.reply() == null || owned(auth, context.source(), "credit").memoryExcluded)
                     throw AgentTaskService.notFound();
-                yield new Answer(RESULT, "credit", plan.reply(), context.source());
+                yield new Answer(plan.operation() == PURPOSE ? PURPOSE : RESULT, "credit", plan.reply(), context.source());
             }
             case GENERAL -> new Answer(GENERAL, null, plan.reply() == null ? "¡Hola! Estoy aquí para ayudarte. ¿Qué tienes en mente?" : plan.reply());
             case UNSUPPORTED -> new Answer(UNSUPPORTED, null,
                     "Solo puedo investigar información pública. No realizo trámites, pagos ni seguimiento externo.");
             case CLARIFY -> plan.reply() == null ? clarify(agent) : new Answer(CLARIFY, agent, plan.reply());
-            case CREATE -> create(auth, input, plan, null);
+            case CREATE -> create(auth, input, plan, null, null);
             case LIST, CANCEL, STATUS -> activity(auth, input, plan, last);
             case RESULT, CONTINUE, CHANGE -> recall(auth, input, plan, last, context);
         };
@@ -153,10 +155,10 @@ class BrainActions {
             return new Answer(RESULT, task.agentType, reply, id);
         }
         if (!task.agentType.equals("credit")) return clarify("debt");
-        return create(auth, input, plan, task);
+        return create(auth, input, plan, task, task.id.equals(context.source()) ? context.purpose() : null);
     }
 
-    private Answer create(Authentication auth, BrainController.Chat input, Decision plan, AgentTask source) {
+    private Answer create(Authentication auth, BrainController.Chat input, Decision plan, AgentTask source, String purpose) {
         String agent = source == null ? plan.agent() : source.agentType;
         if (agent == null || source == null && plan.amount() == null) return clarify(agent);
         var objective = json.createObjectNode().put("research_only", true);
@@ -168,6 +170,7 @@ class BrainActions {
             }
             if (plan.amount() != null) objective.put("amount", plan.amount());
             if (plan.term() != null) objective.put("term_months", plan.term());
+            if (purpose != null) objective.put("purpose", purpose);
             if (plan.purpose() != null) objective.put("purpose", plan.purpose());
         } else if (agent.equals("debt")) {
             objective.putArray("debts").addObject().put("label", "Saldo declarado").put("balance", plan.amount());

@@ -15,7 +15,8 @@ interface Preference { scope:string; kind:string; value:string }
   selector:'app-applications', standalone:true, imports:[CommonModule],
   styles:[`
     article {background:#f8f9fa;color:#0c1a30;padding:1rem;border-radius:16px;margin-block:1rem;overflow-wrap:anywhere}
-    button {padding:.7rem 1rem;border-radius:12px;border:1px solid #ccd6d1;margin:.25rem;background:white;cursor:pointer}
+    button {scroll-margin-block:100px;min-height:44px;padding:.7rem 1rem;border-radius:12px;border:1px solid #ccd6d1;margin:.25rem;background:white;cursor:pointer}
+    article {scroll-margin-block:100px}
     .approve {background:#0c1a30;color:white}
     small {display:block;color:#5f6368;margin-block:.5rem}
   `],

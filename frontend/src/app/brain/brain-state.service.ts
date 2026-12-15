@@ -62,6 +62,10 @@ export class BrainState implements OnDestroy {
       });
   }
 
+  lastLink(id: string) {
+    return [...this.turns].reverse().find(turn => turn.taskIds.includes(id));
+  }
+
   reset() {
     if (this.sending || this.loading) return;
     this.current = this.error = this.draft = '';

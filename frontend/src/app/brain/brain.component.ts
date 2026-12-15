@@ -29,7 +29,9 @@ export class BrainComponent {
     if (this.thread && last !== this.lastRequest) {
       this.lastRequest = last;
       const log = this.thread.nativeElement;
-      log.scrollTop = log.scrollHeight;
+      const questions = log.querySelectorAll<HTMLElement>('.question');
+      const latest = questions.item(questions.length - 1);
+      if (latest) log.scrollTop += latest.getBoundingClientRect().top - log.getBoundingClientRect().top;
     }
   }
 

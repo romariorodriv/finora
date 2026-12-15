@@ -22,8 +22,10 @@
       <div class="question">{{turn.message}}</div>
       <div class="answer"><strong>sarela.</strong> {{turn.reply}}</div>
       @for (id of turn.taskIds; track id) {
+        @if (turn.operation === 'CLARIFY' || state.lastLink(id) === turn) {
         <app-task-card [id]="id" [linked]="true" [selection]="turn.operation==='CLARIFY' ? turn.message : ''"
           (action)="act($event,id)" (credit)="credit.emit($event)" />
+        }
       }
 
     }

@@ -14,7 +14,10 @@ def extract_evidence(text, source):
     seen = set()
     for raw in text[:60000].splitlines():
         line = " ".join(raw.split())
-        if not 12 <= len(line) <= 300 or not NUMBER.search(line) and not PATTERNS["requirement"].search(line):
+        # Compact rate labels (e.g. "TCEA 12%") still have a specific kind and numeric validation.
+        if len(line) > 300 or len(line) < 12 and not PATTERNS["rate"].search(line):
+            continue
+        if not NUMBER.search(line) and not PATTERNS["requirement"].search(line):
             continue
         for kind, pattern in PATTERNS.items():
             if (kind,line) in seen or sum(e["kind"]==kind for e in results)>=3 or not pattern.search(line):

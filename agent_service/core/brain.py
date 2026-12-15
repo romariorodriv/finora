@@ -10,9 +10,9 @@ from ..agents.credit.insights import insight
 
 from pydantic import BaseModel, ConfigDict, Field
 from . import llm
-from ..agents.credit.conversation import fallback
+from ..agents.credit.conversation import LABELS, fallback
 
-Operation = Literal["EVIDENCE", "GENERAL", "CREATE", "CLARIFY", "STATUS", "RESULT", "LIST",
+Operation = Literal["PURPOSE", "EVIDENCE", "GENERAL", "CREATE", "CLARIFY", "STATUS", "RESULT", "LIST",
                     "CONTINUE", "CANCEL", "CHANGE", "UNSUPPORTED"]
 
 
@@ -50,7 +50,7 @@ class Intake(BaseModel):
     context: Context | None = None
     message: str = Field(min_length=1, max_length=500)
     previous: str | None = None
-    history: list[Exchange] = Field(default_factory=list, max_length=4)
+    history: list[Exchange] = Field(default_factory=list, max_length=12)
 
 
 class Decision(BaseModel):
@@ -76,7 +76,7 @@ class Suggestion(BaseModel):
 
 
 async def semantic(message, agents, history, objective):
-    context = [{"role": role, "content": value[:500]} for turn in history
+    context = [{"role": role, "content": value[:500]} for turn in history[-4:]
                for role, value in (("user", turn.message), ("assistant", turn.reply))
                if not re.search(r"@|\d{8,}|https?://", value)]
     if not llm.configured():
@@ -111,6 +111,48 @@ async def semantic(message, agents, history, objective):
     return Decision(operation="CLARIFY", provider_error=True)
 
 
+# Small offline glossary. Topic selection comes from user turns, independent of assistant wording.
+GLOSSARY = {
+    "inflación": (r"\binflacion\b",
+                  "La inflación es el aumento general de los precios con el tiempo. Con el mismo dinero compras menos.",
+                  "Si una canasta de compras pasa de S/ 100 a S/ 105 en un año, su precio subió un 5 %."),
+    "TEA y TCEA": (r"\b(?:tea|tcea)\b",
+                   "La TEA mide el interés efectivo anual. La TCEA incluye además los cargos aplicables, como seguros y comisiones.",
+                   "Dos créditos con la misma TEA pueden tener distinta TCEA si uno cobra un seguro mayor."),
+    "inteligencia artificial": (r"\b(?:inteligencia artificial|ia)\b",
+                                "La inteligencia artificial permite que un sistema reconozca patrones en datos para hacer predicciones o generar contenido.",
+                                "Un filtro de correo puede aprender de mensajes anteriores para detectar spam."),
+}
+
+
+def explain(text, request):
+    def topics(message):
+        plain = "".join(c for c in unicodedata.normalize("NFD", message.lower()) if not unicodedata.combining(c))
+        return [name for name, (pattern, _, _) in GLOSSARY.items() if re.search(pattern, plain)]
+
+    if re.search(r"\b(?:que puedes hacer|capacidades|como (?:me )?puedes ayudar)\b", text):
+        return "Puedo explicar conceptos, investigar créditos y comparar condiciones con sus fuentes. No contrato préstamos."
+    history = list(dict.fromkeys(name for turn in request.history for name in topics(turn.message)))
+    if re.search(r"\b(?:resum\w*|sintetiz\w*|recapitul\w*)\b", text) and re.search(
+            r"convers|habla|vimos|tratado|chat|temas", text):
+        parts = [GLOSSARY[name][1] for name in history]
+        if request.context:
+            goal = request.context.draft or request.context
+            if goal.amount:
+                parts.append(f"Tu objetivo es {goal.currency or 'PEN'} {goal.amount:,.2f}"
+                             + (f" a {goal.term} meses" if goal.term else "")
+                             + (" para " + LABELS[goal.purpose] if goal.purpose in LABELS else "") + ".")
+        if parts:
+            return "Resumen de los temas recientes. " + " ".join(parts)
+    current = topics(text)
+    example = re.search(r"ejempl|ilustra", text)
+    if example and not current:
+        current = next((names for turn in reversed(request.history) if (names := topics(turn.message))), [])
+    if current:
+        _, meaning, illustration = GLOSSARY[current[-1]]
+        return illustration if example else meaning
+
+
 async def interpret(request, registry):
     agents = {name: registry.get(name).instructions for name in registry.names()
               if registry.get(name).available and registry.get(name).capabilities}
@@ -129,12 +171,13 @@ async def interpret(request, registry):
     evidence = insight(text, request.context)
     if evidence:
         return Decision(operation="EVIDENCE", agent="credit", reply=evidence)
-    if has(r"\b(tea|tcea)\b"):
-        return Decision(operation="GENERAL", reply="La TEA es la tasa efectiva anual de interés. La TCEA refleja el costo anual incluyendo cargos como seguros y comisiones aplicables. Si dos préstamos tienen la misma TEA, el que cobra más por seguro puede tener una TCEA mayor.")
-    if has(r"que es la inflacion"):
-        return Decision(operation="GENERAL", reply="La inflación es el aumento general de precios. Si la misma canasta pasa de S/ 100 a S/ 105 en un año, subió un 5 %. Con el mismo dinero compras menos.")
+    explanation = explain(text, request)
+    if explanation:
+        return Decision(operation="GENERAL", reply=explanation)
     if has("celular") and has("endeudar|cuotas|credito") and not llm.configured():
         return Decision(operation="GENERAL", reply="Compara el precio al contado con la suma de las cuotas y los cargos. Si pagar la cuota te deja sin margen para imprevistos, podrías ahorrar primero o elegir un modelo más barato. ¿Cuánto cuesta al contado y cuánto pagarías en cuotas?")
+    if "debt" not in agents and has("deudas?|obligaciones") and not has("credito|prestamo") and has(r"\b(?:como|que|explica|consejo|orientacion)"):
+        return Decision(operation="GENERAL", reply="Para ordenar deudas, anota saldo, costo y fecha de pago de cada una. Puedo ayudarte a entender esos datos sin activar un agente.")
     if has(r"^(¿?(que opinas|me conviene|que es|por que|como funciona)|explicame)"):
         return await semantic(raw, agents, request.history, request.context)
     credit = has(r"prestamo|credito|financiamiento|financiar|hipoteca|credit\b|"
@@ -149,6 +192,14 @@ async def interpret(request, registry):
     if has(r"\b(no|nunca)\b"):
         return Decision(operation="CLARIFY")
     data = fallback(raw, {})
+    ctx = request.context
+    if (ctx and ctx.status and not ctx.draft and ctx.amount and ctx.term and set(data) == {"purpose"}
+            and not credit and "?" not in text and has(r"\b(para|destino|uso|fin|finalidad|gasto)\b")):
+        purpose = data["purpose"]
+        return Decision(operation="PURPOSE", agent="credit", purpose=purpose,
+                        reply=f"Anoté el destino en esta conversación: {LABELS[purpose]}. "
+                              f"Conservo {ctx.currency or 'PEN'} {ctx.amount:,.2f} a {ctx.term} meses. "
+                              "La investigación original sigue sin cambios.")
     number = has(r"\b(\d{1,7}(?:,\d{3})*(?:\.\d{1,2})?)(?![\d.,]|\s*(?:mes|ano))")
     draft = request.context.draft if request.context else None
     # Legacy turns have no saved draft. Only parse the prior user input, never the assistant reply.

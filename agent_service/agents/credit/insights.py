@@ -29,8 +29,11 @@ def insight(text, context):
         "total": r"pagaria|pagando|cuota|pagar en total|monto total|pago total",
         "rate": r"\btea\b|tcea|tasas?|costo|barat|economica|interes",
         "terms": r"condiciones|entidades|plazos?|bancos?",
+        "overview": r"encontraste|hallaste|descubriste|resultados|averiguaste",
     }
     topic = next((key for key, pattern in topics.items() if re.search(pattern, text)), None)
+    if topic == "overview" and re.search(r"ayer|anterior|ultima|recupera|\\d", text):
+        return
     if not topic or not (re.search(r"[?¿]|\b(cual|que|quien|cuanto|donde|como|sus|esas|esos|tienen|muestra\w*|compara|dime)\b", text)
                          or len(text.split()) <= 2 and not re.search(r"\d", text)):
         return
@@ -46,6 +49,15 @@ def insight(text, context):
         compare({"results": [row]}, context.amount, context.term)
         bank = row["bank"]
         dims = row["public_comparison"]
+        if topic == "overview":
+            facts = [e for e in evidence if not REFERENCE.search(e["text"])]
+            quote = next((e for e in facts if e["kind"] == "rate"), facts[0] if facts else None)
+            if quote:
+                note = " (fuera del rango solicitado)" if "OUTSIDE_TEXT_RANGE" in dims.values() else ""
+                rows.append(f"{bank}{note} — {quote['text']} ({quote['source']})")
+            else:
+                rows.append(f"{bank} — condiciones pendientes de verificar.")
+            continue
         if topic == "missing":
             missing = [label for k, label in [("amount", "monto"), ("term", "plazo")] if dims[k] == "UNKNOWN"]
             missing += [label for kind, label in [("fee", "cargos"), ("requirement", "requisitos")]
@@ -88,7 +100,8 @@ def insight(text, context):
         if len(values) == 1 and not ambiguous:
             rate, source = values.pop()
             costs.append((rate, bank, source))
-    title = {"source": "Fuentes y evidencias", "missing": "Falta confirmar",
+    title = {"overview": "Encontré estas referencias públicas. Ninguna constituye una oferta personalizada.",
+             "source": "Fuentes y evidencias", "missing": "Falta confirmar",
              "terms": "Condiciones públicas", "requirements": "Requisitos documentados",
              "rate": "No hay dos TCEA comparables para el monto y plazo. La TEA por sí sola no indica el costo total.",
              "total": "Falta una TCEA aplicable al monto y plazo para estimar el total."}[topic]

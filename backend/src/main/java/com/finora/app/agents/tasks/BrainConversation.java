@@ -43,7 +43,12 @@ class BrainConversation {
             draftPurpose = plan.purpose();
         }
         if (answer.ids().size() == 1) {
-            creditTask = answer.ids().getFirst();
+            UUID selected = answer.ids().getFirst();
+            // With no draft, the purpose is a conversational clarification scoped to this task.
+            if (draftCurrency == null && !selected.equals(creditTask)) draftPurpose = null;
+            creditTask = selected;
+            if (plan.operation() == BrainInterpreter.Operation.PURPOSE && draftCurrency == null)
+                draftPurpose = plan.purpose();
             if (Set.of("CREATE", "CHANGE", "CONTINUE").contains(answer.operation().name())) {
                 draftAmount = null;
                 draftCurrency = draftPurpose = null;

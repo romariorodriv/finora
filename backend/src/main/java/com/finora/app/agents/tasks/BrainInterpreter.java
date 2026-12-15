@@ -12,7 +12,7 @@ import java.util.Set;
 
 @Component
 class BrainInterpreter {
-    enum Operation { EVIDENCE, GENERAL, CREATE, CLARIFY, STATUS, RESULT, LIST, CONTINUE, CANCEL, CHANGE, UNSUPPORTED }
+    enum Operation { PURPOSE, EVIDENCE, GENERAL, CREATE, CLARIFY, STATUS, RESULT, LIST, CONTINUE, CANCEL, CHANGE, UNSUPPORTED }
     record Decision(Operation operation, String agent, BigDecimal amount, Integer term, String purpose,
                     boolean yesterday, boolean latest, boolean pending, String reply, String currency) {
         Decision(Operation operation, String agent, BigDecimal amount, Integer term, String purpose,

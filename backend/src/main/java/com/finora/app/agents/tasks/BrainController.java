@@ -71,7 +71,7 @@ class BrainController {
         if (previous != null) return previous;
         if (input.message.contains("@") || input.message.matches("(?is).*\\b(?:password|dni|otp|contraseña|clave|token|cvv)\\b.*|(?s).*\\d{8,}.*"))
             throw new ApiException(400, "PRIVATE_DATA", "Omite documentos, claves y números de cuenta.");
-        var history = turns.findByConversation_IdOrderByCreatedAtDescIdDesc(input.conversationId, PageRequest.of(0, 4));
+        var history = turns.findByConversation_IdOrderByCreatedAtDescIdDesc(input.conversationId, PageRequest.of(0, 12));
         var last = history.isEmpty() ? null : history.getFirst();
         var context = actions.context(auth, history, initial, input.taskId);
         var plan = interpreter.interpret(owner, input.message, history, context);
