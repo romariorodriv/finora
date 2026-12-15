@@ -148,12 +148,16 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   openAdmin(): void { void this.router.navigateByUrl('/admin'); }
 
   @ViewChild(CreditAgentComponent) creditAgent?: CreditAgentComponent;
+  panelOpen = false;
+  closeCredit() { this.panelOpen = false; this.brain.clearFocus(); }
+  startCredit() { this.go('dashboard'); this.brain.startCredit(); setTimeout(() => document.getElementById('goal-entry')?.focus()); }
   @HostListener('document:visibilitychange')
   refreshBrain() {
     if (!document.hidden) this.brain.refresh(this.brain.page);
   }
 
   newChat() {
+    this.closeCredit();
     this.go('dashboard');
     this.brain.reset();
     setTimeout(() => document.getElementById('goal-entry')?.focus());
@@ -173,17 +177,23 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     if (result && ((result.requested_amount != null && result.requested_amount !== agent.amount)
       || (result.requested_term_months != null && result.requested_term_months !== agent.term))) {
       agent.error = 'El resultado no coincide con el monto o plazo de esta investigación. No se mostrarán alternativas incorrectas.';
-      this.go('credit');
+      this.go('dashboard');
+      this.panelOpen = true;
+      this.brain.focusTask(task);
       return;
     }
     agent.job = {id: task.id.replaceAll('-', ''), state: task.status, result};
-    this.go('credit');
+    this.go('dashboard');
+    this.panelOpen = true;
+    this.brain.focusTask(task);
   }
 
   go(view: typeof this.view): void {
     if (view === 'debt') return;
+    if (view === 'credit') { this.startCredit(); return; }
+    if (view !== 'dashboard') this.closeCredit();
     if (view === 'import' && !this.gmailEnabled) return;
-    if (!this.otherProductsEnabled && (view === 'movements' || view === 'agents' || view === 'ai' || view === 'goals')) view = 'credit';
+    if (!this.otherProductsEnabled && (view === 'movements' || view === 'agents' || view === 'ai' || view === 'goals')) view = 'dashboard';
     if (this.router.url.startsWith('/admin')) void this.router.navigateByUrl('/');
     if (view === 'ai') view = 'dashboard';
     if (view === 'activity' || view === 'dashboard') {
