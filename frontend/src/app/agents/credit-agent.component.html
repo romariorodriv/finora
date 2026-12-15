@@ -1,7 +1,7 @@
-<section class="credit-v2 credit-simple" [class.credit-dashboard]="job?.state==='COMPLETED' && !!job?.result">
- <header class="credit-header"><div><small>SARELA CREDIT</small><h1>{{job?.state==='COMPLETED'?'Tus opciones de crédito':'Encuentra opciones de crédito'}}</h1></div><button *ngIf="job || messages.length>1" class="credit-secondary" type="button" (click)="reset()" [disabled]="busy||finishing||chatting">Nueva búsqueda</button></header>
+<section class="credit-v2 credit-simple" [class.credit-dashboard]="job?.state==='COMPLETED' && !!job?.result" [class.credit-results-only]="resultsOnly">
+ <header class="credit-header"><div><small>SARELA CREDIT</small><h1>{{job?.state==='COMPLETED'?'Tus opciones de crédito':'Encuentra opciones de crédito'}}</h1></div><button *ngIf="!resultsOnly && (job || messages.length>1)" class="credit-secondary" type="button" (click)="reset()" [disabled]="busy||finishing||chatting">Nueva búsqueda</button></header>
  <div class="credit-chat">
-  <ng-container *ngIf="!job && !busy">
+  <ng-container *ngIf="!resultsOnly && !job && !busy">
    <form (ngSubmit)="send()" class="credit-compose">
     <label for="credit-message">{{messages.length===1?'¿Cuánto dinero necesitas?':lastMessage}}</label>
     <div><input id="credit-message" name="message" [(ngModel)]="draft" maxlength="500" [disabled]="chatting" placeholder="Ej. S/ 3,000"/><button class="credit-primary" type="submit" [disabled]="chatting || !draft.trim()">{{chatting?'Procesando…':'Buscar opciones'}}</button></div>
@@ -14,10 +14,10 @@
   </div>
   <p *ngIf="error" class="credit-error" role="alert">{{error}}</p>
   <button *ngIf="error && job && !busy && !finishing" class="credit-secondary" type="button" (click)="resume()">Consultar estado</button>
-  <button *ngIf="error && !job && !busy && step==='ready'" class="credit-secondary" type="button" (click)="start()">Reintentar búsqueda</button>
+  <button *ngIf="!resultsOnly && error && !job && !busy && step==='ready'" class="credit-secondary" type="button" (click)="start()">Reintentar búsqueda</button>
   <div *ngIf="job?.state==='WAITING_DATA'" class="credit-approval"><label><input type="checkbox" [(ngModel)]="consent"/> Autorizo preparar un resumen sin enviar mis datos.</label><button class="credit-primary" type="button" (click)="finish()" [disabled]="!canFinish">Ver resumen</button></div>
   <ng-container *ngIf="job?.result as result">
-   <div class="credit-result-layout" [class.has-assistant]="job?.state==='COMPLETED'">
+   <div class="credit-result-layout" [class.has-assistant]="!resultsOnly && job?.state==='COMPLETED'">
    <section class="credit-results" aria-label="Opciones de crédito">
     <div class="credit-objective credit-goal"><small>Tu objetivo</small><strong><span *ngIf="(amount ?? result.requested_amount) != null">S/ {{(amount ?? result.requested_amount) | number:'1.0-2'}}</span><span *ngIf="(amount ?? result.requested_amount) == null">Monto por definir</span><ng-container *ngIf="term || result.requested_term_months"> · {{term || result.requested_term_months}} meses</ng-container></strong></div>
     <div *ngIf="!busy" class="credit-verdict" role="status">
@@ -147,7 +147,7 @@
     </details>
     </details>
    </section>
-    <div *ngIf="job?.state==='COMPLETED'" class="credit-conversation credit-assistant-panel">
+    <div *ngIf="!resultsOnly && job?.state==='COMPLETED'" class="credit-conversation credit-assistant-panel">
       <header><h2>Pregúntale a Sarela</h2></header>
       <div class="credit-suggestions" *ngIf="!followupReply"><button type="button" class="credit-secondary" *ngFor="let q of ['¿En cuáles podría calificar?','¿Qué requisitos me faltan?','¿Cuál cuesta menos?']" [disabled]="followupBusy" (click)="followup=q;askResult()">{{q}}</button></div>
       <div *ngIf="followupReply" class="credit-message" role="status"><small>Sarela Credit</small><p>{{followupReply}}</p></div>
@@ -156,7 +156,7 @@
    </div>
   </ng-container>
   <p *ngIf="job?.state==='FAILED' && !job?.result" class="credit-error">No pudimos completar la búsqueda. Intenta nuevamente.</p>
-  <details class="credit-more" (toggle)="showTools=$any($event.target).open"><summary>Mis herramientas</summary>
+  <details *ngIf="!resultsOnly || job" class="credit-more" (toggle)="showTools=$any($event.target).open"><summary>Mis herramientas</summary>
   <details class="credit-entity"><summary>Mi presupuesto (opcional)</summary><p class="credit-note">Solo para calcular tu margen. No enviamos estos datos a entidades financieras ni al modelo.</p><button class="credit-secondary" type="button" (click)="loadMemory()" [disabled]="memoryBusy">Recuperar datos guardados</button><div class="credit-fields"><label>Ingreso mensual (S/)<input type="number" [(ngModel)]="profileIncome" min="0"/></label><label>Gastos esenciales sin deudas (S/)<input type="number" [(ngModel)]="profileExpenses" min="0"/></label><label>Cuotas actuales (S/)<input type="number" [(ngModel)]="profilePayments" min="0"/></label></div><p *ngIf="budgetMargin!==null">Margen mensual declarado: <strong>S/ {{budgetMargin | number:'1.2-2'}}</strong></p><p *ngIf="lastSavedAmount!==null">Último monto guardado: S/ {{lastSavedAmount | number:'1.0-2'}}</p><label><input type="checkbox" [(ngModel)]="profileConsent"/> Guardar mi presupuesto y última búsqueda en mi cuenta.</label><div class="credit-quick"><button class="credit-primary" type="button" (click)="saveMemory()" [disabled]="!profileConsent||budgetMargin===null||memoryBusy">Guardar datos</button><button class="credit-secondary" type="button" (click)="deleteMemory()" [disabled]="memoryBusy">Borrar datos guardados</button></div><p *ngIf="memoryMessage" role="status">{{memoryMessage}}</p></details>
   <details *ngIf="job?.state==='COMPLETED'" class="credit-entity"><summary>Guardar búsqueda y participar en el piloto</summary>
     <p class="credit-note">Completa Mi presupuesto y el plazo de simulación. Guardaremos estos datos y el resultado solo con tu autorización. No se envían a entidades financieras.</p>
@@ -181,6 +181,6 @@
     <article *ngFor="let item of followups" class="credit-entity"><strong>{{item.provider}}</strong><p>{{trackingLabel(item.status)}} · {{item.updatedAt | date:'short'}}</p><p>{{item.message}}</p><div class="credit-quick"><button class="credit-secondary" type="button" (click)="editTracking(item)" [disabled]="trackingBusy">Actualizar respuesta</button><button class="credit-secondary" type="button" (click)="removeTracking(item)" [disabled]="trackingBusy">Eliminar</button></div></article>
   </details>
   </details>
-  <p class="credit-privacy"><app-icon name="shield" [size]="18"/> No compartas DNI, claves ni tarjetas. No solicitamos préstamos.</p>
+  <p *ngIf="!resultsOnly" class="credit-privacy"><app-icon name="shield" [size]="18"/> No compartas DNI, claves ni tarjetas. No solicitamos préstamos.</p>
  </div>
 </section>
