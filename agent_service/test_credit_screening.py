@@ -43,3 +43,28 @@ class ScreeningTests(unittest.TestCase):
         row = self.row(url, amount="BCP y BBVA Desde S/ 500 hasta S/ 3000")
         annotate({"results": [row]}, 1000, 12)
         self.assertEqual(row["public_screening"]["status"], "PENDING")
+
+    def test_promotions_and_informational_sites(self):
+        from .agents.credit.market import plan_candidates
+        from .agents.credit.evidence import extract_evidence
+        from .agents.credit.comparison import compare
+        url = ENTITIES["scotiabank.com.pe"][1]
+        leads = [{"url": "https://www.gob.pe/credito", "title": "Crédito personal"},
+                 {"url": url, "title": "Préstamo personal"}]
+        candidates, rejected = plan_candidates(leads, {"purpose": "personal", "amount": 7500, "term_months": 18})
+        self.assertEqual(len(candidates), 1)
+        self.assertEqual(rejected["PUBLIC_INFORMATION"], 1)
+        self.assertFalse(extract_evidence("Sorteo de S/ 5,000 durante la campaña", url))
+        row = {"status": "CHANNEL_REVIEW_REQUIRED", "public_evidence": [
+            {"kind": "amount", "source": url, "text": "Monto de S/100 a S/5,000"}]}
+        compare({"results": [row]}, 7500, 18)
+        self.assertEqual(row["public_comparison"]["amount"], "OUTSIDE_TEXT_RANGE")
+
+    def test_product_evidence_excludes_unrelated_pages_and_marketing(self):
+        url = ENTITIES["scotiabank.com.pe"][1]
+        row = self.row(url)
+        row["public_evidence"].extend([
+            {"kind": "amount", "source": url, "text": "Sorteo desde S/ 500 hasta S/ 3000"},
+            {"kind": "amount", "source": "https://www.scotiabank.com.pe/hipotecario", "text": "Desde S/ 350000 hasta S/ 500000"}])
+        annotate({"results": [row]}, 1000, 12)
+        self.assertEqual(len(row["public_screening"]["product_evidence"]), 2)
