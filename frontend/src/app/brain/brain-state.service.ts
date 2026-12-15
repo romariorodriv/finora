@@ -22,6 +22,12 @@ export class BrainState implements OnDestroy {
   turns: Turn[] = [];
   current = '';
   draft = '';
+  selectedAgent: 'auto'|'credit' = 'auto';
+  focusedTask = '';
+  focusTask(task: Task) { this.cards[task.id] = task; this.focusedTask = task.id; this.selectedAgent = 'auto'; }
+  clearFocus() { this.focusedTask = ''; }
+  chooseAgent(agent: 'auto'|'credit') { this.selectedAgent = agent; if (agent === 'credit') this.clearFocus(); }
+  startCredit() { this.chooseAgent('credit'); this.draft = 'Necesito un préstamo'; }
   sending = false;
   loading = false;
   listing = false;
@@ -69,6 +75,7 @@ export class BrainState implements OnDestroy {
   reset() {
     if (this.sending || this.loading) return;
     this.current = this.error = this.draft = '';
+    this.clearFocus(); this.selectedAgent = 'auto';
     this.retry = undefined;
     this.turns = [];
     this.moreTurns = false;
@@ -86,6 +93,7 @@ export class BrainState implements OnDestroy {
         next: rows => {
           if (!more) {
             this.turns = [];
+            this.clearFocus(); this.selectedAgent = 'auto';
             this.retry = undefined;
             this.error = this.draft = '';
           }
@@ -101,7 +109,12 @@ export class BrainState implements OnDestroy {
   }
 
   send(text = this.draft, taskId?: string) {
-    const message = text.trim();
+    const raw = text.trim();
+    if (!raw) return;
+    const explicitTask = taskId;
+    taskId = taskId || (this.focusedTask || undefined);
+    // Explicit specialist selection is a natural-language intent, not a second chat.
+    const message = !taskId && this.selectedAgent === 'credit' ? 'Sarela Credit: ' + raw : raw;
     if (Date.now() < this.retryAt) return;
     if (this.sending || this.loading || !message || message.length > 500) return;
     this.sending = true;
@@ -120,7 +133,9 @@ export class BrainState implements OnDestroy {
       finalize(() => this.sending = false)).subscribe({
         next: turn => {
           if (!this.turns.some(item => item.requestId === turn.requestId)) this.turns.push(turn);
-          if (!taskId) this.draft = '';
+          if (!explicitTask) this.draft = '';
+          if (turn.operation === 'CREATE' && turn.taskIds.length === 1) this.clearFocus();
+          this.selectedAgent = 'auto';
           this.retry = undefined;
           this.history();
           this.refresh();
