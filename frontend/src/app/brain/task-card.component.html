@@ -27,10 +27,10 @@
         <small>Actualizada el {{task.updatedAt | date:'dd/MM/yyyy, HH:mm'}}</small>
         @if (task.result; as result) {
           @if (result.total != null) { <p>Saldo declarado de S/ {{result.total | number:'1.2-2'}}</p> }
-          <p>{{result.reply || result.message}}</p>
+          @if (task.agent!=='credit') { <p>{{result.reply || result.message}}</p> }
           @if (task.agent==='credit' && result.results) {
             <p>{{result.results.length}} {{result.results.length===1 ? 'referencia' : 'referencias'}} · Sin solicitud bancaria</p>
-            <button (click)="credit.emit(task)">Ver en Credit</button>
+            <button (click)="credit.emit(task)">Ver resultados</button>
           }
         } @else if (task.status==='FAILED') { <p>No se pudo completar esta tarea.</p> }
         @if (task.resumable) {
