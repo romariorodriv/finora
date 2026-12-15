@@ -51,3 +51,8 @@ select {width:100%;padding:10px;border:1px solid #dce0e3;border-radius:10px}
 }
 
 .agent-choice{width:auto;max-width:52%;padding:7px 10px;border-radius:20px;font-size:13px;color:#006f49;background:#f5f8f6;border:1px solid #e0e7e2}.task-context{display:flex;align-items:center;gap:8px;padding:8px 10px;background:#f5f8f6;border-radius:10px;font-size:12px;color:#0c1a30;margin-top:14px;flex-wrap:wrap}.task-context button{margin-left:auto;background:transparent;font-size:12px}.task-context+form{margin-top:10px}
+
+.work-hint{font-size:13px;margin-top:20px;color:#5f6368}
+.thread{max-height:calc(100dvh - 300px);min-height:90px;overscroll-behavior:contain;scrollbar-width:thin}
+.thread:empty{display:none}
+@media(max-height:620px){.thread{max-height:42dvh}}
