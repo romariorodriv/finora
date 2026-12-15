@@ -66,7 +66,9 @@ describe('Sarela Brain workspace', () => {
     expect(root().textContent).toContain('Ver resultados');
   });
 
-  it('refreshes active cards and stops polling after completion', fakeAsync(() => {
+  it('refreshes active cards in Mis trabajos and stops polling after completion', fakeAsync(() => {
+    // Active task cards now live in Mis trabajos, not below the central chat.
+    fixture.componentRef.setInput('activity', true);
     start([card]);
     expect(root().textContent).toContain('5,000');
     expect(root().querySelector('progress')).toBeNull();
