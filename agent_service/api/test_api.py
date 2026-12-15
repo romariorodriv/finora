@@ -57,10 +57,11 @@ class ApiTest(unittest.TestCase):
     def setUp(self):
         self.db, self.accounts, self.history, self.jobs = Mock(), Mock(), Mock(), Mock()
         self.applications = Mock()
+        self.privacy = Mock()
         self.applications.submit = AsyncMock(return_value={"state":"WAITING_EMAIL"})
         self.token = random_token()
         self.accounts.profile.side_effect = lambda token: PROFILE if token == self.token else None
-        app = create_app(settings(), self.db, self.accounts, self.history, self.jobs, self.applications)
+        app = create_app(settings(), self.db, self.accounts, self.history, self.jobs, self.applications, privacy=self.privacy)
         self.client = TestClient(app, base_url="https://api.sarelaapp.com")
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
@@ -80,6 +81,35 @@ class ApiTest(unittest.TestCase):
         task_id = uuid4()
         self.assertEqual(self.client.get("/api/v1/agents/tasks/" + str(task_id)).status_code, 404)
         self.history.detail.assert_called_once_with(7, task_id)
+
+    def test_account_deletion_requires_owner_origin_and_confirmation(self):
+        path = "/api/v1/account/deletion-request"
+        body = {"confirmed": True, "confirmationText": "ELIMINAR"}
+        headers = {"Origin": ORIGIN}
+        self.assertEqual(self.client.post(path, json=body, headers=headers).status_code, 401)
+        self.signed_in()
+        self.assertEqual(self.client.post(path, json=body).status_code, 403)
+        self.assertEqual(self.client.post(path, json=dict(body, confirmed=False), headers=headers).status_code, 422)
+        self.privacy.delete.assert_not_called()
+        self.privacy.delete.return_value = False
+        response = self.client.post(path, json=body, headers=headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "DELETED")
+        self.assertIn("No se pudo confirmar", response.json()["message"])
+        self.assertIn("Max-Age=0", response.headers["set-cookie"])
+        self.privacy.delete.assert_called_once_with(7)
+
+    def test_gmail_disconnect_remains_available(self):
+        self.signed_in()
+        self.assertEqual(self.client.get("/api/v1/integrations/gmail/status").json()["status"], "DISABLED")
+        path = "/api/v1/integrations/gmail"
+        self.assertEqual(self.client.delete(path).status_code, 403)
+        self.privacy.disconnect.assert_not_called()
+        self.privacy.disconnect.return_value = False
+        response = self.client.delete(path, headers={"Origin": ORIGIN})
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.json()["code"], "GMAIL_LOCAL_DISCONNECTED_EXTERNAL_REVOCATION_UNCONFIRMED")
+        self.privacy.disconnect.assert_called_once_with(7)
 
     def test_account_compatible(self):
         self.signed_in()

@@ -1,0 +1,164 @@
+"""Offline contract tests plus opt-in PostgreSQL integration.
+
+Set SARELA_TEST_DSN to a dedicated disposable database named sarela_test*.
+No production databases, no network submissions.
+"""
+import os
+from contextlib import contextmanager
+from datetime import datetime,timedelta,timezone
+from unittest import TestCase,skipUnless
+from unittest.mock import Mock,patch
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+from .main import create_app
+from .test_api import settings,PROFILE,ORIGIN
+from .queue import CreditQueue,check_state,check_activity,fingerprint
+from .jobs import CreditJobs,Objective,JobError
+from .public_knowledge import observations
+
+
+class QueueContractTests(TestCase):
+    def test_internal_auth_and_contract(self):
+        db,accounts,queue=Mock(),Mock(),Mock()
+        queue.claim.return_value=None
+        with patch.dict(os.environ,{"SARELA_TASK_WORKER_KEY":"local-test"}):
+            with TestClient(create_app(settings(),db,accounts,queue=queue)) as client:
+                worker=str(uuid4())
+                key={"X-Sarela-Task-Key":"local-test"}
+                base="/internal/v1/agent-tasks"
+                body={"worker":worker,"agents":["credit"]}
+                self.assertEqual(client.post(base+"/claim",json=body).status_code,401)
+                queue.claim.assert_not_called()
+                self.assertEqual(client.post(base+"/claim",json=body,headers=key).status_code,204)
+                queue.claim.assert_called_once()
+                route=base+"/"+str(uuid4())+"/runs/"+str(uuid4())
+                self.assertEqual(client.post(route+"/heartbeat",json={"worker":worker},headers=key).status_code,204)
+                self.assertEqual(client.post(route+"/intent",json={"worker":worker},headers=key).status_code,409)
+
+    def test_validation_and_fencing(self):
+        now=datetime.now(timezone.utc)
+        task={"status":"RUNNING"}
+        run={"status":"RUNNING","lease_until":now+timedelta(seconds=1)}
+        CreditQueue.require(task,run,now)
+        for old in (None,{"status":"RUNNING","lease_until":now},{"status":"COMPLETED","lease_until":now+timedelta(seconds=1)}):
+            with self.assertRaises(JobError):
+                CreditQueue.require(task,old,now)
+        for value in ({"version":1,"budget":{}},{"version":2,"budget":{},"checkpoint":None}):
+            with self.assertRaises(JobError):
+                check_state(value)
+        check_state({"version":1,"budget":{},"checkpoint":None})
+        with self.assertRaises(JobError):
+            check_activity({"x":True})
+        self.assertEqual(fingerprint({"a":1,"b":2}),fingerprint({"b":2,"a":1}))
+
+    def test_only_structured_public_facts_published(self):
+        now=datetime.now(timezone.utc)
+        url="https://www.viabcp.com/creditos/personal"
+        item={"url":url,"observed_at":now.isoformat(),"status":"CHANNEL_REVIEW_REQUIRED",
+              "navigation":{"page_urls":[url]},"public_evidence":[
+                  {"source":url,"kind":"amount","text":"desde S/ 1,000 hasta S/ 20,000"},
+                  {"source":url,"kind":"amount","text":"Mi DNI es 12345678"},
+                  {"source":"https://example.com","kind":"term","text":"12 meses"}]}
+        data=observations({"results":[item]},now)
+        self.assertEqual(data[url][1],{"statements":{"amount":["desde S/ 1,000 hasta S/ 20,000"]}})
+        self.assertFalse(observations({"results":[dict(item,cached=True)]},now))
+
+
+@skipUnless(os.getenv("SARELA_TEST_DSN"),"Requires a dedicated sarela_test PostgreSQL database")
+class PostgresQueueTests(TestCase):
+    def setUp(self):
+        import psycopg
+        from psycopg.rows import dict_row
+        from psycopg import sql
+        self.dsn=os.environ["SARELA_TEST_DSN"]
+        self.schema="queue_"+uuid4().hex
+        # No application table is read or modified unless the DB name is an explicit test name.
+        with psycopg.connect(self.dsn,row_factory=dict_row) as conn:
+            self.assertTrue(conn.execute("SELECT current_database() AS db").fetchone()["db"].startswith("sarela_test"))
+            conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(self.schema)))
+        self.addCleanup(self.drop_schema)
+        outer=self
+        class DB:
+            @contextmanager
+            def tx(self):
+                with psycopg.connect(outer.dsn,row_factory=dict_row) as conn:
+                    conn.execute(sql.SQL("SET LOCAL search_path TO {}").format(sql.Identifier(outer.schema)))
+                    yield conn
+        self.db=DB()
+        with self.db.tx() as c:
+            c.execute("""CREATE TABLE app_users(id bigint PRIMARY KEY);
+              INSERT INTO app_users VALUES (1),(2);
+              CREATE TABLE agent_tasks(
+                id uuid PRIMARY KEY,user_id bigint REFERENCES app_users(id),agent_type varchar(40),objective jsonb,
+                status varchar(20),priority smallint,progress smallint,created_at timestamptz,updated_at timestamptz,
+                started_at timestamptz,completed_at timestamptz,parent_task_id uuid,version bigint,
+                result jsonb,available_at timestamptz,idempotency_key varchar(128),activity jsonb,memory_excluded boolean);
+              CREATE UNIQUE INDEX ON agent_tasks(user_id,agent_type,idempotency_key);
+              CREATE TABLE agent_task_runs(id uuid PRIMARY KEY,task_id uuid REFERENCES agent_tasks(id),attempt int,status varchar(20),
+                started_at timestamptz,finished_at timestamptz,worker_id uuid,lease_until timestamptz,heartbeat_at timestamptz,
+                error_code varchar(40),completion_digest varchar(64),research_state jsonb,research_revision int,
+                research_write_id uuid,UNIQUE(task_id,attempt));
+              CREATE TABLE agent_task_events(id bigserial PRIMARY KEY,task_id uuid,run_id uuid,event_type varchar(20),
+                status varchar(20),progress smallint,created_at timestamptz);
+              CREATE TABLE agent_public_knowledge(id uuid PRIMARY KEY,source_url varchar(512),kind varchar(24),topic varchar(16),
+                content jsonb,previous_content jsonb,previous_verified_at timestamptz,verified_at timestamptz,
+                expires_at timestamptz,needs_review boolean,version bigint,UNIQUE(source_url,kind));""")
+        self.jobs=CreditJobs(self.db)
+        self.queue=CreditQueue(self.db)
+        self.queue.global_limit=1
+        self.queue.owner_limit=1
+        self.queue.retry_seconds=1
+
+    def drop_schema(self):
+        import psycopg
+        from psycopg import sql
+        with psycopg.connect(self.dsn) as conn:
+            conn.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(self.schema)))
+
+    def create(self):
+        return self.jobs.enqueue(1,Objective(amount=1500,term_months=5,research_only=True),"test")
+
+    def test_full_lease_checkpoint_recovery_and_completion(self):
+        created=self.create()
+        self.assertEqual(self.create()["id"],created["id"])
+        worker=uuid4()
+        self.assertIsNone(self.queue.claim(worker,["application"]))
+        lease=self.queue.claim(worker,["credit"])
+        self.assertEqual(lease["taskId"].hex,created["id"])
+        self.assertEqual(self.queue.claim(worker,["credit"])["runId"],lease["runId"])
+        self.assertIsNone(self.queue.claim(uuid4(),["credit"]))
+        task,run=lease["taskId"],lease["runId"]
+        self.queue.heartbeat(task,run,worker,{"progress":"working"})
+        state={"version":1,"checkpoint":None,"budget":{}}
+        write=uuid4()
+        self.queue.research(task,run,worker,write,0,state)
+        self.queue.research(task,run,worker,write,0,state)
+        with self.assertRaises(JobError):
+            self.queue.research(task,run,worker,uuid4(),0,state)
+        self.assertEqual(self.queue.context(task,run,worker)["publicKnowledge"],[])
+        with self.db.tx() as conn:
+            conn.execute("UPDATE agent_task_runs SET lease_until=now()-interval '1 second' WHERE id=%s",(run,))
+        self.assertIsNone(self.queue.claim(uuid4(),["credit"]))
+        with self.assertRaises(JobError):
+            self.queue.heartbeat(task,run,worker,None)
+        with self.db.tx() as conn:
+            conn.execute("UPDATE agent_tasks SET available_at=now()-interval '1 second' WHERE id=%s",(task,))
+        second=uuid4()
+        next_lease=self.queue.claim(second,["credit"])
+        self.assertEqual(next_lease["attempt"],2)
+        self.assertEqual(next_lease["researchState"],state)
+        self.assertEqual(next_lease["researchRevision"],0)
+        completion={"outcome":"SUCCEEDED","result":{"completion":"PARTIAL"},"activity":{}}
+        self.queue.complete(task,next_lease["runId"],second,completion)
+        self.queue.complete(task,next_lease["runId"],second,completion)
+        self.assertEqual(self.jobs.get(1,created["id"])["state"],"COMPLETED")
+        with self.assertRaises(JobError):
+            self.jobs.get(2,created["id"])
+
+    def test_concurrent_claim_assigns_one_worker(self):
+        from concurrent.futures import ThreadPoolExecutor
+        self.create()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results=list(pool.map(lambda w:self.queue.claim(w,["credit"]),[uuid4(),uuid4()]))
+        self.assertEqual(sum(r is not None for r in results),1)

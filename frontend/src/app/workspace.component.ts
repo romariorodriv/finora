@@ -130,7 +130,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   }
 
   private syncAdminView(url: string): void {
-    if (url.startsWith('/admin')) this.view = 'admin';
+    if (url.startsWith('/admin') && this.otherProductsEnabled) this.view = 'admin';
     else if (this.view === 'admin') this.view = 'dashboard';
   }
 
@@ -141,7 +141,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     });
   }
 
-  openAdmin(): void { void this.router.navigateByUrl('/admin'); }
+  openAdmin(): void { if(this.otherProductsEnabled) void this.router.navigateByUrl('/admin'); }
 
   creditOpened = false;
   selectedTask?: CreditTask;
@@ -589,7 +589,10 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     if (answer !== 'ELIMINAR') return;
     this.deletingAccount = true;
     this.api.requestDataDeletion().pipe(finalize(() => this.deletingAccount = false)).subscribe({
-      next: () => window.location.replace('/?accountDeleted=1'),
+      next: result => {
+        if (result.message?.includes('No se pudo confirmar la revocación externa')) window.alert(result.message);
+        window.location.replace('/?accountDeleted=1');
+      },
       error: error => this.showToast(this.message(error))
     });
   }

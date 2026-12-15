@@ -17,6 +17,10 @@ from .history import History, Status
 from .security import Google
 from .jobs import CreditJobs, JobError, Objective
 from .applications import ApplicationAttempts, Approval
+from .worker_routes import router as worker_router
+from .credit_extras import router as credit_extras_router
+from .privacy import router as privacy_router
+from .legacy_preferences import router as legacy_router
 from fastapi.exceptions import RequestValidationError
 import asyncio
 
@@ -25,7 +29,7 @@ class LinkRequest(BaseModel):
     password: str = Field(max_length=256)
 
 
-def create_app(settings=None, db=None, accounts=None, history=None, jobs=None, applications=None):
+def create_app(settings=None, db=None, accounts=None, history=None, jobs=None, applications=None, queue=None, privacy=None):
     settings = settings if settings is not None else Settings.from_env()
     db = db if db is not None else Database(settings)
     accounts = accounts if accounts is not None else Accounts(db, Google(settings))
@@ -41,11 +45,16 @@ def create_app(settings=None, db=None, accounts=None, history=None, jobs=None, a
         try:
             yield
         finally:
-            db.close()
+            from ..tools.browser import close_shared_browser
+            try:
+                await close_shared_browser()
+            finally:
+                db.close()
 
     app = FastAPI(title="Sarela API", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.include_router(worker_router(db, queue))
     app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend],
-                       allow_credentials=True, allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+                       allow_credentials=True, allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
                        allow_headers=["Content-Type", "Authorization", "Idempotency-Key"])
 
     @app.middleware("http")
@@ -193,4 +202,7 @@ def create_app(settings=None, db=None, accounts=None, history=None, jobs=None, a
     async def application_execute(task_id: str, approval: Approval, profile=Depends(current)):
         return await applications.submit(profile["userId"], task_id, approval)
 
+    app.include_router(credit_extras_router(db,current,origin))
+    app.include_router(privacy_router(db,settings,current,origin,clear_cookie,privacy))
+    app.include_router(legacy_router(db,settings,current,origin))
     return app
