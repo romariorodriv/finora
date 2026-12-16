@@ -6,11 +6,37 @@ from decimal import Decimal, InvalidOperation
 MONEY = r"(?:S/\s*\.?\s*|PEN\s*)"
 NUM = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?"
 AMOUNT = re.compile(r"\b(?:desde\s+|(?:montos?\s+)?de\s+)"+MONEY+"("+NUM+r")\s+(?:hasta|a)\s+"+MONEY+"("+NUM+r")(?![\d.,])",re.I)
-TERM = re.compile(r"\b(?:de|desde|entre)\s+(\d{1,3})\s+(?:a|hasta|y)\s+(\d{1,3})\s+meses\b",re.I)
+TERM = re.compile(r"\b(?:de|desde|entre)\s+(\d{1,4})\s+(?:a|hasta|y)\s+(\d{1,4})\s+(d[ií]as|semanas|meses|a[nñ]os)\b",re.I)
 
 REFERENCE = re.compile(r"ejemplo|referencial|ilustrativ|simulaci[oó]n|representativ", re.I)
 DAY_CAP = re.compile(r"(?:hasta|m[aá]ximo(?: de)?|plazo(?: de)?|a)\s*:?\s*(\d{1,4})\s*d[ií]as\b", re.I)
 MONTH_CAP = re.compile(r"(?:hasta|m[aá]ximo(?: de)?)\s*:?\s*(\d{1,3})\s*meses\b", re.I)
+
+
+def term_relation(text, term):
+    """Conservative calendar bounds; boundary overlap remains unknown."""
+    if not term or REFERENCE.search(text) or not relevant_statement(text):
+        return None
+    matches = list(TERM.finditer(text))
+    if len(matches) != 1:
+        return None
+    low, high, unit = matches[0].groups()
+    low, high = int(low), int(high)
+    if not 0 < low <= high:
+        return None
+    value = Decimal(str(term))
+    if unit.lower() == "meses":
+        lower = upper = value
+    elif unit.lower().startswith("a"):
+        lower = upper = value / 12
+    else:
+        divisor = 7 if unit.lower() == "semanas" else 1
+        lower, upper = value * 28 / divisor, value * 31 / divisor
+    if high < lower or low > upper:
+        return "OUTSIDE_TEXT_RANGE"
+    if low <= lower and upper <= high:
+        return "WITHIN_TEXT_RANGE"
+    return None
 
 
 def compare(result, amount, term):
@@ -28,11 +54,16 @@ def compare(result, amount, term):
                 if REFERENCE.search(text) or not relevant_statement(text):
                     continue
                 if kind == "term" and term:
-                    # Even the shortest calendar month has 28 days. Never infer a positive match from days.
+                    # Explicit caps can establish incompatibility even without a full range.
                     if any(int(days) < 28 * term for days in DAY_CAP.findall(text)) or any(
                             int(months) < term for months in MONTH_CAP.findall(text)):
                         observations[kind].add("OUTSIDE_TEXT_RANGE")
                         continue
+                if kind == "term":
+                    relation = term_relation(text, term)
+                    if relation:
+                        observations[kind].add(relation)
+                    continue
                 matches=list(pattern.finditer(text))
                 if len(matches)!=1:
                     continue
@@ -90,7 +121,7 @@ def range_evidence(item, amount):
         low,high=(Decimal(x.replace(",","")) for x in matches[0].groups())
         if item.get("requested_term_months") and not any(
                 v.get("kind") == "term" and v.get("source") == e["source"]
-                and not REFERENCE.search(v.get("text", "")) and TERM.search(v.get("text", ""))
+                and term_relation(v.get("text", ""), item["requested_term_months"]) == "WITHIN_TEXT_RANGE"
                 and item["public_comparison"].get("term") == "WITHIN_TEXT_RANGE"
                 for v in item.get("public_evidence", [])):
             continue
