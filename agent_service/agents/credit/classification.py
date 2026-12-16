@@ -38,7 +38,7 @@ def form_kind(form):
         return "IDENTITY_VERIFICATION"
     if "password" in types or re.search(r"iniciar sesion|ingresar a (?:tu )?cuenta", local):
         return "LOGIN"
-    if (fields and types == {"range"}) or (credit and re.search(r"simul|calcul", local)):
+    if ("range" in types and types <= {"range", "checkbox", "hidden"}) or (credit and re.search(r"simul|calcul", local)):
         return "CREDIT_SIMULATOR" if credit else "UNKNOWN"
     if re.search(r"contratar|desembols|aceptar oferta|firmar", buttons):
         return "CONTRACT_RISK"
