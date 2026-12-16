@@ -602,9 +602,9 @@ class BrowserEngine:
         tools = ToolRegistry(observations + navigation)
         decision = await run_loop(
             instructions + " Follow observed public links or open an offered offline control by ID. "
-            "Finish when evidence is sufficient. Do not repeat probes, submit, enter data, or attempt challenges.",
+            "Finish when evidence is sufficient. Prefer new relevant links or controls over re-reading visible forms. Do not repeat probes, submit, enter data, or attempt challenges.",
             {"objective": objective, "page": initial}, tools, model=model, ask=ask,
-            max_steps=steps, timeout=max(0.01, min(60, deadline - monotonic())),
+            max_steps=steps, adaptive_steps=True, timeout=max(0.01, min(60, deadline - monotonic())),
             working_state=lambda observation=False: model_state(observation),
             stop_when=lambda item: "USER_ACTION_REQUIRED" if
             item.get("requires_intervention") or item.get("intervention_requested") else None,
