@@ -68,3 +68,26 @@ class ScreeningTests(unittest.TestCase):
             {"kind": "amount", "source": "https://www.scotiabank.com.pe/hipotecario", "text": "Desde S/ 350000 hasta S/ 500000"}])
         annotate({"results": [row]}, 1000, 12)
         self.assertEqual(len(row["public_screening"]["product_evidence"]), 2)
+
+    def test_public_day_range_and_calendar_boundary(self):
+        from .agents.credit.comparison import compare
+        url = ENTITIES["viabcp.com"][1]
+        row = self.row(url, "Plazo de 7 a 180 días", "Monto de S/100 a S/5,000")
+        annotate({"results": [row]}, 2000, 4)
+        self.assertEqual(row["public_screening"]["status"], "COMPATIBLE_OBJECTIVE")
+        self.assertEqual(row["offer_status"], "NOT_EVALUATED")
+        row = self.row(url, "Plazo de 7 a 120 días")
+        compare({"results": [row]}, 1000, 4)
+        self.assertEqual(row["public_comparison"]["term"], "UNKNOWN")
+        row = self.row(url, "Plazo de 2 a 3 años")
+        compare({"results": [row]}, 1000, 24)
+        self.assertEqual(row["public_comparison"]["term"], "WITHIN_TEXT_RANGE")
+
+    def test_promotion_checkbox_does_not_turn_calculator_into_application(self):
+        from .agents.credit.classification import form_kind
+        self.assertEqual(form_kind({
+            "heading": "Préstamo en línea",
+            "buttons": ["Solicitar préstamo"],
+            "fields": [{"type": "range", "label": ""},
+                       {"type": "checkbox", "label": "Tasa promocional"}],
+        }), "CREDIT_SIMULATOR")
