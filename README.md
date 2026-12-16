@@ -4,16 +4,17 @@ Plataforma de agentes financieros especializados. El producto activo es Sarela C
 
 ## Repositorio
 - `frontend/`: Angular, dashboard, movimientos, Gmail, administración, landing/SEO y espacio de agentes.
-- `backend/`: Spring Boot, autenticación Google, datos financieros, Gmail, permisos, API privada hacia agentes.
+- `agent_service/api/`: API pública FastAPI, autenticación Google, permisos y cola persistente.
 - `agent_service/`: FastAPI, motor compartido y especialista Credit.
 - `backend/sql/`: migraciones y verificaciones de esquema. No eliminar aunque sean antiguas.
 - `docs/`: documentación técnica vigente.
 
 ## Desarrollo
-JDK 21, Maven, Node 20/22 compatible con Angular 19, Python 3.10+ y Chromium de Playwright. Configurar variables privadas; ver ejemplos y [operación](docs/OPERACION.md).
+Node 20/22 compatible con Angular 19, Python 3.10+ y Chromium de Playwright. Configurar variables privadas; ver ejemplos y [operación](docs/OPERACION.md).
 ```bash
-cd backend
-mvn spring-boot:run -Dspring-boot.run.profiles=local
+python -m pip install -r agent_service/requirements.txt -r agent_service/api/requirements.txt
+# Configurar PostgreSQL y variables según agent_service/api/README.md
+python -m uvicorn agent_service.api.main:create_app --factory --host 127.0.0.1 --port 8080 --no-access-log
 ```
 En otra terminal, desde la raíz:
 ```bash
@@ -27,11 +28,11 @@ cd frontend
 npm ci
 npm start
 ```
-Frontend localhost:4200; Spring localhost:8080/api/v1; FastAPI privado localhost:8001.
-Docker local opcional: `docker compose -f docker-compose.yml -f docker-compose.agents.yml up --build`. Angular se ejecuta por separado.
+Frontend localhost:4200; FastAPI localhost:8080/api/v1; FastAPI privado localhost:8001.
+El esquema PostgreSQL debe existir antes de iniciar la API. Las migraciones históricas se conservan en backend/sql.
 
 ## Validación
-Desde la raíz: `python -m unittest agent_service.test_workflow agent_service.test_engine`; en backend: `mvn clean verify`; en frontend: `npm run build`, `npm test -- --watch=false --browsers=ChromeHeadless` y scripts qa definidos en package.json.
+Desde la raíz: `python -m unittest agent_service.test_workflow agent_service.test_engine`; API: `python -m unittest agent_service.api.test_api agent_service.api.test_queue agent_service.api.test_applications`; en frontend: `npm run build`, `npm test -- --watch=false --browsers=ChromeHeadless` y scripts qa definidos en package.json.
 ## Documentación
 - [Arquitectura](docs/ARQUITECTURA.md)
 - [API](docs/API.md)
