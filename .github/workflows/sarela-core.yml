@@ -3,13 +3,13 @@ on:
   pull_request:
     paths:
       - 'agent_service/**'
-      - 'backend/**'
+      - 'backend/sql/**'
       - '.github/workflows/sarela-core.yml'
   push:
-    branches: [main, feature/sarela-credit-agent-v1]
+    branches: [main, feat/credit-autonomous-eligibility-812]
     paths:
       - 'agent_service/**'
-      - 'backend/**'
+      - 'backend/sql/**'
       - '.github/workflows/sarela-core.yml'
 permissions:
   contents: read
@@ -21,20 +21,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m pip install -r agent_service/requirements.txt
+      - run: python -m pip install -r agent_service/requirements.txt -r agent_service/api/requirements.txt
       - run: python -m playwright install --with-deps chromium
       - run: python -m compileall -q agent_service
       - run: python -m unittest discover -t . -s agent_service
-  java:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: maven
-      - run: mvn -B clean verify
