@@ -16,6 +16,7 @@ from uuid import uuid4
 from playwright.async_api import Error, TimeoutError as PlaywrightTimeout, async_playwright
 
 from ..core.budget import integer_env
+from ..core.institution_domains import institution_root
 from ..core.engine import run_loop
 from ..core.guardrails import allowed_link, fetch_public, public_addresses, public_request_allowed, redirect_target, target
 from ..core.tools import Tool, ToolRegistry
@@ -32,7 +33,15 @@ _CONTROLS = """el => {
   const root = el.getRootNode();
   const id = el.getAttribute('popovertarget') || el.getAttribute('aria-controls');
   const panel = id && root.getElementById(id);
-  if (!panel || panel === el || panel.contains(el)) return null;
+  if (!panel || panel === el || panel.contains(el)) {
+    const label = (el.getAttribute('aria-label') || el.innerText || '').trim();
+    // A credit CTA may reveal a local form or attempt read-only navigation.
+    // Never execute it with network access or inside a form.
+    if (/(pre.?aprob|pre.?calif|consult|solicit|evalu)/i.test(label) &&
+        /(cr[eé]dit|pr[eé]stam|pre.?aprob|pre.?calif)/i.test(label) &&
+        !/(contrat|desembols|firmar|aceptar|enviar)/i.test(label)) return 'credit_entry';
+    return null;
+  }
   if (panel.matches('[popover]:not(:popover-open)') &&
       (el.getAttribute('popovertargetaction') || 'toggle') !== 'hide') return 'popover';
   if (!panel.getClientRects().length &&
@@ -51,9 +60,11 @@ _OBSERVE = """({stamp, prefix}) => {
       && Boolean(el.getClientRects().length) && getComputedStyle(el).visibility === 'visible';
   };
   const label = el => (Array.from(el.labels || []).map(l => l.innerText).join(' ')
-    || el.getAttribute('aria-label') || el.placeholder || el.name || '').slice(0, 120);
+    || el.getAttribute('aria-label') || (el.getAttribute('aria-labelledby') || '').split(/\\s+/)
+      .map(id => el.getRootNode().getElementById(id)?.innerText || '').join(' ').trim()
+    || el.placeholder || el.name || '').slice(0, 120);
   const fields = block => Array.from(block.querySelectorAll('input,select,textarea,[role=combobox]'))
-    .filter(el => visible(el) && !['hidden','submit','button','reset'].includes(el.type))
+    .filter(el => visible(el) && !el.matches(':disabled,[aria-disabled=true]') && !['hidden','submit','button','reset'].includes(el.type))
     .slice(0, 24).map(el => ({type: el.type || el.getAttribute('role') || '',
        label: label(el), autocomplete: el.autocomplete || '',
        required: !!el.required || el.getAttribute('aria-required') === 'true'}));
@@ -89,12 +100,24 @@ _OBSERVE = """({stamp, prefix}) => {
   let text = document.body?.innerText || '';
   if (text.length > 16000) text = text.slice(0, Math.max(0, text.lastIndexOf('\\n', 16000)));
   return { title:document.title.slice(0,160), heading:heading.slice(0,240), text,
-    links:select('a[href]').filter(visible).slice(0,120)
+    links:select('a[href]').filter(visible).slice(0,500)
       .map(a=>({url:a.href,label:(a.innerText || a.getAttribute('aria-label') || '').trim().slice(0,120)})),
     forms, controls,
     challenge:select('iframe[src],input[autocomplete],input[name],[data-sitekey]').slice(0,100)
       .map(el=>[el.getAttribute('src'),el.autocomplete,el.name,el.hasAttribute('data-sitekey')?'captcha':''].join(' '))};
 }""".replace("CONTROL_POLICY", _CONTROLS)
+
+
+def attributed_form_action(url, source):
+    """Attribute only; never authorize requests to form actions."""
+    try:
+        action = urlsplit(url)
+        root = institution_root(action.hostname or "")
+        return bool(root and root == institution_root(urlsplit(source).hostname or "")
+                    and action.scheme == "https" and action.username is None and action.password is None
+                    and action.port in (None, 443) and not action.query and not action.fragment)
+    except ValueError:
+        return False
 
 
 def redact(text):
@@ -251,6 +274,7 @@ class BrowserEngine:
         main_destination = origin
         current_origin = origin
         pins = {target(origin)[0]: ip}
+        visited_hosts = set()
         challenge = None
         failure = None
         pending_redirect = None
@@ -261,6 +285,7 @@ class BrowserEngine:
         revision = 0
         evidence_revision = 0
         sealed = False
+        attempted_entry = []
         stamp = "data-sarela-" + uuid4().hex
         request_limit = integer_env("SARELA_BROWSER_REQUESTS", 64, 8, 128)
         navigation_ms = 1000 * integer_env("SARELA_BROWSER_NAV_SECONDS", 8, 3, 12)
@@ -283,6 +308,14 @@ class BrowserEngine:
             request = route.request
             category = request.resource_type
             if sealed:
+                if (request.method == "GET" and request.is_navigation_request()
+                        and category == "document" and allowed_link(request.url, current_origin)
+                        and request.url not in visited):
+                    try:
+                        if request.frame == page.main_frame and request.url not in attempted_entry and len(attempted_entry) < 3:
+                            attempted_entry.append(request.url)
+                    except Error:
+                        pass
                 blocked(category, "INTERACTION_OFFLINE")
                 await route.abort()
                 return
@@ -412,7 +445,8 @@ class BrowserEngine:
                                "requires_intervention": bool(challenge)}
                 return observation
             url, http_status = response
-            result.domains_visited = 1
+            visited_hosts.add(target(url)[0])
+            result.domains_visited = len(visited_hosts)
             # Allow client rendering without waiting for analytics or a fully idle network.
             try:
                 await page.wait_for_load_state("networkidle", timeout=1200)
@@ -444,7 +478,9 @@ class BrowserEngine:
             for source, observed in observations:
                 texts.append({"source": source, "text": redact(observed["text"])})
                 for form in observed["forms"]:
+                    attributed_action = attributed_form_action(form["action"], source)
                     forms.append({
+                        "action_attributed": attributed_action,
                         "source": source, "has_restricted_action": bool(
                             form["action"] and not public_request_allowed(form["action"], current_origin, "GET")
                         ),
@@ -453,7 +489,10 @@ class BrowserEngine:
                         "fields": [{**item, "label": redact(item["label"])} for item in form["fields"]],
                         "buttons": [redact(button) for button in form["buttons"]],
                     })
-                for link in observed["links"]:
+                def relevance(link):
+                    text = link["label"] + " " + urlsplit(link["url"]).path
+                    return bool(re.search(r"pre.?aproba|pre.?califi|solicit|prestam|préstam|cr[eé]dit|eval[uú]a|consult", text, re.I))
+                for link in sorted(observed["links"], key=relevance, reverse=True):
                     if (len(candidates) < 40 and link["label"]
                             and allowed_link(link["url"], current_origin)
                             and not any(known["url"] == link["url"] for known in candidates.values())):
@@ -495,7 +534,7 @@ class BrowserEngine:
 
         def links_for_model():
             return [{"index": index, "label": link["label"],
-                     "path": redact(urlsplit(link["url"]).path)}
+                     "path": redact(urlsplit(link["url"]).path), "host": urlsplit(link["url"]).hostname}
                     for index, link in candidates.items() if link["url"] not in visited
                     and allowed_link(link["url"], current_origin)][:20]
 
@@ -526,7 +565,8 @@ class BrowserEngine:
                                 if needle in " ".join(line.casefold().split())][:4]}
 
         async def expand(element_id):
-            nonlocal sealed
+            nonlocal sealed, next_link, evidence_revision
+            attempted_entry.clear()
             frame, control = controls[element_id]
             locator = frame.locator(f'[{stamp}="{element_id}"]')
             if await locator.count() != 1:
@@ -545,6 +585,14 @@ class BrowserEngine:
                     await handle.dispose()
             # Give locally rendered panels a bounded opportunity to appear.
             await asyncio.sleep(.20)
+            if control["kind"] == "credit_entry" and len(attempted_entry) == 1:
+                candidates.clear()
+                candidates[next_link] = {"url": attempted_entry[0], "label": redact(control["label"])}
+                next_link += 1
+                controls.clear()
+                evidence_revision += 1
+                observation.update(links=links_for_model(), controls=[], forms=[], text="")
+                return {"action_status": "PUBLIC_ENTRY_OBSERVED", "links": links_for_model()}
             if page.url != current_origin:
                 return {"action_status": "UNEXPECTED_DOCUMENT", "requires_intervention": True}
             return await collect(current_origin, result.pages[-1]["http_status"])
@@ -581,7 +629,7 @@ class BrowserEngine:
                  no_arguments, stop, lambda args: not args),
         ]
         navigation = [
-            Tool("expand_public_section", "Open an observed local panel offline, with no external requests",
+            Tool("expand_public_section", "Open an observed public section or credit entry offline; any navigation must be selected separately",
                  {"type": "object", "properties": {"element_id": {"type": "string"}},
                   "required": ["element_id"], "additionalProperties": False},
                  expand, lambda args: set(args) == {"element_id"} and isinstance(args["element_id"], str)
@@ -602,7 +650,7 @@ class BrowserEngine:
         tools = ToolRegistry(observations + navigation)
         decision = await run_loop(
             instructions + " Follow observed public links or open an offered offline control by ID. "
-            "Finish when evidence is sufficient. Prefer new relevant links or controls over re-reading visible forms. Do not repeat probes, submit, enter data, or attempt challenges.",
+            "Finish when evidence is sufficient. Prioritize observed links to credit consultations or prequalification, including institution subdomains, and open the form before finishing if possible. Prefer new relevant links or controls over re-reading visible forms. Do not repeat probes, submit, enter data, or attempt challenges.",
             {"objective": objective, "page": initial}, tools, model=model, ask=ask,
             max_steps=steps, adaptive_steps=True, timeout=max(0.01, min(60, deadline - monotonic())),
             working_state=lambda observation=False: model_state(observation),

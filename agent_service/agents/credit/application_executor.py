@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Awaitable, Callable
 from .application import prepare
 
-ALLOWED_FIELDS=frozenset({"dni","email","phone","name","income"})
+ALLOWED_FIELDS=frozenset({"document_type","dni","email","phone","name","income"})
 STATUSES=frozenset({"OFFER_AVAILABLE","PREQUALIFIED","NO_OFFER","WAITING_EMAIL","MORE_DATA","USER_ACTION_REQUIRED","INCONCLUSIVE"})
 @dataclass(frozen=True)
 class Receipt:

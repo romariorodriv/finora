@@ -72,18 +72,19 @@
           <div class="credit-result-row"><strong>{{entity.provider}}</strong><small>{{executionLabel(entity.execution_status)}}</small></div>
           <p class="credit-note">{{entity.execution_message || 'Encontrar un formulario no confirma una evaluación.'}}</p>
           <a *ngIf="entity.official_product" [href]="entity.official_product" target="_blank" rel="noopener noreferrer">Ver página oficial</a>
-          <details *ngIf="entity.requirements?.length"><summary>Requisitos observados</summary>
+          <p *ngFor="let source of entity.consultation_sources"><a [href]="source" target="_blank" rel="noopener noreferrer">Abrir formulario de evaluación observado</a></p>
+          <details *ngIf="entity.requirements?.length" open><summary>Datos solicitados por la entidad</summary>
             <p *ngFor="let need of entity.requirements">{{labels([need.field])}} · {{need.available ? 'Ya indicado' : 'Por completar'}}</p>
           </details>
         </div>
         <ng-container *ngIf="scopes.length && !applicationHistoryError && !applicationHistoryBusy">
           <h3>Elige dónde solicitar una evaluación</h3>
           <div *ngFor="let scope of scopes" class="credit-entity">
-            <label><input type="checkbox" [checked]="selectedScopes.has(scope.scope_id)" [disabled]="sendBusy || (!selectedScopes.has(scope.scope_id) && selectedScopes.size>=3)" (change)="selectApplication(scope,$any($event.target).checked)"/> {{scope.provider}} · {{scope.action==='CONSULT'?'Consulta':'Solicitud'}} · S/ {{scope.objective.amount}} a {{scope.objective.term_months}} meses</label>
-            <p class="credit-note">Datos: {{labels(scope.fields) || 'Solo monto y plazo'}}. <a [href]="scope.privacy_url" target="_blank" rel="noopener noreferrer">Privacidad de la entidad</a></p>
+            <label><input type="checkbox" [checked]="selectedScopes.has(scope.scope_id)" [disabled]="sendBusy || (!selectedScopes.has(scope.scope_id) && selectedScopes.size>=3)" (change)="selectApplication(scope,$any($event.target).checked)"/> {{scope.provider}} · {{scope.action==='CONSULT'?'Consulta':'Solicitud'}} · Objetivo: S/ {{scope.objective.amount}} a {{scope.objective.term_months}} meses</label>
+            <p class="credit-note">Datos: {{labels(scope.fields) || 'Solo monto y plazo'}}. <a [href]="scope.privacy_url" target="_blank" rel="noopener noreferrer">Privacidad de la entidad</a> <a *ngIf="scope.web_page" [href]="scope.web_page" target="_blank" rel="noopener noreferrer">Formulario verificado</a></p>
           </div>
           <div *ngIf="selectedApplications.length" class="credit-fields">
-            <label *ngFor="let field of applicationFields">{{labels([field])}}<input [type]="field==='email'?'email':field==='phone'?'tel':'text'" maxlength="254" [ngModel]="applicationProfile[field]" (ngModelChange)="applicationProfile[field]=$event;applicationAuthorized=false" [ngModelOptions]="{standalone:true}" [disabled]="sendBusy"/></label>
+            <label *ngFor="let field of applicationFields">{{labels([field])}}<select *ngIf="field==='document_type'" [ngModel]="applicationProfile[field]" (ngModelChange)="applicationProfile[field]=$event;applicationAuthorized=false" [ngModelOptions]="{standalone:true}" [disabled]="sendBusy"><option value="">Seleccionar</option><option value="DNI">DNI</option></select><input *ngIf="field!=='document_type'" [type]="field==='email'?'email':field==='phone'?'tel':'text'" maxlength="254" [ngModel]="applicationProfile[field]" (ngModelChange)="applicationProfile[field]=$event;applicationAuthorized=false" [ngModelOptions]="{standalone:true}" [disabled]="sendBusy"/></label>
           </div>
           <label *ngIf="selectedApplications.length"><input type="checkbox" [(ngModel)]="applicationAuthorized" [disabled]="sendBusy"/> Autorizo compartir únicamente estos datos con las entidades seleccionadas para evaluar mi crédito. No autoriza aceptar ni contratar un préstamo.</label>
           <button *ngIf="selectedApplications.length" class="credit-primary" type="button" (click)="submitApproved()" [disabled]="!canSendApplications">Enviar {{selectedApplications.length}} evaluaciones autorizadas</button>

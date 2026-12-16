@@ -1,5 +1,6 @@
 """Reviewed seed directory. Inclusion is not a guarantee or product authorization."""
 from urllib.parse import urlsplit
+from ...core.institution_domains import institution_root
 SBS="https://www.sbs.gob.pe/app/pp/empresasweb/Paginas/EmpCaptarDep.aspx"
 REVIEWED="2026-12-06"
 ENTITIES={
@@ -16,6 +17,7 @@ def identity(url):
         if parsed.scheme!="https" or parsed.username or parsed.password or parsed.port not in (None,443): return None
         host=(parsed.hostname or "").removeprefix("www.")
     except ValueError: return None
+    host = institution_root(host)
     if host not in ENTITIES: return None
     name,product=ENTITIES[host]
     return {"name":name,"product":product,"source":SBS,"reviewed_at":REVIEWED,"scope":"LISTED_DEPOSIT_TAKING_ENTITY"}

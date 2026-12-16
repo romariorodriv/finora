@@ -1,6 +1,6 @@
 """Credit-specific application planning; no external writes without a reviewed connector."""
 from urllib.parse import urlsplit
-from .directory import ENTITIES
+from .directory import ENTITIES, identity
 from .discovery import BANKS
 
 def host(url):
@@ -16,13 +16,19 @@ def host(url):
 SEEDS={**{host(url):name for name,url in BANKS.items()},
        **{domain:name for domain,(name,url) in ENTITIES.items()}}
 
+def provider_name(url):
+    domain = host(url)
+    known = identity(url)
+    return known["name"] if known else SEEDS.get(domain, domain)
+
+
 def prepare(job):
     result=job.get("result") or {}
     rows={}
     for item in result.get("results",[]):
         domain=host(item.get("url",""))
         if not domain: continue
-        name=SEEDS.get(domain,domain)
+        name=provider_name(item["url"])
         key=name.casefold()
         # Only explicit ranges are compatible; a maximum is not eligibility.
         dimensions = item.get("public_comparison", {})
@@ -36,7 +42,7 @@ def prepare(job):
     for lead in result.get("market_leads",[]):
         domain=host(lead.get("url",""))
         if not domain: continue
-        name=SEEDS.get(domain,domain)
+        name=provider_name(lead["url"])
         rows.setdefault(name.casefold(),{"provider":name,"status":"NOT_EVALUATED","range_matches":False,
             "channel":"UNVERIFIED","required_fields":[],"authorized_fields":[],"submitted":False,
             "message":"Referencia pública; canal de evaluación no validado."})

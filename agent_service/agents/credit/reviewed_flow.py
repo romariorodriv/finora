@@ -22,6 +22,8 @@ class ReviewedChannel:
     product_source: str
     revision: str
     privacy_url: str
+    web_page: str | None = None
+    web_endpoint: str | None = None
 
 
 REVIEWED_CHANNELS: dict[str, ReviewedChannel] = {}
@@ -61,7 +63,9 @@ def _valid_channel(provider, channel):
     known = identity(channel.product_source)
     return (known and known["name"] == provider and known["product"] == channel.product_source
             and c.provider == provider and c.action in {"CONSULT", "APPLY"}
-            and c.fields <= ALLOWED_FIELDS and host(channel.privacy_url) == host(channel.product_source)
+            and c.fields <= ALLOWED_FIELDS
+            and (host(channel.privacy_url) == host(channel.product_source)
+                 or (channel.web_page and (privacy := identity(channel.privacy_url)) and privacy["name"] == provider))
             and re.fullmatch(r"[a-zA-Z0-9._-]{1,80}", channel.revision))
 
 
@@ -71,6 +75,8 @@ def _scope(job, provider, channel):
              "objective": objective_scope(job), "fields": sorted(c.fields),
              "product_source": channel.product_source, "privacy_url": channel.privacy_url,
              "revision": channel.revision}
+    if channel.web_page:
+        scope.update(web_page=channel.web_page, web_endpoint=channel.web_endpoint)
     scope["scope_id"] = hashlib.sha256(json.dumps(scope, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     return scope
 
@@ -97,7 +103,9 @@ def eligible(job, registry=None):
         if any((item.get("public_screening") or {}).get("status") == "INCOMPATIBLE_OBJECTIVE" for item in items):
             continue
         if any(item.get("status") != "ERROR" and _recent(item.get("observed_at"))
-               and (screen := item.get("public_screening") or {}).get("status") == "COMPATIBLE_OBJECTIVE"
+               and (screen := item.get("public_screening") or {}).get("status") in (
+                   {"COMPATIBLE_OBJECTIVE", "PENDING"} if channel.web_page and channel.connector.action == "CONSULT"
+                   else {"COMPATIBLE_OBJECTIVE"})
                and screen.get("product_source") == channel.product_source for item in items):
             channels[provider] = channel
     return channels
@@ -121,11 +129,18 @@ def enrich(job, plan, registry=None):
         elif provider in ready:
             scope = _scope(job, provider, ready[provider])
             scopes.append(scope)
-            state, message = "READY_FOR_CONSENT", "Canal revisado. Puedes autorizar esta evaluación."
+            state, message = "READY_FOR_CONSENT", ("Consulta revisada. La entidad determinará si existe una oferta; el monto y plazo no están confirmados."
+                if ready[provider].web_page and "COMPATIBLE_OBJECTIVE" not in screens
+                else "Canal revisado. Puedes autorizar esta evaluación.")
         elif blocked:
             state, message = "USER_ACTION_REQUIRED", "La entidad requiere intervención personal."
         elif row.get("status") in {"CHANNEL_UNAVAILABLE", "CHANNEL_NOT_INSPECTED", "FORM_NOT_FOUND"}:
             state, message = "CHANNEL_UNAVAILABLE", "No se pudo confirmar un canal de evaluación."
+        elif any(form.get("verification_status") == "PUBLIC_PURPOSE_VERIFIED"
+                 and form.get("kind") in {"CREDIT_PREQUALIFICATION", "CREDIT_EVALUATION", "CREDIT_APPLICATION"}
+                 and not form.get("requires_intervention") and identity(form.get("source", ""))
+                 and identity(form["source"])["name"] == provider for form in row.get("forms", [])):
+            state, message = "FORM_DISCOVERED", "Encontré un formulario de crédito y sus requisitos. Falta validar el envío automatizado; puedes abrir el formulario oficial."
         elif "COMPATIBLE_OBJECTIVE" not in screens:
             state, message = "OBJECTIVE_UNVERIFIED", "Falta verificar el producto, monto o plazo."
         else:

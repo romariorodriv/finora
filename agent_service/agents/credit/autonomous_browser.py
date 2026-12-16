@@ -2,14 +2,16 @@
 import asyncio
 import re
 
-from .application import prepare, SEEDS, host
+from .application import prepare, provider_name, host, SEEDS
+from .directory import identity
 from .classification import EVALUATION_FORMS, form_kind
 from ...core.budget import integer_env
 from ...core.guardrails import target
 
 
 FIELDS = {
-    "dni": r"\bdni\b|documento de identidad|n[uú]mero de documento",
+    "document_type": r"tipo de (?:documento|identificaci[oó]n)|tipo doc",
+    "dni": r"\bdni\b|documento de identidad|n[uú]mero de documento|n[°º.]?\s*(?:de )?documento",
     "email": r"e-?mail|correo",
     "phone": r"celular|tel[eé]fono|m[oó]vil",
     "name": r"nombre|apellido",
@@ -34,6 +36,8 @@ def describe(forms, origin):
                 intervention = True
                 continue
             matches = [name for name, pattern in FIELDS.items() if re.search(pattern, label, re.I)]
+            if "document_type" in matches:
+                matches = ["document_type"]
             if field_type in {"email", "tel"}:
                 matches = ["email" if field_type == "email" else "phone"]
             if len(matches) == 1:
@@ -46,7 +50,8 @@ def describe(forms, origin):
         if kind in {"LOGIN", "IDENTITY_VERIFICATION", "CONTRACT_RISK"}:
             intervention = True
         related = kind in EVALUATION_FORMS or kind == "CREDIT_SIMULATOR"
-        verified_purpose = related and form.get("explicit") and bool(observed) and not intervention
+        restricted = form.get("has_restricted_action", False) and not form.get("action_attributed", False)
+        verified_purpose = related and form.get("explicit") and bool(observed) and not intervention and not restricted
         candidates.append({
             "kind": kind, "source": form.get("source", origin), "fields": sorted(observed),
             "product_context": form.get("heading") or form.get("title") or "",
@@ -60,7 +65,7 @@ def describe(forms, origin):
                                     "POSSIBLY_CREDIT_RELATED" if related else "OBSERVED"),
             "execution_authorized": False,
             "possible_next_steps": ["REVIEW_PUBLIC_SOURCE"],
-            "requires_intervention": intervention or form.get("has_restricted_action", False),
+            "requires_intervention": intervention or restricted,
         })
     return candidates
 
@@ -82,7 +87,7 @@ def requirements(provider, forms, objective, dates):
     for form in forms:
         source = form.get("source", "")
         domain = host(source)
-        if (domain not in SEEDS or SEEDS[domain].casefold() != provider.casefold()
+        if ((not identity(source) and domain not in SEEDS) or provider_name(source).casefold() != provider.casefold()
                 or form.get("kind") not in EVALUATION_FORMS):
             continue
         for field in dict.fromkeys(form.get("required_fields", [])):
@@ -91,10 +96,18 @@ def requirements(provider, forms, objective, dates):
             objective_key = "term_months" if field == "term" else field
             known = field in {"amount", "term"} and objective.get(objective_key) is not None
             yield dict(field=field, required=True, channel="WEB", source=source,
-                       observed_at=dates.get(domain), status="OBSERVED", available=known,
+                       observed_at=dates.get(domain) or next((value for key, value in dates.items() if provider_name("https://" + key + "/") == provider), None), status="OBSERVED", available=known,
                        purpose="Evaluación de crédito", sensitive=field not in {"amount", "term"},
                        data_type="number" if field in {"income", "amount", "term", "tenure"} else "text",
                        intervention=not known or bool(form.get("requires_intervention")))
+
+
+def _safe_source(url):
+    try:
+        target(url)
+        return True
+    except ValueError:
+        return False
 
 
 async def discover_forms(job, inspector):
@@ -104,7 +117,7 @@ async def discover_forms(job, inspector):
     observations = {}
     for item in result.get("results", []):
         navigation = item.get("navigation", {})
-        if not navigation.get("pages_inspected"):
+        if not navigation.get("pages_inspected") or (not item.get("observed_forms") and navigation.get("stop_reason") in {"STEP_LIMIT", "NO_PROGRESS"}):
             continue
         domain = host(item["url"])
         forms, _, reason = observations.get(domain, ([], True, None))
@@ -134,14 +147,24 @@ async def discover_forms(job, inspector):
         await asyncio.gather(*tasks, return_exceptions=True)
 
     dates = {host(item.get("url", "")): item.get("observed_at") for item in result.get("results", [])}
-    by_provider = {SEEDS.get(domain, domain).casefold(): entry for domain, entry in observations.items()}
+    by_provider = {}
+    for domain, (forms, ok, reason) in observations.items():
+        key = provider_name("https://" + domain + "/").casefold()
+        prior, prior_ok, prior_reason = by_provider.get(key, ([], False, None))
+        by_provider[key] = (prior + forms, prior_ok or ok,
+                            "USER_ACTION_REQUIRED" if "USER_ACTION_REQUIRED" in (reason, prior_reason) else reason)
     for row in plan["entities"]:
         found = by_provider.get(row["provider"].casefold())
         if found is None:
             row["status"] = "CHANNEL_NOT_INSPECTED"
             continue
         forms, ok, reason = found
+        verified_sources = sorted({form["source"] for form in forms
+            if form.get("kind") in EVALUATION_FORMS and form.get("verification_status") == "PUBLIC_PURPOSE_VERIFIED"
+            and not form.get("requires_intervention") and identity(form.get("source", ""))
+            and provider_name(form["source"]) == row["provider"] and _safe_source(form["source"])})
         row.update(
+            consultation_sources=verified_sources,
             requirements=list(requirements(row["provider"], forms, job.get("objective") or {}, dates))[:40],
             forms=forms, candidate_fields=sorted({key for form in forms for key in form["fields"]}),
             required_fields=sorted({key for form in forms for key in form.get("required_fields", [])}),
