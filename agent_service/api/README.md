@@ -1,4 +1,4 @@
-# Public Python API migration (candidate, not production)
+# Public Python API
  
 Target: one Python modular backend, with one public FastAPI process and one
 independently scalable specialist worker process. Existing S3/CloudFront Angular
@@ -30,19 +30,11 @@ Redis/brokers at this stage. No Brain/chat or parallel product architecture.
   rollout; the Angular route is redirected. Existing records are preserved.
 - Offline API contract/security tests plus opt-in PostgreSQL queue integration.
 
-## Not yet deployable
+## Operational limitations
 
-The existing Spring Boot service remains the production API until the candidate
-passes PostgreSQL and end-to-end checks. No production routing or data changes
-are included. The Credit research queue is ported; real application dispatch
-still requires a durable worker, a reviewed lender and integration validation.
-Legacy financial dashboard/import/admin functionality remains disabled, rather
-than returning fictional data. New legacy simulation approvals and optional
-employment collection are disabled; previously stored history and user deletion
-remain available. Do not stop Spring Boot or point the public domain to this
-candidate yet.
+Python is the public API. Real lender submissions remain disabled pending reviewed integrations and durable dispatch validation. Historical records are preserved.
 
-The candidate application ledger requires the additive `application_attempts.sql`
+The application ledger requires the additive `application_attempts.sql`
 migration on a disposable test database before integration tests. No real lender
 is configured. The partner transport only accepts reviewed, fixed HTTPS endpoints
 and explicitly mapped requests/responses; it does not derive a destination from
@@ -77,7 +69,7 @@ real OAuth integration correctness. For isolated integration work, install
 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_LOGIN_REDIRECT_URI`,
 and `TOKEN_ENCRYPTION_KEY`. Existing JDBC PostgreSQL URLs are accepted.
 Only use `SARELA_INSECURE_LOCAL_COOKIES=1` for loopback HTTP development.
-Run the candidate on a private test port:
+Run the API on a private test port:
 
 ```bash
 uvicorn agent_service.api.main:create_app --factory --host 127.0.0.1 --port 8081 --no-access-log
@@ -105,5 +97,4 @@ The target services are the public FastAPI factory on loopback port 8080
 and the existing Python worker (agent_service.main:app) on port 8001 with
 `SARELA_TASK_BACKEND_URL=http://127.0.0.1:8080` and the same internal task key.
 Keep the reverse proxy from routing /internal/ publicly. Validate actual service
-unit paths and environment-file names before changing systemd. Do not remove
-the live Java artifact until confirmed cutover.
+unit paths and environment-file names before changing systemd. Historical SQL migrations remain in backend/sql.
