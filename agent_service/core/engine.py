@@ -14,7 +14,7 @@ class RunResult:
     telemetry: dict = field(default_factory=dict)
 
 async def run_loop(instructions, context, registry, *, model=None, max_steps=2, timeout=18, ask=None,
-                   stop_when=None, working_state=None):
+                   stop_when=None, working_state=None, adaptive_steps=False):
     if not 1<=max_steps<=5 or not 0<timeout<=60:
         raise ValueError("Invalid execution budget")
     telemetry = {"calls": 0, "responses": 0, "selected": [], "executed": [],
@@ -38,7 +38,8 @@ async def run_loop(instructions, context, registry, *, model=None, max_steps=2, 
     async def execute():
         nonlocal phase
         useful_steps = 0
-        while useful_steps < max_steps:
+        step_limit = max_steps
+        while useful_steps < step_limit:
             phase = "model"
             ticket = await budget.authorize("model") if budget else None
             if budget and ticket is None:
@@ -114,6 +115,11 @@ async def run_loop(instructions, context, registry, *, model=None, max_steps=2, 
                         if isinstance(value, dict) else "OBSERVED",
                         "new_evidence": novel or bool(working_state and state != working_state())})
                     observations.append(value)
+                    # Extend only at the boundary when a new observation was obtained.
+                    if (adaptive_steps and useful_steps == step_limit and step_limit < 5
+                            and telemetry["actions"][-1]["new_evidence"]
+                            and telemetry["actions"][-1]["outcome"] == "OBSERVED"):
+                        step_limit += 1
             except (AttributeError,ValueError,KeyError,TypeError):
                 return "INVALID_TOOL"
             if stop_when and (status := stop_when(value)):
@@ -122,7 +128,7 @@ async def run_loop(instructions, context, registry, *, model=None, max_steps=2, 
                         {"role":"tool","tool_call_id":call["id"],"content":json.dumps(value,ensure_ascii=False)}]
             if working_state:
                 summary = {"objective": context["objective"], "progress": telemetry["actions"],
-                           "remaining_steps": max_steps - useful_steps}
+                           "remaining_steps": step_limit - useful_steps}
                 # Preserve the current choices after read-only probes while retaining only the last exchange.
                 if "links" not in value:
                     summary["page"] = working_state(observation=True)
