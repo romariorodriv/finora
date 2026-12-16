@@ -5,6 +5,7 @@ import re
 import socket
 import ssl
 from time import monotonic
+from .institution_domains import same_institution
 from urllib.parse import parse_qsl, unquote, urljoin, urlsplit
 
 _HOST = re.compile(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$")
@@ -43,7 +44,10 @@ def public_request_allowed(url, origin, method):
 
 
 def allowed_link(url, origin):
-    return url != origin and public_request_allowed(url, origin, "GET")
+    try:
+        return url != origin and same_institution(target(url)[0], target(origin)[0])
+    except ValueError:
+        return False
 
 
 def public_citation(url):
@@ -63,7 +67,8 @@ def redirect_target(source, location, origin):
     if not location:
         raise ValueError("REDIRECT_BLOCKED")
     destination = public_citation(urljoin(source, location))
-    if target(destination)[0].removeprefix("www.") != target(origin)[0].removeprefix("www."):
+    left, right = target(destination)[0], target(origin)[0]
+    if not (same_institution(left, right) or left.removeprefix("www.") == right.removeprefix("www.")):
         raise ValueError("REDIRECT_BLOCKED")
     return destination
 

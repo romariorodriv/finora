@@ -5,6 +5,7 @@ crash/timeout is an unknown outcome, not permission to repeat the submission.
 """
 import asyncio
 import json
+import os
 import re
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -13,7 +14,9 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field
 from .jobs import JobError, job, parse_id
 from ..agents.credit.application_executor import Receipt, STATUSES
-from ..agents.credit.reviewed_flow import REVIEWED_CHANNELS, consent_scope, enrich
+from ..agents.credit.reviewed_flow import REVIEWED_CHANNELS, consent_scope, enrich, _recent
+from ..agents.credit.web_consultation import PreflightBlocked, policies_from_env, reviewed_channel
+from ..agents.credit.directory import identity
 
 
 class Approval(BaseModel):
@@ -21,7 +24,7 @@ class Approval(BaseModel):
     provider: str = Field(min_length=1, max_length=120)
     scope_id: str = Field(pattern=r"^[a-f0-9]{64}$")
     authorize: bool
-    profile: dict[str, str] = Field(default_factory=dict, max_length=5)
+    profile: dict[str, str] = Field(default_factory=dict, max_length=6)
 
 
 def _blocked():
@@ -33,6 +36,8 @@ def validate_profile(profile, fields):
         raise _blocked()
     for key, value in profile.items():
         if not isinstance(value, str) or value != value.strip() or not 1 <= len(value) <= 254:
+            raise _blocked()
+        if key == "document_type" and value != "DNI":
             raise _blocked()
         if key == "dni" and not re.fullmatch(r"[0-9]{8}", value):
             raise _blocked()
@@ -58,16 +63,42 @@ def view(row):
     return {"id": str(row["id"]), "provider": row["provider"], "state": state,
             "reference": row["reference"], "authorized_at": row["authorized_at"],
             "completed_at": row["completed_at"], "submitted": (
+                False if state == "USER_ACTION_REQUIRED" and row["reference"] is None else
                 None if state in {"SENDING", "SUBMISSION_UNCONFIRMED", "INCONCLUSIVE"} else True)}
 
 
 class ApplicationAttempts:
-    def __init__(self, db, registry=None):
+    def __init__(self, db, registry=None, web_policies=None):
         self.db = db
         self.registry = REVIEWED_CHANNELS if registry is None else registry
+        self.web_policies = (policies_from_env(os.getenv("SARELA_REVIEWED_WEB_CONSULTATIONS"))
+                             if web_policies is None and registry is None else web_policies or ())
+
+    def registry_for(self, source):
+        """Use durable job observations, not transient UI observations or model guesses."""
+        registry = dict(self.registry)
+        for policy in self.web_policies:
+            if policy.provider in registry:
+                continue
+            forms = [form for item in (source.get("result") or {}).get("results", [])
+                     if _recent(item.get("observed_at")) and item.get("status") != "ERROR"
+                     and (known := identity(item.get("url", ""))) and known["name"] == policy.provider
+                     and item.get("navigation", {}).get("stop_reason") != "USER_ACTION_REQUIRED"
+                     for form in item.get("observed_forms", [])
+                     if form.get("source") == policy.page
+                     and form.get("kind") in {"CREDIT_PREQUALIFICATION", "CREDIT_EVALUATION"}
+                     and form.get("verification_status") == "PUBLIC_PURPOSE_VERIFIED"
+                     and not form.get("requires_intervention")]
+            sets = {tuple(sorted(set(f.get("required_fields", [])))) for f in forms}
+            if len(forms) == 1 and len(sets) == 1:
+                fields = set(next(iter(sets)))
+                # DNI document type is supported only with a corresponding DNI field.
+                if fields and fields <= policy.allowed_fields and ("document_type" not in fields or "dni" in fields):
+                    registry[policy.provider] = reviewed_channel(policy, fields)
+        return registry
 
     def plan(self, source, plan):
-        return enrich(source, plan, self.registry)
+        return enrich(source, plan, self.registry_for(source))
 
     def list(self, owner, task_id):
         with self.db.tx() as conn:
@@ -90,7 +121,8 @@ class ApplicationAttempts:
             if not source:
                 raise _blocked()
             try:
-                scope, channel = consent_scope(job(source), approval.provider, self.registry)
+                source_job = job(source)
+                scope, channel = consent_scope(source_job, approval.provider, self.registry_for(source_job))
             except ValueError:
                 raise _blocked() from None
             if approval.scope_id != scope["scope_id"]:
@@ -134,6 +166,8 @@ class ApplicationAttempts:
                     and isinstance(receipt.reference, str)
                     and re.fullmatch(r"[a-zA-Z0-9._:-]{1,120}", receipt.reference)):
                 state, reference = receipt.status, receipt.reference
+        except PreflightBlocked:
+            state = "USER_ACTION_REQUIRED"
         except Exception:
             pass  # Do not log provider responses or retry uncertain submissions.
         return await asyncio.to_thread(self.finish, owner, row["id"], state, reference)

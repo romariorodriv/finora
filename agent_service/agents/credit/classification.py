@@ -3,6 +3,7 @@ import re
 import unicodedata
 
 FIELDS = {
+    "document_type": r"tipo de (?:documento|identificacion)|tipo doc",
     "dni": r"\bdni\b|documento de identidad|numero de documento",
     "name": r"\bnombres?\b|apellidos?|nombre completo",
     "email": r"correo|e-mail|email",
@@ -44,9 +45,9 @@ def form_kind(form):
         return "CONTRACT_RISK"
     if re.search(r"contact|escribenos|enviar mensaje|te llamamos", local):
         return "CONTACT"
-    if credit and re.search(r"precalific|preaprob", local):
+    if credit and (re.search(r"precalific|preaprob", local) or (re.search(r"precalific|preaprob", context) and re.search(r"consult|precalific|verificar|evaluar|continuar", buttons))):
         return "CREDIT_PREQUALIFICATION"
-    if credit and re.search(r"evaluaci[oó]n crediticia|evaluar (?:mi |el )?credit|consulta(?:r)? (?:mi |el )?credit", local):
+    if credit and re.search(r"evaluacion crediticia|evaluar (?:mi |el )?credit|consulta(?:r)? (?:mi |el )?credit", local):
         return "CREDIT_EVALUATION"
     if credit and re.search(r"solicitar|postular|solicitud de (?:prestam|credit)", local):
         return "CREDIT_APPLICATION"

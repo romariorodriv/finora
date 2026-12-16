@@ -2,6 +2,7 @@
 from urllib.parse import urlsplit
 import re
 from .directory import identity
+from ...core.institution_domains import same_institution
 from .comparison import compare, range_evidence
 from .classification import EVALUATION_FORMS
 from .evidence import relevant_statement
@@ -28,7 +29,7 @@ def annotate(result, amount=None, term=None):
         item["preliminary_status"] = "PUBLIC_EVIDENCE_ONLY" if any(
             v != "UNKNOWN" for v in dimensions.values()) else "INSUFFICIENT_INFORMATION"
         forms = [f for f in item.get("observed_forms", [])
-                 if f.get("kind") in EVALUATION_FORMS and host(f.get("source")) == host(origin)
+                 if f.get("kind") in EVALUATION_FORMS and same_institution(host(f.get("source")), host(origin))
                  and host(origin)]
         item["public_screening"] = {
             "form_status": "OBSERVED" if forms else "NOT_FOUND" if item.get("navigation", {}).get("pages_inspected") else "NOT_INSPECTED",
