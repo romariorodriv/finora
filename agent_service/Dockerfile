@@ -1,7 +1,8 @@
 FROM python:3.11-slim
 WORKDIR /srv
 COPY agent_service/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt && playwright install --with-deps chromium
+COPY agent_service/api/requirements.txt api-requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt -r api-requirements.txt && playwright install --with-deps chromium
 COPY agent_service /srv/agent_service
 RUN useradd -m agent
 ENV PLAYWRIGHT_BROWSERS_PATH=/root/.cache/ms-playwright
