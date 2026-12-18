@@ -55,7 +55,10 @@ def observe(page):
                     el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.name),
                 required: el.required || el.getAttribute('aria-required') === 'true',
                 disabled: el.disabled,
-                form_index: el.form ? forms.indexOf(el.form) : null
+                form_index: el.form ? forms.indexOf(el.form) : null,
+                ...(el.tagName === 'SELECT' ? {
+                    options: [...el.options].slice(0, 12).map(option => clean(option.text, 80))
+                } : {})
             }));
         const links = [...document.querySelectorAll('a[href]')]
             .filter(el => visible(el) && el.protocol === 'https:' && clean(el.innerText))

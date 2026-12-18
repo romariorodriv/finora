@@ -1,0 +1,152 @@
+"""Offline decision-flow regression tests; no public websites or API credits."""
+import json
+import os
+import unittest
+from unittest.mock import MagicMock, patch
+
+from .decision import available_links, explore, visit_key
+
+
+def model_response(action, link=None, fields=None, status="completed"):
+    decision = {"action": action, "link_id": link, "field_ids": fields or [], "reason": "Prueba"}
+    return {"status": status, "model": "test-model",
+            "output": [{"type": "message", "content": [{"type": "output_text",
+                        "text": json.dumps(decision)}]}],
+            "usage": {"input_tokens": 120, "output_tokens": 20, "total_tokens": 140}}
+
+
+def page(url, *, links=None, fields=None, buttons=None, status="PAGE_READ", final=None):
+    return {"url": url, "status": status, "http_status": 200 if status == "PAGE_READ" else 403,
+            "final_url": final or url, "elapsed_ms": 10,
+            "document": {"title": "Crédito", "text_excerpt": "Página pública de crédito",
+                         "html_forms": 0, "links": links or [], "fields": fields or [],
+                         "buttons": buttons or []} if status == "PAGE_READ" else None}
+
+
+def field(label, kind="text", **extra):
+    return {"label": label, "type": kind, "required": False, "disabled": False,
+            "form_index": None, **extra}
+
+
+@patch.dict(os.environ, {"OPENAI_API_KEY": "fixture-key", "SARELA_DECISION_MODEL": "test-model"})
+class DecisionTests(unittest.TestCase):
+    @patch("agent_service.credit.decision.httpx.post")
+    @patch("agent_service.credit.decision.inspect")
+    def test_home_reaches_observed_prequalification_without_html_form(self, inspect, post):
+        home = "https://www.example.com/"
+        consult = "https://apply.example.com/consult?utm_source=home"
+        inspect.side_effect = [
+            page(home, links=[{"text": "Inicio", "url": home},
+                              {"text": "Pide tu crédito", "url": consult},
+                              {"text": "Externo", "url": "https://example.com.attacker.invalid/"}]),
+            page(consult, fields=[field("", "select-one", options=["DNI", "CE"]),
+                                  field("Número de documento"), field("Correo"),
+                                  field("Publicidad", "checkbox")], buttons=["Consultar"]),
+        ]
+        responses = [model_response("FOLLOW_LINK", link=1),
+                     model_response("PREQUALIFICATION_FOUND", fields=[1, 2, 3, 4])]
+        post.side_effect = [MagicMock(**{"json.return_value": response}) for response in responses]
+        browser = MagicMock()
+        result = explore(browser, home, 3000, 12)
+        self.assertEqual(result["status"], "PREQUALIFICATION_FOUND")
+        self.assertEqual(result["pages_attempted"], 2)
+        self.assertEqual(result["api_requests"], 2)
+        self.assertEqual(result["total_tokens"], 280)
+        self.assertFalse(result["submitted"])
+        self.assertEqual(result["source"], "https://apply.example.com/consult")
+        self.assertEqual(result["observed_fields"][0]["options"], ["DNI", "CE"])
+        self.assertFalse(result["observed_fields"][0]["html_required"])
+        self.assertEqual(inspect.call_args_list[1].args, (browser, consult))
+        request = post.call_args_list[0].kwargs["json"]
+        self.assertNotIn("tools", request)
+        self.assertNotIn("utm_source", request["input"])
+        self.assertNotIn("attacker.invalid", request["input"])
+        self.assertTrue(request["text"]["format"]["strict"])
+        self.assertFalse(request["store"])
+
+    @patch("agent_service.credit.decision.httpx.post")
+    @patch("agent_service.credit.decision.inspect")
+    def test_forbidden_never_calls_model(self, inspect, post):
+        url = "https://example.com/"
+        inspect.return_value = page(url, status="HTTP_FORBIDDEN", final=url + "?challenge=private")
+        result = explore(MagicMock(), url, 3000, 12)
+        self.assertEqual(result["status"], "HTTP_FORBIDDEN")
+        self.assertEqual(result["api_requests"], 0)
+        self.assertEqual(result["total_tokens"], 0)
+        self.assertNotIn("challenge", json.dumps(result))
+        post.assert_not_called()
+
+    @patch("agent_service.credit.decision.httpx.post")
+    @patch("agent_service.credit.decision.inspect")
+    def test_unobserved_link_cannot_be_executed(self, inspect, post):
+        url = "https://example.com/"
+        inspect.return_value = page(url, links=[{"text": "Ver", "url": "https://example.com/loan"}])
+        post.return_value.json.return_value = model_response("FOLLOW_LINK", link=999)
+        result = explore(MagicMock(), url, 3000, 12)
+        self.assertEqual(result["status"], "INVALID_DECISION")
+        inspect.assert_called_once()
+        post.assert_called_once()
+
+    @patch("agent_service.credit.decision.httpx.post")
+    @patch("agent_service.credit.decision.inspect")
+    def test_fake_field_and_empty_form_cannot_be_claimed(self, inspect, post):
+        inspect.return_value = page("https://example.com/", fields=[field("Correo")], buttons=["Enviar"])
+        post.return_value.json.return_value = model_response("PREQUALIFICATION_FOUND", fields=[2])
+        result = explore(MagicMock(), "https://example.com/", 3000, 12)
+        self.assertEqual(result["status"], "INVALID_DECISION")
+        self.assertEqual(result["observed_fields"], [])
+
+    @patch("agent_service.credit.decision.httpx.post")
+    @patch("agent_service.credit.decision.inspect")
+    def test_page_limit_at_three(self, inspect, post):
+        urls = [f"https://example.com/{i}" for i in range(4)]
+        inspect.side_effect = [page(urls[i], links=[{"text": "Siguiente", "url": urls[i+1]}])
+                               for i in range(3)]
+        post.return_value.json.return_value = model_response("FOLLOW_LINK", link=1)
+        result = explore(MagicMock(), urls[0], 3000, 12)
+        self.assertEqual(result["status"], "PAGE_LIMIT")
+        self.assertEqual(inspect.call_count, 3)
+        self.assertEqual(post.call_count, 3)
+        self.assertEqual(result["api_requests"], 3)
+
+    @patch("agent_service.credit.decision.httpx.post")
+    @patch("agent_service.credit.decision.inspect")
+    def test_outside_scope_redirect_not_interpreted(self, inspect, post):
+        url = "https://example.com/"
+        inspect.return_value = page(url, final="https://other.example/")
+        result = explore(MagicMock(), url, 3000, 12)
+        self.assertEqual(result["status"], "OUT_OF_SCOPE")
+        post.assert_not_called()
+
+    @patch("agent_service.credit.decision.httpx.post")
+    @patch("agent_service.credit.decision.inspect")
+    def test_redirect_back_does_not_repeat_decision(self, inspect, post):
+        home = "https://example.com/"
+        next_url = "https://example.com/next"
+        inspect.side_effect = [page(home, links=[{"text": "Siguiente", "url": next_url}]),
+                               page(next_url, final=home)]
+        post.return_value.json.return_value = model_response("FOLLOW_LINK", link=1)
+        result = explore(MagicMock(), home, 3000, 12)
+        self.assertEqual(result["status"], "ALREADY_VISITED")
+        post.assert_called_once()
+
+    @patch("agent_service.credit.decision.httpx.post")
+    @patch("agent_service.credit.decision.inspect")
+    def test_incomplete_response_stops_without_retry(self, inspect, post):
+        url = "https://example.com/"
+        inspect.return_value = page(url)
+        post.return_value.json.return_value = model_response("STOP", status="incomplete")
+        result = explore(MagicMock(), url, 3000, 12)
+        self.assertEqual(result["status"], "MODEL_INCOMPLETE")
+        post.assert_called_once()
+
+    def test_dedup_and_scope(self):
+        home = "https://www.example.com/"
+        document = {"links": [{"text": "Inicio", "url": home + "#menu"},
+                              {"text": "A", "url": "https://apply.example.com/loan?utm_source=a"},
+                              {"text": "B", "url": "https://apply.example.com/loan?utm_source=b"},
+                              {"text": "C", "url": "https://example.com.evil.org/"},
+                              {"text": "PDF", "url": "https://example.com/terms.pdf"},
+                              {"text": "HTTP", "url": "http://example.com/loan"}]}
+        links = available_links(document, "example.com", {visit_key(home)})
+        self.assertEqual([link["text"] for link in links], ["A"])

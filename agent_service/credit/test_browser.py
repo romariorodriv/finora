@@ -112,6 +112,8 @@ class RenderedDocumentTests(unittest.TestCase):
                     <title>Crédito demo</title>
                     <style>.hidden { display: none; }</style>
                     <form id="credit">
+                      <label for="doc">Tipo de documento</label>
+                      <select id="doc" required><option value="PRIVATE_VALUE">DNI</option><option value="other">CE</option></select>
                       <label for="amount">Monto</label>
                       <input id="amount" name="amount" required value="DO_NOT_EXTRACT">
                       <input type="hidden" name="csrf-token" value="HIDDEN_TOKEN">
@@ -128,11 +130,13 @@ class RenderedDocumentTests(unittest.TestCase):
                 result = observe(page)
                 self.assertEqual(result["title"], "Crédito demo")
                 self.assertEqual(result["html_forms"], 1)
-                self.assertEqual([f["label"] for f in result["fields"]], ["Monto", "Correo"])
-                self.assertEqual([f["form_index"] for f in result["fields"]], [0, None])
+                self.assertEqual([f["label"] for f in result["fields"]], ["Tipo de documento", "Monto", "Correo"])
+                self.assertEqual([f["form_index"] for f in result["fields"]], [0, 0, None])
                 self.assertTrue(all(f["required"] for f in result["fields"]))
                 self.assertEqual(result["buttons"], ["Consultar"])
                 self.assertEqual(result["links"], [{"text": "Ver producto", "url": "https://example.com/credit"}])
+                self.assertEqual(result["fields"][0]["options"], ["DNI", "CE"])
+                self.assertNotIn("PRIVATE_VALUE", str(result))
                 self.assertNotIn("DO_NOT_EXTRACT", str(result))
                 self.assertNotIn("HIDDEN_TOKEN", str(result))
                 self.assertNotIn("hidden_css", str(result))

@@ -78,7 +78,35 @@ navegación aislado sin acceso a la red privada, metadata ni secretos. Si el
 sandbox no está disponible, no se desactiva. No procesa el interior de iframes,
 no navega enlaces y no clasifica formularios todavía.
 
-Siguiente: interpretar campos, navegar de forma controlada y consulta autorizada.
+### Prueba de decisión y navegación limitada (consume OpenAI)
+
+```bash
+python -m unittest agent_service.credit.test_decision -v
+python -m agent_service.credit.decision https://example.com/ 3000 12
+```
+
+La primera instrucción usa respuestas simuladas, sin consumir créditos. La
+segunda parte de una URL inicial pública revisada por el operador. El modelo
+recibe una observación compacta, no HTML bruto, y devuelve una acción JSON con
+identificadores de enlaces/campos observados. Python verifica la acción y sigue
+solo enlaces HTTPS de la misma familia de hostname: si el sitio inicial es
+`www.example.com`, permite `example.com` y sus subdominios; si no tiene
+`www`, se limita al hostname inicial y sus subdominios. Esto no es una
+verificación de identidad ni un control de egress. Un redirect fuera de alcance
+detiene la interpretación, no impide que Chromium haya realizado la petición.
+
+Máximo tres páginas (dos enlaces adicionales) y una llamada sin herramientas
+a OpenAI por página legible; cero llamadas ante error de acceso. El modelo
+predeterminado es `gpt-6-luna` (configurable con `SARELA_DECISION_MODEL`).
+La salida registra las acciones, tokens del proveedor, campos seleccionados
+y el estado de finalización. Un campo sin atributo HTML required no implica
+que sea opcional. No se aprueban préstamos, se solicitan datos personales ni
+se aceptan consentimientos. Los candidatos encontrados aún necesitan verificar
+su identidad, requisitos y permiso de ejecución. Sin memoria persistente.
+Sigue siendo una prueba local con URL de confianza; no publicar como endpoint.
+
+Siguiente: validar la decisión real; después identificar datos faltantes y
+diseñar una consulta expresamente autorizada.
 No introducir colas, memoria ni persistencia nueva hasta justificar su necesidad.
 
 - [Operación y limpieza de Credit](docs/OPERACION.md)
