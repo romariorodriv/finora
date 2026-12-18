@@ -222,3 +222,43 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["amount_summary"]["highest_published"], 8000)
         self.assertNotIn("historical private task", str(budget.checkpoint))
         self.assertNotIn("private preference", str(budget.checkpoint))
+
+    async def test_credit_reuses_observed_amount_and_term_from_fresh_product(self):
+        sources = [f"https://{host}.example/prestamo" for host in ("one", "two", "three")]
+        now = datetime.now(timezone.utc)
+        memory = {"preferences": [{"value": "private preference"}],
+                  "candidates": [{"taskId": "historical private task"}], "payloadBytes": 1210,
+                  "publicKnowledge": [
+                      {"kind": "PRODUCT_TERMS", "sourceUrl": sources[1], "verification": "PUBLICLY_OBSERVED",
+                       "verifiedAt": now.isoformat(), "expiresAt": (now + timedelta(hours=1)).isoformat(),
+                       "content": {"product_observed": True, "statements": {"amount": ["Desde S/ 500 hasta S/ 8000"], "term": ["De 3 a 36 meses"]}}},
+                      {"kind": "PRODUCT_TERMS", "sourceUrl": sources[2], "verification": "EXPIRED",
+                       "verifiedAt": (now - timedelta(days=3)).isoformat(),
+                       "expiresAt": (now - timedelta(days=1)).isoformat(),
+                       "content": {"statements": {"amount": ["Desde S/ 500 hasta S/ 99999"]}}},
+                  ]}
+        objective = {"purpose": "personal", "amount": 1600, "term_months": 12}
+        market = AsyncMock(return_value={"leads": [{"url": url} for url in sources], "search_requests": 1,
+                                         "stop_reason": "FINISHED", "refinement_stop_reason": "SATURATION"})
+
+        async def inspect(url, received_objective):
+            self.assertEqual(received_objective, objective)
+            return {"url": url, "status": "CHANNEL_REVIEW_REQUIRED", "fields": [], "observed_forms": [],
+                    "public_evidence": [{"kind": "amount", "text": "Hasta S/ 4000", "source": url}],
+                    "navigation": {"stop_reason": "FINISHED", "errors": [], "page_urls": [url],
+                                   "domains_visited": 1, "pages_inspected": 1}}
+
+        specialist = Agent("credit", "Fixture", None, None, investigate_objective=discover)
+        budget = DurableResearch({"attempt": 1, "elapsedMillis": 0, "researchRevision": 0}, AsyncMock(), monotonic())
+        with patch("agent_service.agents.credit.discovery.research_market", market), \
+             patch("agent_service.agents.credit.discovery.inspect", side_effect=inspect) as browser:
+            result = await investigate(specialist, objective, None, budget, memory)
+        market.assert_awaited_once()
+        self.assertEqual(market.await_args.args, (objective,))
+        self.assertEqual([call.args[0] for call in browser.await_args_list], [sources[0], sources[2]])
+        self.assertEqual(result["memory_metrics"]["public_reused"], 1)
+        self.assertEqual(result["memory_metrics"]["requires_reverification"], 1)
+        self.assertEqual(result["memory_metrics"]["model_context_tokens_from_memory"], 0)
+        self.assertEqual(result["amount_summary"]["highest_published"], 8000)
+        self.assertNotIn("historical private task", str(budget.checkpoint))
+        self.assertNotIn("private preference", str(budget.checkpoint))

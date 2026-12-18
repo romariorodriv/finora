@@ -208,6 +208,28 @@ class PostgresQueueTests(TestCase):
         with self.assertRaises(JobError):
             self.jobs.get(2,created["id"])
 
+    def test_expired_products_return_only_as_rediscovery_hints(self):
+        now=datetime.now(timezone.utc)
+        with self.db.tx() as conn:
+            for age,domain in ((0,"fresh"),(3,"expired"),(35,"too-old")):
+                at=now-timedelta(days=age)
+                result=self.public_result(at)
+                item=result["results"][0]
+                url=f"https://{domain}.example.com/prestamo-personal"
+                item.update(url=url,navigation={"page_urls":[url]},observed_products=[url])
+                item["public_evidence"][0]["source"]=url
+                publish(conn,result,at)
+        worker=uuid4()
+        self.create()
+        lease=self.queue.claim(worker,["credit"])
+        context=self.queue.context(lease["taskId"],lease["runId"],worker)
+        self.assertEqual([f["verification"] for f in context["publicKnowledge"]],
+                         ["PUBLICLY_OBSERVED","EXPIRED"])
+        from ..core.memory import credit_knowledge
+        fresh,reverify=credit_knowledge(context)
+        self.assertEqual(len(fresh),1)
+        self.assertEqual(reverify,{"https://expired.example.com/prestamo-personal"})
+
     def test_concurrent_claim_assigns_one_worker(self):
         from concurrent.futures import ThreadPoolExecutor
         self.create()

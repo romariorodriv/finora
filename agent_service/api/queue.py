@@ -210,11 +210,13 @@ class CreditQueue:
             purpose = task["objective"].get("purpose", "general")
             rows = conn.execute("""SELECT source_url,kind,topic,content,verified_at,expires_at,needs_review
                 FROM agent_public_knowledge WHERE topic IN (%s,'general') AND kind='PRODUCT_TERMS'
-                AND expires_at>%s ORDER BY verified_at DESC,id LIMIT 4""", (purpose, now)).fetchall()
+                AND verified_at>%s-interval '30 days'
+                ORDER BY (expires_at>%s) DESC, verified_at DESC,id LIMIT 4""", (purpose, now, now)).fetchall()
             facts = [{"sourceUrl": r["source_url"], "kind": r["kind"], "topic":r["topic"],
                       "content": r["content"], "verifiedAt":r["verified_at"].isoformat(),
                       "expiresAt":r["expires_at"].isoformat(),
-                      "verification":"NEEDS_REVIEW" if r["needs_review"] else "PUBLICLY_OBSERVED"} for r in rows]
+                      "verification":"EXPIRED" if r["expires_at"]<=now else
+                      ("NEEDS_REVIEW" if r["needs_review"] else "PUBLICLY_OBSERVED")} for r in rows]
             while facts and json_size(facts)>7000:
                 facts.pop()
             return {"resolution":"NONE","candidates":[],"relatedTask":None,"preferences":[],

@@ -84,7 +84,10 @@ condiciones públicas, identidad sin confirmar y evaluación personal.
 
 PostgreSQL reutiliza `agent_public_knowledge`: URL exacta, tema, hechos públicos,
 marca de producto observado, fecha de verificación/expiración y revisión por
-cambios. Las fuentes guardadas permiten reintentar navegaciones aunque la búsqueda
+cambios. Las condiciones expiran a las 48 horas; hasta 30 días se pueden
+recuperar como pistas de navegación, no como condiciones vigentes. Se priorizan
+las fuentes recientes; una comparación con plazo exige monto y plazo de un
+producto observado para reutilizar evidencia. Las fuentes guardadas permiten reintentar navegaciones aunque la búsqueda
 no devuelva candidatos. Sin referencias nuevas ni memoria aplicable, informa
 falta de fuentes, no introduce entidades de respaldo. No guarda DNI ni
 credenciales, ni convierte una observación en autorización de envío.
