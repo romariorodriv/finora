@@ -6,7 +6,7 @@
    candidatas, no evidencia de acceso ni de identidad de la entidad.
 3. Navegación: abrir una URL pública y observar texto, enlaces y campos, con
    límites y protecciones de destino. Probar con fixtures y con una página real.
-4. Interpretación: ejecutar `python -m agent_service.credit.decision URL 3000 12`.
+4. Interpretación: ejecutar `python -m agent_service.credit.flow URL 3000 12`.
    Clasificar la pantalla y seguir solo enlaces observados, con máximo tres páginas.
    Verificar los campos y el destino; no recoger datos personales todavía.
 5. Ejecución: prueba controlada y consulta explícitamente autorizada en un

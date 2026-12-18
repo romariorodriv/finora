@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import httpx
 
-from .search import search
+from ..search import search
 
 
 def citation(url, title="Préstamo personal"):

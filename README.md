@@ -7,6 +7,7 @@ hasta reconstruirlo y probarlo paso a paso. No se ha desplegado esta rama.
 
 ## Estructura
 - `frontend/`: interfaz Angular existente.
+- [`agent_service/credit/`](agent_service/credit/README.md): pruebas del agente Credit por consola.
 - `agent_service/api/`: única API Python (FastAPI), acceso y privacidad.
 - `backend/sql/`: esquema existente y limpieza manual del agente retirado.
 
@@ -81,8 +82,8 @@ no navega enlaces y no clasifica formularios todavía.
 ### Prueba de decisión y navegación limitada (consume OpenAI)
 
 ```bash
-python -m unittest agent_service.credit.test_decision -v
-python -m agent_service.credit.decision https://example.com/ 3000 12
+python -m unittest agent_service.credit.tests.test_flow -v
+python -m agent_service.credit.flow https://example.com/ 3000 12
 ```
 
 La primera instrucción usa respuestas simuladas, sin consumir créditos. La

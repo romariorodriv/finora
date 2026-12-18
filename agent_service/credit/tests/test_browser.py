@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 
 from playwright.sync_api import TimeoutError, sync_playwright
 
-from .browser import check_host, inspect, observe, public_host
+from ..browser import check_host, inspect, observe, public_host
 
 
 class BrowserPolicyTests(unittest.TestCase):

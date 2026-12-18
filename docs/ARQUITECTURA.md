@@ -4,7 +4,8 @@ Angular (S3/CloudFront) -> FastAPI (AWS) -> PostgreSQL finora.
 FastAPI gestiona acceso OAuth de Google, sesión, cuenta, privacidad y feedback.
 No hay proceso de agente independiente de momento. Descubrimiento,
 navegación de diagnóstico e interpretación limitada se ejecutan por consola,
-no desde la API web. Sin servicios nuevos,
+no desde la API web. Ver [módulos de Credit](../agent_service/credit/README.md).
+Sin servicios nuevos,
 colas, memoria, conectores, ni nuevas tablas.
 
 La interfaz se conserva. Credit muestra un estado de reconstrucción, sin

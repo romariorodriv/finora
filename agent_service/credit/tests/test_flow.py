@@ -4,7 +4,7 @@ import os
 import unittest
 from unittest.mock import MagicMock, patch
 
-from .decision import available_links, explore, visit_key
+from ..flow import available_links, explore, visit_key
 
 
 def model_response(action, link=None, fields=None, status="completed"):
@@ -29,9 +29,9 @@ def field(label, kind="text", **extra):
 
 
 @patch.dict(os.environ, {"OPENAI_API_KEY": "fixture-key", "SARELA_DECISION_MODEL": "test-model"})
-class DecisionTests(unittest.TestCase):
+class FlowTests(unittest.TestCase):
     @patch("agent_service.credit.decision.httpx.post")
-    @patch("agent_service.credit.decision.inspect")
+    @patch("agent_service.credit.flow.inspect")
     def test_home_reaches_observed_prequalification_without_html_form(self, inspect, post):
         home = "https://www.example.com/"
         consult = "https://apply.example.com/consult?utm_source=home"
@@ -65,7 +65,7 @@ class DecisionTests(unittest.TestCase):
         self.assertFalse(request["store"])
 
     @patch("agent_service.credit.decision.httpx.post")
-    @patch("agent_service.credit.decision.inspect")
+    @patch("agent_service.credit.flow.inspect")
     def test_forbidden_never_calls_model(self, inspect, post):
         url = "https://example.com/"
         inspect.return_value = page(url, status="HTTP_FORBIDDEN", final=url + "?challenge=private")
@@ -77,7 +77,7 @@ class DecisionTests(unittest.TestCase):
         post.assert_not_called()
 
     @patch("agent_service.credit.decision.httpx.post")
-    @patch("agent_service.credit.decision.inspect")
+    @patch("agent_service.credit.flow.inspect")
     def test_unobserved_link_cannot_be_executed(self, inspect, post):
         url = "https://example.com/"
         inspect.return_value = page(url, links=[{"text": "Ver", "url": "https://example.com/loan"}])
@@ -88,7 +88,7 @@ class DecisionTests(unittest.TestCase):
         post.assert_called_once()
 
     @patch("agent_service.credit.decision.httpx.post")
-    @patch("agent_service.credit.decision.inspect")
+    @patch("agent_service.credit.flow.inspect")
     def test_fake_field_and_empty_form_cannot_be_claimed(self, inspect, post):
         inspect.return_value = page("https://example.com/", fields=[field("Correo")], buttons=["Enviar"])
         post.return_value.json.return_value = model_response("PREQUALIFICATION_FOUND", fields=[2])
@@ -97,7 +97,7 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual(result["observed_fields"], [])
 
     @patch("agent_service.credit.decision.httpx.post")
-    @patch("agent_service.credit.decision.inspect")
+    @patch("agent_service.credit.flow.inspect")
     def test_page_limit_at_three(self, inspect, post):
         urls = [f"https://example.com/{i}" for i in range(4)]
         inspect.side_effect = [page(urls[i], links=[{"text": "Siguiente", "url": urls[i+1]}])
@@ -110,7 +110,7 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual(result["api_requests"], 3)
 
     @patch("agent_service.credit.decision.httpx.post")
-    @patch("agent_service.credit.decision.inspect")
+    @patch("agent_service.credit.flow.inspect")
     def test_outside_scope_redirect_not_interpreted(self, inspect, post):
         url = "https://example.com/"
         inspect.return_value = page(url, final="https://other.example/")
@@ -119,7 +119,7 @@ class DecisionTests(unittest.TestCase):
         post.assert_not_called()
 
     @patch("agent_service.credit.decision.httpx.post")
-    @patch("agent_service.credit.decision.inspect")
+    @patch("agent_service.credit.flow.inspect")
     def test_redirect_back_does_not_repeat_decision(self, inspect, post):
         home = "https://example.com/"
         next_url = "https://example.com/next"
@@ -131,7 +131,7 @@ class DecisionTests(unittest.TestCase):
         post.assert_called_once()
 
     @patch("agent_service.credit.decision.httpx.post")
-    @patch("agent_service.credit.decision.inspect")
+    @patch("agent_service.credit.flow.inspect")
     def test_incomplete_response_stops_without_retry(self, inspect, post):
         url = "https://example.com/"
         inspect.return_value = page(url)

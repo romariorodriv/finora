@@ -5,7 +5,7 @@ import json
 import socket
 from collections import Counter
 from time import monotonic
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 from playwright.sync_api import Error, TimeoutError, sync_playwright
 
@@ -22,6 +22,12 @@ def public_host(url):
     except ValueError:
         raise ValueError("INVALID_PUBLIC_HTTPS_URL") from None
     return parts.hostname
+
+
+def display_url(url):
+    """Do not send or print query strings or challenge tokens in this flow."""
+    parts = urlsplit(url)
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
 
 
 def check_host(host):
