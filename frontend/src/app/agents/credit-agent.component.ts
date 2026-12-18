@@ -96,7 +96,7 @@ export class CreditAgentComponent implements OnDestroy, OnChanges {
  scanStopLabel(reason: string): string {
    return ({
      FINISHED: 'Terminó la investigación', PAGE_BUDGET: 'Límite de páginas',
-     TIME_LIMIT: 'Límite de tiempo', DIRECTORY_FALLBACK: 'Consulta histórica de respaldo', NO_DISCOVERED_SOURCES: 'Sin fuentes descubiertas', MEMORY_SOURCES: 'Fuentes observadas anteriormente', NO_ELIGIBLE_REFERENCES: 'Sin referencias navegables',
+     TIME_LIMIT: 'Límite de tiempo', DIRECTORY_FALLBACK: 'Consulta histórica de respaldo', NO_DISCOVERED_SOURCES: 'Sin fuentes descubiertas', MEMORY_SOURCES: 'Fuentes observadas anteriormente',
      STEP_LIMIT: 'Límite de pasos', USER_ACTION_REQUIRED: 'Requiere intervención',
      MODEL_NOT_CONFIGURED: 'Modelo no configurado', MODEL_API_ERROR: 'Proveedor de IA no disponible',
      MODEL_TIMEOUT: 'El modelo no respondió a tiempo', BUDGET_EXHAUSTED: 'Presupuesto agotado',

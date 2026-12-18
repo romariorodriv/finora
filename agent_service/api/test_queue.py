@@ -220,7 +220,7 @@ class PostgresQueueTests(TestCase):
                 item["public_evidence"][0]["source"]=url
                 publish(conn,result,at)
         worker=uuid4()
-        self.create()
+        self.jobs.enqueue(1,Objective(amount=1500,term_months=5,purpose="personal",research_only=True),"test")
         lease=self.queue.claim(worker,["credit"])
         context=self.queue.context(lease["taskId"],lease["runId"],worker)
         self.assertEqual([f["verification"] for f in context["publicKnowledge"]],
