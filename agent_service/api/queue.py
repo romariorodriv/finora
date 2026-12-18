@@ -4,6 +4,7 @@ All writes are fenced by task/run/worker and a database-clock lease. The
 admission advisory lock is the same as Spring's. Only read-only credit research
 is admitted; application submissions must use a separate consent ledger.
 """
+from collections import Counter
 from datetime import timedelta
 from hashlib import sha256
 import json
@@ -11,10 +12,13 @@ import logging
 import os
 import re
 from uuid import uuid4
+from urllib.parse import urlsplit
 
 from .jobs import JobError
 from .public_knowledge import publish
 from ..core.budget import integer_env
+from ..core.institution_domains import site_key
+from ..core.public_memory import canonical
 
 logger = logging.getLogger(__name__)
 
@@ -208,17 +212,33 @@ class CreditQueue:
             self.require(task, run, now)
             # Only structured public knowledge, never personal profile/history, enters research.
             purpose = task["objective"].get("purpose", "general")
+            purpose = "personal" if purpose in {"other", "general"} else purpose
             rows = conn.execute("""SELECT source_url,kind,topic,content,verified_at,expires_at,needs_review
-                FROM agent_public_knowledge WHERE topic IN (%s,'general') AND kind='PRODUCT_TERMS'
-                AND verified_at>%s-interval '30 days'
-                ORDER BY (expires_at>%s) DESC, verified_at DESC,id LIMIT 4""", (purpose, now, now)).fetchall()
-            facts = [{"sourceUrl": r["source_url"], "kind": r["kind"], "topic":r["topic"],
-                      "content": r["content"], "verifiedAt":r["verified_at"].isoformat(),
-                      "expiresAt":r["expires_at"].isoformat(),
-                      "verification":"EXPIRED" if r["expires_at"]<=now else
-                      ("NEEDS_REVIEW" if r["needs_review"] else "PUBLICLY_OBSERVED")} for r in rows]
-            while facts and json_size(facts)>7000:
-                facts.pop()
+                FROM (SELECT *,row_number() OVER (PARTITION BY kind ORDER BY
+                    (expires_at>%s AND NOT needs_review) DESC,(topic=%s) DESC,verified_at DESC,id) AS rank
+                    FROM agent_public_knowledge WHERE topic IN (%s,'general')
+                    AND verified_at>%s-interval '30 days'
+                    AND (kind<>'FORM' OR content->'forms'<>'[]'::jsonb)) ranked WHERE rank<=40
+                ORDER BY CASE kind WHEN 'PRODUCT_TERMS' THEN 0 WHEN 'FORM' THEN 1 ELSE 2 END,rank""",
+                (now,purpose,purpose,now)).fetchall()
+            facts = []
+            counts, sites = Counter(), Counter()
+            for r in rows:
+                safe_url = canonical(r["source_url"])
+                site = site_key(urlsplit(safe_url).hostname) if safe_url else None
+                kind = r["kind"]
+                if not site or counts[kind] >= {"PRODUCT_TERMS": 10, "FORM": 8, "ROUTE": 8}[kind] or sites[(site,kind)] >= 2:
+                    continue
+                fact = {"sourceUrl":r["source_url"], "kind":kind, "topic":r["topic"],
+                        "content":r["content"], "verifiedAt":r["verified_at"].isoformat(),
+                        "expiresAt":r["expires_at"].isoformat(),
+                        "verification":"EXPIRED" if r["expires_at"]<=now else
+                        ("NEEDS_REVIEW" if r["needs_review"] else "PUBLICLY_OBSERVED")}
+                if json_size([*facts,fact]) > 14000:
+                    continue
+                facts.append(fact)
+                counts[kind] += 1
+                sites[(site,kind)] += 1
             return {"resolution":"NONE","candidates":[],"relatedTask":None,"preferences":[],
                     "publicKnowledge":facts,"payloadBytes":json_size(facts)}
 

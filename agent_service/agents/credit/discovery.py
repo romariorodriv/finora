@@ -7,8 +7,7 @@ import os
 from datetime import datetime, timezone
 from time import monotonic
 
-from . import catalog
-from .classification import summarize, candidates, EVALUATION_FORMS
+from .classification import summarize, candidates, EVALUATION_FORMS, apply_model_form_advice
 from .comparison import summarize_amounts, compare, range_evidence
 from .sources import observed_product, provider_key
 from .evidence import extract_evidence
@@ -16,7 +15,8 @@ from .eligibility import annotate
 from .market import plan_candidates, research_market
 from ...core.budget import investigation_seconds, market_seconds, search_budget
 from ...core.guardrails import public_citation, target
-from ...core.memory import credit_knowledge, current_memory, fresh_public_item
+from ...core.memory import credit_knowledge, current_memory, fresh_public_item, navigation_knowledge, public_entries
+from ...core.public_memory import ROUTE_FAILURES
 from ...core.research import ResearchPlan, UsageBudget, current_budget, current_research
 from ...tools.browser import redact, shared_browser
 
@@ -60,12 +60,12 @@ async def inspect(url, objective, *, engine=None, previous_urls=()):
         url, {key: value for key, value in objective.items() if key in {"amount", "term_months", "purpose"}},
         instructions="Find public Peruvian credit product conditions and publicly visible form requirements. Follow safe public product and requirements links; inspect visible evaluation forms before finishing when available. Never enter data or submit. Distinguish lender product pages from comparison articles.",
         model=os.getenv("SARELA_CREDIT_MODEL"),
-        previous_urls=previous_urls, observation_complete=observation_complete,
+        previous_urls=previous_urls, observation_complete=observation_complete, form_advisor=apply_model_form_advice,
     )
     result["navigation"] = {
         "domains_visited": scan.domains_visited, "pages_inspected": len(scan.pages),
         "page_urls": [page["url"] for page in scan.pages],
-        "attempted_urls": scan.attempted_urls,
+        "attempted_urls": scan.attempted_urls, "route_outcomes": scan.route_outcomes,
         "stop_reason": scan.status, "errors": scan.errors,
         "requests": scan.requests, "bytes_received": scan.bytes_received, "elapsed_ms": scan.elapsed_ms,
         "model": scan.model, "diagnostics": scan.diagnostics, "resource_blocks": scan.resource_blocks,
@@ -120,11 +120,29 @@ async def _run_discovery(progress, objective, usage, research=None):
                                 "provider_calls": usage.calls, "tokens": usage.tokens, "seed_pages": 24})
     saved = deepcopy(research.checkpoint) if research else None
     context = current_memory.get() or {}
-    public_facts, reverify = credit_knowledge(context)
+    purpose = objective.get("purpose", "personal")
+    purpose = "personal" if purpose in {"other", "general"} else purpose
+    public_facts, reverify = credit_knowledge(context, purpose)
+    known_forms, known_routes = navigation_knowledge(context, purpose)
+    memory_blocked = {url for url, row in known_routes.items()
+                      if row["fresh"] and not row["pages"] and row["stop_reason"] in ROUTE_FAILURES}
+    memory_deferred = set()
+    # Reuse the cache only for this objective. Incomplete product terms remain
+    # navigation hints; they cannot answer a different term or product.
+    reusable = {url: item for url, item in public_facts.items()
+                if not objective.get("term_months") or
+                (item.get("observed_products") and {"amount", "term"}.issubset(
+                    {e["kind"] for e in item["public_evidence"]}))}
+
+    def reusable_now(item):
+        current = public_facts.get(item["url"])
+        return (item.get("memory_reused") and fresh_public_item(item) and item["url"] not in reverify
+                and (not current or current["observed_at"] == item["observed_at"]))
+
     if saved and "result" in saved:
         replay = saved["result"]
         fresh = [item for item in replay["results"] if not item.get("cached")
-                 or (item.get("memory_reused") and fresh_public_item(item) and item["url"] not in reverify)]
+                 or reusable_now(item)]
         if len(fresh) != len(replay["results"]):
             replay["results"] = fresh
             replay["amount_summary"] = summarize_amounts(fresh, objective.get("amount"))
@@ -143,6 +161,7 @@ async def _run_discovery(progress, objective, usage, research=None):
         return {item["url"], *nav.get("page_urls", []), *nav.get("attempted_urls", [])}
     inspected_urls = set().union(*(attempted_urls(item) for item in visited))
     skipped_urls = set(saved.get("skipped_urls", []))
+    memory_deferred.update(saved.get("memory_deferred", []))
     deadline = started + time_limit - (research.elapsed_ms / 1000 if research else 0)
     stop_reason = saved.get("stop_reason", "FINISHED")
     fallback_reason = saved.get("fallback_reason")
@@ -152,7 +171,7 @@ async def _run_discovery(progress, objective, usage, research=None):
     considered = set(saved.get("considered", []))
     cached = []
     for item in saved.get("cached", []):
-        if item.get("memory_reused") and fresh_public_item(item) and item["url"] not in reverify:
+        if reusable_now(item):
             cached.append(item)
         elif item.get("memory_reused"):
             reverify.add(item["url"])
@@ -161,6 +180,8 @@ async def _run_discovery(progress, objective, usage, research=None):
                 pending.append(entry)
             if saved["plan"]["stage"] == "summarize_evidence":
                 saved["plan"]["stage"] = "inspect_public_evidence"
+    if not saved and research:
+        cached = [deepcopy(item) for item in list(reusable.values())[:10]]
     cached_urls = {item["url"] for item in cached}
     results = [*cached, *(item for item in visited if item["url"] not in cached_urls)]
     search_spent = saved.get("search_spent", 0)
@@ -169,19 +190,33 @@ async def _run_discovery(progress, objective, usage, research=None):
         plan.enter(saved["plan"]["stage"])
 
     def observe():
-        plan.observe(
-            product_domains=len({provider_key(row["url"]) for row in visited
-                                 if any(value["kind"] == "amount" for value in row["public_evidence"])}),
-            credit_channels=len({form["source"] for row in visited for form in row["observed_forms"]
-                                 if form["kind"] in EVALUATION_FORMS}),
-        )
+        # Stop on compatible *product-specific* evidence and an actually
+        # inspected evaluation form, not on snippets or unlabeled selectors.
+        available = [row for row in results if not row.get("memory_reused") or fresh_public_item(row)]
+        quality = annotate({"results": [dict(row) for row in available], "requested_purpose": purpose}, objective.get("amount"),
+                           objective.get("term_months"))["results"]
+        compatible = set()
+        channels = set()
+        for row in quality:
+            screen = row["public_screening"]
+            source = screen.get("product_source")
+            if screen["status"] != "COMPATIBLE_OBJECTIVE" or not source:
+                continue
+            compatible.add(provider_key(source))
+            if row.get("memory_reused") or not row.get("navigation", {}).get("pages_inspected"):
+                continue
+            if any(form.get("source") == source and form.get("kind") in EVALUATION_FORMS
+                   and form.get("verification_status") == "PUBLIC_PURPOSE_VERIFIED"
+                   and form.get("fields") and not form.get("requires_intervention") for form in row.get("observed_forms", [])):
+                channels.add(provider_key(source))
+        plan.observe(product_domains=len(compatible - {""}), credit_channels=len(channels - {""}))
 
     observe()
 
     async def checkpoint():
         if research:
             await research.save({"plan": plan.snapshot(), "leads": leads, "market": market,
-                                 "skipped_urls": sorted(skipped_urls),
+                                 "skipped_urls": sorted(skipped_urls), "memory_deferred": sorted(memory_deferred),
                                  "visited": [item for item in visited
                                              if plan.stage == "summarize_evidence" or
                                              item["navigation"]["stop_reason"] not in TRANSIENT_BROWSER_ERRORS],
@@ -208,6 +243,10 @@ async def _run_discovery(progress, objective, usage, research=None):
                 "retrieval_ms": context.get("recovery_ms", 0),
                 "public_reused": sum(bool(item.get("memory_reused")) for item in available),
                 "requires_reverification": len(reverify),
+                "known_form_sources": len(known_forms),
+                "known_routes": len(known_routes),
+                "recent_failed_urls_deferred": len(memory_deferred),
+                "memory_first": bool(market.get("memory_first")),
                 "model_context_tokens_from_memory": 0,
             },
             "completion": completion,
@@ -229,6 +268,9 @@ async def _run_discovery(progress, objective, usage, research=None):
                 "forms_found": sum(len(item["observed_forms"]) for item in visited),
                 "evaluation_forms": sum(form["kind"] in EVALUATION_FORMS
                                         for item in visited for form in item["observed_forms"]),
+                "verified_evaluation_forms": sum(form["kind"] in EVALUATION_FORMS and
+                                                 form.get("verification_status") == "PUBLIC_PURPOSE_VERIFIED"
+                                                 for item in visited for form in item["observed_forms"]),
                 "simulators": sum(form["kind"] == "CREDIT_SIMULATOR" for item in visited
                                   for form in item["observed_forms"]),
                 "contacts": sum(form["kind"] == "CONTACT" for item in visited for form in item["observed_forms"]),
@@ -244,6 +286,7 @@ async def _run_discovery(progress, objective, usage, research=None):
                 "navigation_errors": sum(len(report["errors"]) for report in reports),
                 "stop_reason": stop_reason,
             },
+            "requested_purpose": purpose,
             "requested_amount": objective.get("amount"),
             "requested_term_months": objective.get("term_months"),
             "amount_summary": summarize_amounts(available, objective.get("amount")),
@@ -283,6 +326,14 @@ async def _run_discovery(progress, objective, usage, research=None):
         used = (market or {}).get("search_requests", 0)
         return max(0, search_requests - max(used, research.searches if research else 0))
 
+    memory_entries = related_public_sources(context, purpose, [], known_forms=known_forms, known_routes=known_routes)
+    if market is None and research and (memory_entries or cached):
+        # First navigate known public routes/expired products, not an obligatory
+        # paid search. If there are gaps after that wave, discover new sources.
+        market = {"leads": [], "search_requests": 0, "search_failures": 0,
+                  "stop_reason": "READY_TO_NAVIGATE", "memory_first": True,
+                  "elapsed_before_navigation_ms": round((monotonic() - started) * 1000)}
+        await checkpoint()
     if market is None:
         if progress:
             progress("Buscando fuentes de crédito", "INVESTIGATING")
@@ -306,7 +357,10 @@ async def _run_discovery(progress, objective, usage, research=None):
         plan.enter("discover_sources")
         started = monotonic()
         followup = await research_market(objective, seconds=seconds, max_requests=requests,
-                                        report=progress, refinement=True, prior_leads=leads, yield_candidates=True,
+                                        report=progress, refinement=bool(market.get("search_requests")),
+                                        prior_leads=[*leads, *({"url": url} for url in sorted(considered)
+                                                              if url not in {lead["url"] for lead in leads})],
+                                        yield_candidates=True,
                                         prior_queries=[row["id"] for row in market.get("queries", [])], gaps=plan.gaps)
         search_spent += monotonic() - started
         known = {(item["url"], item.get("excerpt", "")) for item in leads}
@@ -324,56 +378,58 @@ async def _run_discovery(progress, objective, usage, research=None):
     async def scan(bank, url):
         if progress:
             progress(bank, "INVESTIGATING")
-        item = await asyncio.wait_for(inspect(url, objective, previous_urls=frozenset(inspected_urls)), max(0, deadline - monotonic()))
+        item = await asyncio.wait_for(inspect(url, objective, previous_urls=frozenset(inspected_urls | (memory_blocked - {url}))), max(0, deadline - monotonic()))
         item["bank"] = bank
         visited.append(item)
         inspected_urls.update(attempted_urls(item))
+        # A new observation supersedes its cached version, including a failed
+        # verification. Do not present stale evidence as newly inspected.
+        results[:] = [row for row in results if row["url"] != url]
+        results.append(item)
         observe()
-        if item["status"] != "ERROR":
-            results[:] = [row for row in results if row["url"] != url]
-            results.append(item)
-        elif not any(row["url"] == url for row in results):
-            results.append(item)
         if progress:
             progress(bank, "REVIEWED" if item["status"] != "ERROR" else "UNAVAILABLE")
         if item["navigation"]["stop_reason"] not in TRANSIENT_BROWSER_ERRORS:
             pending[:] = [entry for entry in pending if entry[1] != url]
             await checkpoint()
-        if not research and item["status"] != "ERROR":
-            await asyncio.to_thread(catalog.save, item)
         publish()
 
     limit = plan.limits["seed_pages"]
+    def prioritized(entries):
+        ranked = sorted(dict.fromkeys(entries), key=lambda entry: (
+            entry[1] in memory_blocked,
+            not bool(known_forms.get(entry[1])),
+            not bool(known_routes.get(entry[1], {}).get("pages"))))
+        out, seen_sites = [], set()
+        # One product per technical site before its additional candidates.
+        for entry in ranked:
+            if entry[0] not in seen_sites:
+                seen_sites.add(entry[0])
+                out.append(entry)
+        return out + [entry for entry in ranked if entry not in out]
+
     if entries is None:
         entries, rejections = plan_candidates(leads, objective)
-        if not entries:
+        if research:
+            entries.extend(related_public_sources(context, purpose, entries,
+                                                   known_forms=known_forms, known_routes=known_routes))
+        if not entries and not results:
             await refine()
             entries, rejections = plan_candidates(leads, objective)
-        if not entries:
+        if not entries and not results:
             fallback_reason = "NO_ELIGIBLE_REFERENCES" if leads else market.get("stop_reason", "NO_REFERENCES")
             stop_reason = "NO_DISCOVERED_SOURCES"
-        if research:
-            entries.extend(related_public_sources(context, objective.get("purpose", "general"), entries))
-            if entries and stop_reason == "NO_DISCOVERED_SOURCES":
-                stop_reason = "MEMORY_SOURCES"
-        considered = {url for _, url in entries}
-        if monotonic() < deadline:
-            if research:
-                # Keep the first target live and reuse at most two exact, fresh citations.
-                for _, url in entries[1:limit]:
-                    item = public_facts.get(url)
-                    # A cached amount alone cannot answer a term-specific comparison.
-                    if objective.get("term_months") and item:
-                        kinds = {e["kind"] for e in item["public_evidence"]}
-                        if not {"amount", "term"}.issubset(kinds) or not item.get("observed_products"):
-                            continue
-                    if item and fresh_public_item(item) and len(results) < 2:
-                        results.append(deepcopy(item))
-            else:
-                results = [item for item in await asyncio.to_thread(catalog.load) if item["url"] in considered]
-        pending = list(entries[:limit])
+        entries = prioritized(entries)
         reused_urls = {item["url"] for item in results if item.get("memory_reused")}
-        pending = [entry for entry in pending if entry[1] not in reused_urls]
+        pending = [entry for entry in entries if entry[1] not in reused_urls][:4 if market.get("memory_first") else limit]
+        # A fresh compatible product remains read-only. Re-inspect one known
+        # evaluation route when useful; never grant execution from memory.
+        if research and reused_urls and (not pending or any(url in known_forms for url in reused_urls)):
+            live = next((entry for entry in entries if entry[1] in reused_urls and entry[1] not in memory_blocked
+                         and (not pending or entry[1] in known_forms)), None)
+            if live:
+                pending.insert(0, live)
+        considered = reused_urls | {url for _, url in pending}
         if len(entries) > limit and not fallback_reason:
             stop_reason = "PAGE_BUDGET"
         plan.enter("prioritize_products")
@@ -391,7 +447,10 @@ async def _run_discovery(progress, objective, usage, research=None):
             wave = [primary] if partner is None else [primary, queue.pop(partner)]
             tasks = []
             for bank, url in wave:
-                if url in inspected_urls:
+                if url in memory_blocked:
+                    memory_deferred.add(url)
+                    pending[:] = [entry for entry in pending if entry[1] != url]
+                elif url in inspected_urls:
                     skipped_urls.add(url)
                     pending[:] = [entry for entry in pending if entry[1] != url]
                 else:
@@ -426,7 +485,7 @@ async def _run_discovery(progress, objective, usage, research=None):
                         new_entries.append((bank, url))
                         counts[provider_key(url)] += 1
                 considered.update(url for _, url in new_entries)
-                batch = new_entries[:limit - len(visited)]
+                batch = prioritized(new_entries)[:limit - len(visited)]
                 pending.extend(batch)
                 await checkpoint()
                 await scan_pending(batch)
@@ -435,19 +494,22 @@ async def _run_discovery(progress, objective, usage, research=None):
     if progress:
         progress("Preparando resultados", "INVESTIGATING")
     plan.enter("summarize_evidence")
+    observe()
     if not plan.gaps and stop_reason in {"FINISHED", "PAGE_BUDGET"}:
         stop_reason = "EVIDENCE_SUFFICIENT"
     has_evidence = snapshot()["mode"] == "discovery"
     if (stop_reason == "FINISHED" and plan.gaps and any(
             item["navigation"]["stop_reason"] == "AI_BUDGET_EXHAUSTED" for item in visited)):
         stop_reason = "AI_BUDGET_EXHAUSTED"
+    if stop_reason == "FINISHED" and plan.gaps:
+        stop_reason = "EVIDENCE_GAPS"
     completion = ("BUDGET_EXHAUSTED" if stop_reason in {"TIME_LIMIT", "PAGE_BUDGET", "AI_BUDGET_EXHAUSTED"} else
                   "USER_ACTION_REQUIRED" if not has_evidence and any(
                       item["navigation"]["stop_reason"] == "USER_ACTION_REQUIRED" for item in visited) else
                   "SERVICE_UNAVAILABLE" if visited and all(item["navigation"]["stop_reason"] in TRANSIENT_BROWSER_ERRORS
                                                            for item in visited) else
-                  "INSUFFICIENT_SOURCES" if not visited else
-                  "NAVIGATION_DEGRADED" if not any(item["status"] != "ERROR" for item in visited) else
+                  "INSUFFICIENT_SOURCES" if not visited and not has_evidence else
+                  "NAVIGATION_DEGRADED" if not has_evidence and not any(item["status"] != "ERROR" for item in visited) else
                   "INSUFFICIENT_SOURCES" if not has_evidence else
                   "PARTIAL" if plan.gaps or any(item["status"] == "ERROR" or item["navigation"].get("errors")
                                    for item in visited) else "COMPLETED")
@@ -471,23 +533,25 @@ def evidence_found(item):
         form["kind"] in EVALUATION_FORMS for form in item.get("observed_forms", []))
 
 
-def related_public_sources(context, purpose, entries):
+def related_public_sources(context, purpose, entries, *, known_forms=None, known_routes=None):
     known = {url for _, url in entries}
-    by_host = Counter(provider_key(url) for url in known)
+    counts = Counter(provider_key(url) for url in known)
+    if known_forms is None or known_routes is None:
+        known_forms, known_routes = navigation_knowledge(context, purpose)
+    sources = [*known_forms]
+    for url, route in known_routes.items():
+        if route["fresh"]:
+            sources.extend(route["pages"])
+    sources.extend(url for entry, url, _, _ in public_entries(context, purpose)
+                   if entry.get("kind") == "PRODUCT_TERMS")
     related = []
-    for entry in context.get("publicKnowledge", [])[:6]:
-        if entry.get("kind") != "PRODUCT_TERMS" or entry.get("topic") not in {purpose, "general"}:
-            continue
-        try:
-            url = public_citation(entry.get("sourceUrl"))
-        except ValueError:
-            continue
-        host = provider_key(url)
-        if host and url not in known and by_host[host] < 3:
-            related.append((host, url))
+    for url in sources:
+        site = provider_key(url)
+        if site and url not in known and counts[site] < 2:
+            related.append((site, url))
             known.add(url)
-            by_host[host] += 1
-        if len(related) >= 2:
+            counts[site] += 1
+        if len(related) >= 8:
             break
     return related
 

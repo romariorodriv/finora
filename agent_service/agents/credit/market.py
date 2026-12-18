@@ -72,10 +72,6 @@ def normalized_host(url):
 async def research_market(objective, *, lookup=search, seconds=None, max_requests=None, report=None,
                           refinement=False, prior_leads=(), prior_queries=(), gaps=(), yield_candidates=False):
     purpose={"business":"negocio microempresa","vehicle":"vehicular","housing":"vivienda","debt":"compra de deuda","personal":"personal","other":"personal","card":"tarjetas de crédito"}.get(objective.get("purpose"),"personal")
-    amount=objective.get("amount")
-    focus=f" monto S/ {amount:g}" if amount else " montos mínimos y máximos"
-    if objective.get("term_months"):
-        focus += f" plazo {objective['term_months']} meses"
     deadline=time.monotonic()+(market_seconds() if seconds is None else seconds)
     budget=search_budget() if max_requests is None else max_requests
     categories=["bancos","cajas municipales y rurales","financieras","fintech préstamos en línea","cooperativas registradas","microfinanzas","entidades regionales","préstamos pequeños y primer crédito"]
@@ -99,14 +95,18 @@ async def research_market(objective, *, lookup=search, seconds=None, max_request
             break
         remaining=deadline-time.monotonic()
         if remaining<=0: stop="TIME_BUDGET"; break
-        prior=", ".join(sorted(hosts)[:12])
-        query=f"Perú crédito {purpose} {category}{focus}; fichas directas de prestamistas con condiciones públicas; no promociones ni portales informativos"
-        if refinement:
-            query += ("; incluye páginas públicas de requisitos e inicio del canal" if "credit_channels" in gaps
-                      else "; busca fichas alternativas con montos, plazos y URL canónica")
-        if requests and not known:
-            query += "; prioriza URL canónica directa a la ficha del producto, sin parámetros"
-        if prior: query+=f"; buscar otras entidades distintas de estos dominios ya encontrados: {prior}"
+        prior=", ".join(sorted(hosts)[:6])
+        # Search broad product/route intent, not literal numeric ranges. The
+        # browser verifies the user's exact amount and term from source text.
+        query = f"Perú {category} crédito {purpose} página oficial"
+        if refinement and "credit_channels" in gaps:
+            query += " consulta, precalificación o solicitud en línea"
+        elif refinement:
+            query += " condiciones del producto, montos y plazos"
+        else:
+            query += " requisitos y condiciones del producto"
+        if prior and refinement:
+            query += f"; otras entidades distintas de {prior}"
         query_id = sha256(query.encode()).hexdigest()[:16]
         if query_id in query_ids:
             continue

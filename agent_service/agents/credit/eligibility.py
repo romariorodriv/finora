@@ -3,6 +3,7 @@ from urllib.parse import urlsplit
 import re
 from .sources import product_source, source_kind
 from ...core.institution_domains import same_public_site
+from ...core.public_memory import product_topic
 from .comparison import compare, range_evidence
 from .classification import EVALUATION_FORMS
 from .evidence import relevant_statement
@@ -18,6 +19,7 @@ def annotate(result, amount=None, term=None):
     """Reuse observations already collected by the durable discovery task."""
     amount = result.get("requested_amount", amount)
     term = result.get("requested_term_months", term)
+    purpose = result.get("requested_purpose")
     counts = {"compatible_objective": 0, "incompatible_objective": 0,
               "pending": 0, "references": 0, "confirmed": 0}
     for item in result.get("results", []):
@@ -39,7 +41,8 @@ def annotate(result, amount=None, term=None):
             "identity_status": "UNVERIFIED",
         }
         screen = item["public_screening"]
-        if source_kind(origin) in {"COMPARATOR", "EDITORIAL", "PUBLIC_INFORMATION"}:
+        if source_kind(origin) in {"COMPARATOR", "EDITORIAL", "PUBLIC_INFORMATION"} or (not source and any(
+                f.get("kind") == "COMPARISON" for f in item.get("observed_forms", []))):
             status, reason, key = "REFERENCE", "Fuente informativa; no es un producto de crédito verificado.", "references"
         elif item.get("status") == "ERROR" and source_kind(origin) == "CREDIT_PRODUCT_CANDIDATE":
             status, reason, key = "PENDING", "No se pudo revisar el canal público.", "pending"
@@ -49,6 +52,9 @@ def annotate(result, amount=None, term=None):
                 status, reason, key = "PENDING", "Formulario público observado; falta verificar entidad y producto.", "pending"
             else:
                 status, reason, key = "REFERENCE", "Identidad de la entidad y producto pendientes de verificar.", "references"
+        elif (purpose and purpose not in {"other","general"} and product_topic(source) not in {purpose,"general"}):
+            status, reason, key = "INCOMPATIBLE_OBJECTIVE", "El tipo de producto publicado no coincide con tu objetivo.", "incompatible_objective"
+            screen["product_source"] = source
         else:
             # A single live observed product; no brand-specific URLs or mixed pages.
             product_evidence = [e for e in item.get("public_evidence", [])

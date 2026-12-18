@@ -124,9 +124,7 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         objective = {"amount": 1300, "research_only": True}
         with patch.dict("os.environ", {"SARELA_SEARCH_MAX_REQUESTS": "1"}), \
              patch("agent_service.agents.credit.discovery.research_market", side_effect=search) as market, \
-             patch("agent_service.agents.credit.discovery.inspect", side_effect=scan), \
-             patch("agent_service.agents.credit.discovery.catalog.load", return_value=[]), \
-             patch("agent_service.agents.credit.discovery.catalog.save"):
+             patch("agent_service.agents.credit.discovery.inspect", side_effect=scan):
             first = DurableResearch(lease, save, monotonic())
             task = asyncio.create_task(investigate(specialist, objective, None, first))
             try:
@@ -215,7 +213,7 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
             result = await investigate(specialist, objective, None, budget, memory)
         market.assert_awaited_once()
         self.assertEqual(market.await_args.args, (objective,))
-        self.assertEqual([call.args[0] for call in browser.await_args_list], [sources[0], sources[2]])
+        self.assertEqual([call.args[0] for call in browser.await_args_list], [sources[2], sources[0]])
         self.assertEqual(result["memory_metrics"]["public_reused"], 1)
         self.assertEqual(result["memory_metrics"]["requires_reverification"], 1)
         self.assertEqual(result["memory_metrics"]["model_context_tokens_from_memory"], 0)
@@ -231,7 +229,7 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
                   "publicKnowledge": [
                       {"kind": "PRODUCT_TERMS", "sourceUrl": sources[1], "verification": "PUBLICLY_OBSERVED",
                        "verifiedAt": now.isoformat(), "expiresAt": (now + timedelta(hours=1)).isoformat(),
-                       "content": {"product_observed": True, "statements": {"amount": ["Desde S/ 500 hasta S/ 8000"], "term": ["De 3 a 36 meses"]}}},
+                       "content": {"product_observed": True, "evidence_schema": 2, "statements": {"amount": ["Desde S/ 500 hasta S/ 8000"], "term": ["De 3 a 36 meses"]}}},
                       {"kind": "PRODUCT_TERMS", "sourceUrl": sources[2], "verification": "EXPIRED",
                        "verifiedAt": (now - timedelta(days=3)).isoformat(),
                        "expiresAt": (now - timedelta(days=1)).isoformat(),
@@ -255,7 +253,7 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
             result = await investigate(specialist, objective, None, budget, memory)
         market.assert_awaited_once()
         self.assertEqual(market.await_args.args, (objective,))
-        self.assertEqual([call.args[0] for call in browser.await_args_list], [sources[0], sources[2]])
+        self.assertEqual([call.args[0] for call in browser.await_args_list], [sources[2], sources[0]])
         self.assertEqual(result["memory_metrics"]["public_reused"], 1)
         self.assertEqual(result["memory_metrics"]["requires_reverification"], 1)
         self.assertEqual(result["memory_metrics"]["model_context_tokens_from_memory"], 0)

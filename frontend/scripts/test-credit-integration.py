@@ -354,8 +354,6 @@ def main():
     with ExitStack() as stack:
         stack.enter_context(patch.dict(os.environ, {"SARELA_AGENT_INTERNAL_KEY": key, "OPENAI_API_KEY": ""}))
         stack.enter_context(patch("agent_service.agents.credit.discovery.research_market", market))
-        stack.enter_context(patch("agent_service.agents.credit.discovery.catalog.load", return_value=[]))
-        stack.enter_context(patch("agent_service.agents.credit.discovery.catalog.save"))
 
         class FixtureBrowser(browser_module.BrowserEngine):
             async def explore(self, *args, **kwargs):

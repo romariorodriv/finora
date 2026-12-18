@@ -96,16 +96,16 @@ class ResearchTests(unittest.IsolatedAsyncioTestCase):
 
         async def scan(url, _objective, *, previous_urls=()):
             events.append(url)
-            return {"url": url, "status": "CHANNEL_REVIEW_REQUIRED", "observed_forms": [
-                {"kind": "CREDIT_EVALUATION", "source": url, "fields": [], "required_fields": []}],
-                "public_evidence": [{"kind": "amount", "text": "Desde S/ 500 hasta S/ 2000", "source": url}],
+            return {"url": url, "status": "CHANNEL_REVIEW_REQUIRED", "observed_products": [url], "observed_forms": [
+                {"kind": "CREDIT_EVALUATION", "source": url, "fields": ["dni"], "required_fields": ["dni"],
+                 "verification_status": "PUBLIC_PURPOSE_VERIFIED"}],
+                "public_evidence": [{"kind": "amount", "text": "Desde S/ 500 hasta S/ 2000", "source": url},
+                                    {"kind": "term", "text": "De 3 a 36 meses", "source": url}],
                 "navigation": {"pages_inspected": 1, "domains_visited": 1, "errors": [], "stop_reason": "FINISHED"}}
 
         with patch("agent_service.agents.credit.discovery.research_market", market), \
-             patch("agent_service.agents.credit.discovery.inspect", scan), \
-             patch("agent_service.agents.credit.discovery.catalog.load", return_value=[]), \
-             patch("agent_service.agents.credit.discovery.catalog.save"):
-            result = await _discover(None, {"amount": 1000})
+             patch("agent_service.agents.credit.discovery.inspect", scan):
+            result = await _discover(None, {"amount": 1000,"term_months":12})
         self.assertEqual(events[:3], ["search", leads[0]["url"], "refine"])
         self.assertEqual(len(events), 5)
         self.assertEqual(result["browser_metrics"]["stop_reason"], "EVIDENCE_SUFFICIENT")
@@ -131,9 +131,7 @@ class ResearchTests(unittest.IsolatedAsyncioTestCase):
                                   "attempted_urls":[url, nested] if url == first else [url],
                                   "errors":["HTTP_FORBIDDEN"] if url == first else [],"stop_reason":"FINISHED"}}
         with patch("agent_service.agents.credit.discovery.research_market", market), \
-             patch("agent_service.agents.credit.discovery.inspect", scan), \
-             patch("agent_service.agents.credit.discovery.catalog.load",return_value=[]), \
-             patch("agent_service.agents.credit.discovery.catalog.save"):
+             patch("agent_service.agents.credit.discovery.inspect", scan):
             result = await _discover(None, {"amount":1000,"term_months":12})
         self.assertCountEqual(calls,[first, other, third])
         self.assertEqual(result["browser_metrics"]["unique_urls_attempted"],4)

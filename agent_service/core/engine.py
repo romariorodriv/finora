@@ -14,7 +14,7 @@ class RunResult:
     telemetry: dict = field(default_factory=dict)
 
 async def run_loop(instructions, context, registry, *, model=None, max_steps=2, timeout=18, ask=None,
-                   stop_when=None, working_state=None, adaptive_steps=False):
+                   stop_when=None, working_state=None, adaptive_steps=False, review_decision=None):
     if not 1<=max_steps<=5 or not 0<timeout<=60:
         raise ValueError("Invalid execution budget")
     telemetry = {"calls": 0, "responses": 0, "selected": [], "executed": [],
@@ -81,6 +81,9 @@ async def run_loop(instructions, context, registry, *, model=None, max_steps=2, 
             if type(tokens) is int:
                 telemetry["tokens"] += tokens
                 telemetry["usage_reports"] += 1
+            if review_decision:
+                # Advisory structured content only; no additional provider call.
+                review_decision(decision.get("content"))
             if not calls:
                 return "FINISHED"
             if len(calls)!=1:
@@ -118,7 +121,7 @@ async def run_loop(instructions, context, registry, *, model=None, max_steps=2, 
                     # Extend only at the boundary when a new observation was obtained.
                     if (adaptive_steps and useful_steps == step_limit and step_limit < 5
                             and telemetry["actions"][-1]["new_evidence"]
-                            and telemetry["actions"][-1]["outcome"] == "OBSERVED"):
+                            and telemetry["actions"][-1]["outcome"] in {"OBSERVED", "PUBLIC_ENTRY_OBSERVED"}):
                         step_limit += 1
             except (AttributeError,ValueError,KeyError,TypeError):
                 return "INVALID_TOOL"
