@@ -22,13 +22,13 @@ DO $$
 BEGIN
   IF to_regclass('public.agent_tasks') IS NOT NULL THEN
     LOCK TABLE public.agent_tasks IN ACCESS EXCLUSIVE MODE;
-    IF EXISTS (SELECT 1 FROM public.agent_tasks WHERE status IN ('CREATED','QUEUED','RUNNING')) THEN
+    IF EXISTS (SELECT 1 FROM public.agent_tasks WHERE status IN ('CREATED','QUEUED','RUNNING','WAITING_FOR_USER')) THEN
       RAISE EXCEPTION 'Retired agent has active tasks; resolve them before reset';
     END IF;
   END IF;
   IF to_regclass('public.credit_application_attempts') IS NOT NULL THEN
     LOCK TABLE public.credit_application_attempts IN ACCESS EXCLUSIVE MODE;
-    IF EXISTS (SELECT 1 FROM public.credit_application_attempts WHERE state = 'SENDING') THEN
+    IF EXISTS (SELECT 1 FROM public.credit_application_attempts WHERE state IN ('SENDING','SUBMISSION_UNCONFIRMED','WAITING_EMAIL','INCONCLUSIVE')) THEN
       RAISE EXCEPTION 'Unresolved credit application; verify outcome before reset';
     END IF;
   END IF;
