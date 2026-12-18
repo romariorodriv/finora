@@ -67,13 +67,13 @@
       <button *ngIf="applicationError && !applicationBusy" class="credit-secondary" type="button" (click)="beginEligibility()">Reintentar revisión</button>
       <ng-container *ngIf="applicationPlan as plan">
         <div class="credit-summary"><div><small>Listas para autorizar</small><strong>{{plan.ready_count}}</strong></div><div><small>Canales inspeccionados</small><strong>{{plan.inspected_count ?? 0}}</strong></div></div>
-        <p class="credit-note" *ngIf="!plan.ready_count">Todavía no hay canales de envío automatizado validados para esta búsqueda. Puedes consultar las páginas oficiales.</p>
+        <p class="credit-note" *ngIf="!plan.ready_count">Todavía no hay canales de envío automatizado validados para esta búsqueda. Puedes consultar las fuentes públicas y verificar su identidad.</p>
         <div *ngFor="let entity of plan.entities">
           <div class="credit-result-row"><strong>{{entity.provider}}</strong><small>{{executionLabel(entity.execution_status)}}</small></div>
           <p class="credit-note">{{entity.execution_message || 'Encontrar un formulario no confirma una evaluación.'}}</p>
           <a *ngIf="entity.official_product" [href]="entity.official_product" target="_blank" rel="noopener noreferrer">Ver página oficial</a>
           <p *ngFor="let source of entity.consultation_sources"><a [href]="source" target="_blank" rel="noopener noreferrer">Abrir formulario de evaluación observado</a></p>
-          <details *ngIf="entity.requirements?.length" open><summary>Datos solicitados por la entidad</summary>
+          <details *ngIf="entity.requirements?.length" open><summary>Campos observados en el formulario</summary>
             <p *ngFor="let need of entity.requirements">{{labels([need.field])}} · {{need.available ? 'Ya indicado' : 'Por completar'}}</p>
           </details>
         </div>
@@ -139,7 +139,7 @@
         <div><dt>Formularios de contacto</dt><dd>{{scan.contacts ?? 0}}</dd></div>
         <div><dt>Llamadas y acciones del modelo</dt><dd>{{scan.model_calls ?? 0}} / {{scan.model_actions ?? 0}}</dd></div>
       </dl>
-      <p *ngIf="result.research_plan?.fallback_reason as reason" class="credit-note">Directorio de respaldo · {{scanStopLabel(reason)}}</p>
+      <p *ngIf="result.research_plan?.fallback_reason as reason" class="credit-note">Limitación de la búsqueda · {{scanStopLabel(reason)}}</p>
       <p *ngFor="let rejection of result.research_plan?.candidate_rejections | keyvalue" class="credit-note">
         {{scanStopLabel(rejection.key)}} · {{rejection.value}}
       </p>

@@ -5,7 +5,7 @@ import re
 import socket
 import ssl
 from time import monotonic
-from .institution_domains import same_institution
+from .institution_domains import same_public_site
 from urllib.parse import parse_qsl, unquote, urljoin, urlsplit
 
 _HOST = re.compile(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$")
@@ -82,8 +82,7 @@ def browser_request_target(url, origin, method, resource_type):
         static = (path.lower().endswith(_ASSET_SUFFIXES[resource_type])
                   and not any(char in path for char in "%;")
                   and not any(segment in {".", ".."} for segment in path.split("/")))
-        related = (same_institution(host, origin_host)
-                   or host.removeprefix("www.") == origin_host.removeprefix("www."))
+        related = same_public_site(host, origin_host)
         if host != origin_host and not (static and (related or host in _STATIC_CDNS)):
             raise ValueError("Asset host")
         if parts.query:
@@ -105,7 +104,7 @@ def browser_request_target(url, origin, method, resource_type):
 
 def allowed_link(url, origin):
     try:
-        return url != origin and same_institution(target(url)[0], target(origin)[0])
+        return url != origin and same_public_site(target(url)[0], target(origin)[0])
     except ValueError:
         return False
 
@@ -128,7 +127,7 @@ def redirect_target(source, location, origin):
         raise ValueError("REDIRECT_BLOCKED")
     destination = public_citation(urljoin(source, location))
     left, right = target(destination)[0], target(origin)[0]
-    if not (same_institution(left, right) or left.removeprefix("www.") == right.removeprefix("www.")):
+    if not same_public_site(left, right):
         raise ValueError("REDIRECT_BLOCKED")
     return destination
 

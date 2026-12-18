@@ -60,7 +60,14 @@ export class CreditAgentComponent implements OnDestroy, OnChanges {
  private names:Record<string,string>={document_type:'Tipo de documento',dni:'DNI',name:'Nombre',email:'Correo',phone:'Celular',birth_date:'Fecha de nacimiento',income:'Ingresos',amount:'Monto',employment:'Situación laboral',term:'Plazo',tenure:'Antigüedad laboral'};
  constructor(private http:HttpClient){this.loadPilot();this.loadFollowups();this.loadChannels();}
  followups:CreditFollowup[]=[];followupProvider='';followupStatus='NOT_VERIFIED';followupConsent=false;trackingBusy=false;trackingError='';trackingMessage='';
- readonly trackingProviders=['BCP','Interbank','BBVA','Scotiabank','Mibanco','Caja Arequipa','Prestamype','Merite','Solventa','Wandoo'];
+ get trackingProviders():string[]{
+   return [...new Set([
+     ...(this.applicationPlan?.entities||[]).map(row=>row.provider),
+     ...(this.job?.result?.results||[]).filter(row=>row.public_screening && row.public_screening.status!=='REFERENCE').map(row=>row.bank),
+     ...this.followups.map(row=>row.provider),
+     this.followupProvider
+   ].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es'));
+ }
  readonly trackingStatuses=[{value:'NOT_VERIFIED',label:'Quiero consultar esta entidad'},{value:'USER_REPORTED_WAITING_EMAIL',label:'Me responderán por correo'},{value:'USER_REPORTED_OFFER',label:'Recibí una oferta'},{value:'USER_REPORTED_NO_OFFER',label:'No hay oferta disponible'},{value:'USER_REPORTED_MORE_DATA',label:'Me solicitaron más datos'}];
  channels:CreditChannel[]=[];channelError='';checkingEligibility=false;showTracking=false;
  private channelRequest?:Subscription;
@@ -89,7 +96,7 @@ export class CreditAgentComponent implements OnDestroy, OnChanges {
  scanStopLabel(reason: string): string {
    return ({
      FINISHED: 'Terminó la investigación', PAGE_BUDGET: 'Límite de páginas',
-     TIME_LIMIT: 'Límite de tiempo', DIRECTORY_FALLBACK: 'Se consultó el directorio de respaldo',
+     TIME_LIMIT: 'Límite de tiempo', DIRECTORY_FALLBACK: 'Consulta histórica de respaldo', NO_DISCOVERED_SOURCES: 'Sin fuentes descubiertas', MEMORY_SOURCES: 'Fuentes observadas anteriormente', NO_ELIGIBLE_REFERENCES: 'Sin referencias navegables',
      STEP_LIMIT: 'Límite de pasos', USER_ACTION_REQUIRED: 'Requiere intervención',
      MODEL_NOT_CONFIGURED: 'Modelo no configurado', MODEL_API_ERROR: 'Proveedor de IA no disponible',
      MODEL_TIMEOUT: 'El modelo no respondió a tiempo', BUDGET_EXHAUSTED: 'Presupuesto agotado',

@@ -6,10 +6,12 @@
   Prioriza enlaces de evaluación, observa campos accesibles y puede abrir CTA explícitos
   de crédito fuera de formularios con la red congelada. Una navegación detectada se
   convierte en un enlace observado; el modelo tiene que seleccionarla por separado.
-- Los subdominios de las raíces institucionales revisadas se atribuyen a la misma
-  institución. Cada navegación resuelve y fija su propio destino HTTPS público. Los
-  recursos de otro origen, solicitudes POST, autenticación y desafíos siguen bloqueados
-  durante la investigación. Las entidades no identificadas siguen siendo referencias.
+- No hay listado de prestamistas ni rutas de producto en código. Los candidatos
+  se descubren mediante búsqueda web y memoria pública; los sitios se agrupan por
+  dominio registrable con Public Suffix List empaquetada (incluye sufijos privados).
+  Esto no verifica la identidad jurídica. Cada navegación resuelve y fija su IP
+  pública. Los POST, autenticación y desafíos siguen bloqueados durante investigación.
+  Se distinguen referencias, productos públicos observados y fuentes pendientes.
 - El resultado distingue formulario observado de canal de envío autorizado. Los
   requisitos se presentan por entidad, incluido el tipo de documento.
 - Hay un adaptador genérico para consultas web nativas (HTML POST estándar). No
@@ -34,8 +36,8 @@ finalidad, política de privacidad, endpoint y contrato de respuesta con la enti
 El backend lee la variable opcional `SARELA_REVIEWED_WEB_CONSULTATIONS` al iniciar.
 Es una lista JSON de objetos con estas claves:
 
-- `provider`: nombre exacto del directorio revisado.
-- `product_source`: URL de producto del directorio.
+- `provider`: nombre del destinatario revisado por el operador.
+- `product_source`: URL exacta del producto revisada por el operador.
 - `privacy_url`: aviso de privacidad comprobado.
 - `page`: URL exacta pública donde se observó el formulario.
 - `endpoint`: URL HTTPS exacta de envío nativo.
@@ -71,3 +73,21 @@ cd frontend && npm ci && npx ng build
 
 Las pruebas de consulta usan formularios y datos sintéticos. No representan un
 endpoint o respuesta real de Caja Arequipa ni de otra entidad.
+
+## Aprendizaje del mercado sin listas fijas
+
+La búsqueda abierta descubre candidatos; los enlaces y dominios no prueban que
+sean entidades autorizadas. El motor registra páginas de producto con título,
+contexto y señales directas de crédito, y compara monto y plazo de una misma
+fuente (no de páginas mezcladas). La interfaz conserva la distinción entre
+condiciones públicas, identidad sin confirmar y evaluación personal.
+
+PostgreSQL reutiliza `agent_public_knowledge`: URL exacta, tema, hechos públicos,
+marca de producto observado, fecha de verificación/expiración y revisión por
+cambios. Las fuentes guardadas permiten reintentar navegaciones aunque la búsqueda
+no devuelva candidatos. Sin referencias nuevas ni memoria aplicable, informa
+falta de fuentes, no introduce entidades de respaldo. No guarda DNI ni
+credenciales, ni convierte una observación en autorización de envío.
+La verificación jurídica de la entidad requiere evidencia independiente (p. ej.,
+registro oficial y atribución de su dominio); no se implementa como parte de
+la agrupación por DNS. No se agregan tablas ni bases de datos.

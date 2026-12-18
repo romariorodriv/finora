@@ -3,6 +3,7 @@ from contextvars import ContextVar
 from datetime import datetime, timezone
 
 from .guardrails import public_citation
+from .institution_domains import site_key
 
 current_memory = ContextVar("agent_memory", default=None)
 
@@ -27,12 +28,14 @@ def credit_knowledge(context):
             continue
         item = {"url": url, "status": "CHANNEL_REVIEW_REQUIRED", "fields": [], "observed_forms": [],
                 "observed_at": entry.get("verifiedAt"), "memory_expires_at": entry.get("expiresAt"),
-                "memory_reused": True, "cached": True, "bank": url.split("/")[2].removeprefix("www."),
+                "memory_reused": True, "cached": True, "bank": site_key(url.split("/")[2]),
                 "public_evidence": []}
         if entry.get("verification") != "PUBLICLY_OBSERVED" or not fresh_public_item(item):
             reverify.add(url)
             continue
-        statements = entry.get("content", {}).get("statements", {})
+        content = entry.get("content", {})
+        item["observed_products"] = [url] if content.get("product_observed") is True else []
+        statements = content.get("statements", {})
         for kind in ("amount", "term", "rate", "fee"):
             values = statements.get(kind, [])
             if len(values) == 1 and isinstance(values[0], str):

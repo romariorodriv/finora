@@ -1,7 +1,6 @@
 """Credit-specific application planning; no external writes without a reviewed connector."""
 from urllib.parse import urlsplit
-from .directory import ENTITIES, identity
-from .discovery import BANKS
+from .sources import provider_key, source_kind
 
 def host(url):
     try:
@@ -12,14 +11,9 @@ def host(url):
     except (ValueError,TypeError):
         return ""
 
-# Seed identity only. A public page is not a reviewed application channel.
-SEEDS={**{host(url):name for name,url in BANKS.items()},
-       **{domain:name for domain,(name,url) in ENTITIES.items()}}
-
 def provider_name(url):
-    domain = host(url)
-    known = identity(url)
-    return known["name"] if known else SEEDS.get(domain, domain)
+    # Public discovery identifies sites, not legal names or authorized recipients.
+    return provider_key(url)
 
 
 def prepare(job):
@@ -29,6 +23,7 @@ def prepare(job):
         domain=host(item.get("url",""))
         if not domain: continue
         name=provider_name(item["url"])
+        if not name: continue
         key=name.casefold()
         # Only explicit ranges are compatible; a maximum is not eligibility.
         dimensions = item.get("public_comparison", {})
@@ -41,8 +36,10 @@ def prepare(job):
         row["range_matches"]=row["range_matches"] or match
     for lead in result.get("market_leads",[]):
         domain=host(lead.get("url",""))
-        if not domain: continue
+        if not domain or source_kind(lead["url"], lead.get("title", "")) in {
+                "COMPARATOR", "EDITORIAL", "PUBLIC_INFORMATION"}: continue
         name=provider_name(lead["url"])
+        if not name: continue
         rows.setdefault(name.casefold(),{"provider":name,"status":"NOT_EVALUATED","range_matches":False,
             "channel":"UNVERIFIED","required_fields":[],"authorized_fields":[],"submitted":False,
             "message":"Referencia pública; canal de evaluación no validado."})

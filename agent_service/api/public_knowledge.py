@@ -5,6 +5,7 @@ from datetime import datetime,timedelta
 from urllib.parse import urlsplit
 from uuid import uuid4
 from ..core.guardrails import target
+from ..core.institution_domains import same_public_site
 
 MONEY=r"(?:S/|PEN) ?(?:[0-9]{1,3}(?:,[0-9]{3}){1,2}|[0-9]{1,8})(?:\.[0-9]{1,2})?"
 PATTERNS={
@@ -60,7 +61,7 @@ def observations(result,now):
         if item.get("status")!="CHANNEL_REVIEW_REQUIRED":
             continue
         pages={p for raw in (item.get("navigation") or {}).get("page_urls",[])[:8]
-               if (p:=canonical(raw)) and urlsplit(p).hostname==urlsplit(product).hostname}
+               if (p:=canonical(raw)) and same_public_site(urlsplit(p).hostname, urlsplit(product).hostname)}
         for page in pages:
             statements={}
             for row in item.get("public_evidence",[]):
@@ -74,7 +75,10 @@ def observations(result,now):
                         values.add(text.strip().removesuffix("."))
             if statements and (len(facts)<48 or page in facts):
                 if page not in facts or facts[page][0]<=at:
-                    facts[page]=(at,{"statements":{k:sorted(v) for k,v in statements.items()}})
+                    content = {"statements": {k: sorted(v) for k, v in statements.items()}}
+                    if page in {canonical(url) for url in item.get("observed_products", [])[:20]}:
+                        content["product_observed"] = True
+                    facts[page] = (at, content)
     return facts
 
 

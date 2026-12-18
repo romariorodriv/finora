@@ -16,7 +16,7 @@ from uuid import uuid4
 from playwright.async_api import Error, TimeoutError as PlaywrightTimeout, async_playwright
 
 from ..core.budget import integer_env
-from ..core.institution_domains import institution_root
+from ..core.institution_domains import same_public_site
 from ..core.engine import run_loop
 from ..core.guardrails import (allowed_link, browser_request_target, fetch_public, public_addresses,
                                public_request_allowed, redirect_target, target)
@@ -113,8 +113,7 @@ def attributed_form_action(url, source):
     """Attribute only; never authorize requests to form actions."""
     try:
         action = urlsplit(url)
-        root = institution_root(action.hostname or "")
-        return bool(root and root == institution_root(urlsplit(source).hostname or "")
+        return bool(same_public_site(action.hostname or "", urlsplit(source).hostname or "")
                     and action.scheme == "https" and action.username is None and action.password is None
                     and action.port in (None, 443) and not action.query and not action.fragment)
     except ValueError:
@@ -525,7 +524,8 @@ class BrowserEngine:
 
             forms, texts = [], []
             for source, observed in observations:
-                texts.append({"source": source, "text": redact(observed["text"])})
+                texts.append({"source": source, "text": redact(observed["text"]),
+                              "title": redact(observed["title"]), "heading": redact(observed["heading"])})
                 for form in observed["forms"]:
                     attributed_action = attributed_form_action(form["action"], source)
                     forms.append({

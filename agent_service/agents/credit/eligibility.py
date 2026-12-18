@@ -1,8 +1,8 @@
 """Conservative public screening. No underwriting, personal submission or credit scoring."""
 from urllib.parse import urlsplit
 import re
-from .directory import identity
-from ...core.institution_domains import same_institution
+from .sources import product_source, source_kind
+from ...core.institution_domains import same_public_site
 from .comparison import compare, range_evidence
 from .classification import EVALUATION_FORMS
 from .evidence import relevant_statement
@@ -22,36 +22,40 @@ def annotate(result, amount=None, term=None):
               "pending": 0, "references": 0, "confirmed": 0}
     for item in result.get("results", []):
         origin = item.get("url", "")
-        known = identity(origin)
-        # An unfamiliar domain remains discoverable, but is not an identified lender.
+        source = product_source(item)
+        # A discovered public source is never a verified legal institution.
         item["offer_status"] = "NOT_EVALUATED"
         dimensions = item.get("public_comparison", {})
         item["preliminary_status"] = "PUBLIC_EVIDENCE_ONLY" if any(
             v != "UNKNOWN" for v in dimensions.values()) else "INSUFFICIENT_INFORMATION"
         forms = [f for f in item.get("observed_forms", [])
-                 if f.get("kind") in EVALUATION_FORMS and same_institution(host(f.get("source")), host(origin))
+                 if f.get("kind") in EVALUATION_FORMS and same_public_site(host(f.get("source")), host(origin))
                  and host(origin)]
         item["public_screening"] = {
             "form_status": "OBSERVED" if forms else "NOT_FOUND" if item.get("navigation", {}).get("pages_inspected") else "NOT_INSPECTED",
             "required_fields": sorted({field for f in forms for field in f.get("required_fields", [])
                                        if field in {"amount", "term", "income", "employment", "tenure"}}),
             "personal_evaluation": "NOT_EVALUATED",
+            "identity_status": "UNVERIFIED",
         }
         screen = item["public_screening"]
-        if not known:
-            status, reason, key = "REFERENCE", "Identidad de la entidad y producto pendientes de verificar.", "references"
-        elif item.get("status") == "ERROR":
+        if source_kind(origin) in {"COMPARATOR", "EDITORIAL", "PUBLIC_INFORMATION"}:
+            status, reason, key = "REFERENCE", "Fuente informativa; no es un producto de crédito verificado.", "references"
+        elif item.get("status") == "ERROR" and source_kind(origin) == "CREDIT_PRODUCT_CANDIDATE":
             status, reason, key = "PENDING", "No se pudo revisar el canal público.", "pending"
+        elif not source:
+            # Observed credit forms can remain candidates even without comparable terms.
+            if forms:
+                status, reason, key = "PENDING", "Formulario público observado; falta verificar entidad y producto.", "pending"
+            else:
+                status, reason, key = "REFERENCE", "Identidad de la entidad y producto pendientes de verificar.", "references"
         else:
-            # Restrict positive classification to one exact reviewed product URL.
-            # Multiple pages or generic lender directories are not one product.
-            source = known["product"]
-            other_names = [name for name in ("BCP", "BBVA", "Interbank", "Scotiabank", "Mibanco", "Caja Arequipa")
-                           if name != known["name"]]
+            # A single live observed product; no brand-specific URLs or mixed pages.
             product_evidence = [e for e in item.get("public_evidence", [])
-                                if e.get("source") == source and relevant_statement(e.get("text", "")) and not any(
-                                    re.search(r"\b" + re.escape(name) + r"\b", e.get("text", ""), re.I)
-                                    for name in other_names)]
+                                if e.get("source") == source and relevant_statement(e.get("text", ""))
+                                and (e.get("kind") != "amount" or re.match(
+                                    r"(?:desde|hasta|entre|monto|pr[eé]stamo|cr[eé]dito|solicita|financia)\b",
+                                    e.get("text", ""), re.I))]
             # Keep the product URL and only explicit, attributed thresholds.
             screen["product_source"] = source
             screen["criteria"] = []
@@ -79,7 +83,7 @@ def annotate(result, amount=None, term=None):
             if "OUTSIDE_TEXT_RANGE" in dims.values():
                 status, reason, key = "INCOMPATIBLE_OBJECTIVE", "Una condición publicada del producto no coincide con tu objetivo.", "incompatible_objective"
             elif amount and term and matched and dims["term"] == "WITHIN_TEXT_RANGE":
-                status, reason, key = "COMPATIBLE_OBJECTIVE", "Monto y plazo coinciden; falta la evaluación personal de la entidad.", "compatible_objective"
+                status, reason, key = "COMPATIBLE_OBJECTIVE", "Monto y plazo publicados coinciden; identidad y evaluación personal sin confirmar.", "compatible_objective"
             else:
                 status, reason, key = "PENDING", "Falta confirmar el producto, monto o plazo aplicable.", "pending"
         screen.update(status=status, reason=reason)

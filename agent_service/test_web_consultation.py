@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 from unittest.mock import Mock
 
 from .agents.credit.autonomous_browser import describe, discover_forms
-from .agents.credit.directory import ENTITIES
 from .agents.credit.web_consultation import WebPolicy, reviewed_channel, form_payload, PreflightBlocked
 from .agents.credit.reviewed_flow import consent_scope, eligible
 from .api.applications import ApplicationAttempts, validate_profile
@@ -12,7 +11,7 @@ from .api.jobs import JobError
 from .core.guardrails import allowed_link, public_request_allowed, redirect_target
 
 
-PRODUCT = ENTITIES["cajaarequipa.pe"][1]
+PRODUCT = "https://www.cajaarequipa.pe/personas/creditos/"
 PAGE = "https://productos.cajaarequipa.pe/precalifica"
 ENDPOINT = "https://productos.cajaarequipa.pe/consulta"
 FIELDS = {"document_type", "dni", "phone", "email"}
@@ -58,7 +57,7 @@ class ConsultationTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(OBS["execution_authorized"])
         plan = await discover_forms(job(), Mock())
         row, = plan["entities"]
-        self.assertEqual(row["provider"], "Caja Arequipa")
+        self.assertEqual(row["provider"], "cajaarequipa.pe")
         self.assertEqual(row["consultation_sources"], [PAGE])
         self.assertEqual({x["field"] for x in row["requirements"]}, FIELDS)
         self.assertEqual(row["execution_status"], "FORM_DISCOVERED")

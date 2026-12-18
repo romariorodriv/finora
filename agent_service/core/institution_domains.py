@@ -1,16 +1,28 @@
-"""Reviewed institution DNS roots; not a permit to transmit personal data.
+"""Technical public-site grouping, not proof of a legal institution's identity.
 
-Keep this list explicit: never infer ownership from a public suffix or a
-similar-looking hostname. Public discovery can visit observed subdomain links.
+Use the packaged Public Suffix List (including private hosting suffixes), without
+network updates. No lender allowlist. A common site only permits bounded public
+read-only navigation; it never authorizes personal data disclosure.
 """
-ROOTS = frozenset({"viabcp.com", "interbank.pe", "bbva.pe", "scotiabank.com.pe",
-                   "mibanco.com.pe", "cajaarequipa.pe"})
+import re
+
+from tldextract import TLDExtract
+
+_extract = TLDExtract(cache_dir=None, suffix_list_urls=(), include_psl_private_domains=True)
+_HOST = re.compile(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 
 
-def institution_root(host):
-    return next((root for root in ROOTS if host == root or host.endswith("." + root)), None)
+def site_key(host):
+    if not isinstance(host, str) or not _HOST.fullmatch(host.lower()):
+        return None
+    host = host.lower()
+    parts = _extract(host)
+    if parts.suffix:
+        return f"{parts.domain}.{parts.suffix}" if parts.domain else None
+    # Unknown/test suffix: allow exact DNS host (and www alias), not siblings.
+    return host.removeprefix("www.")
 
 
-def same_institution(left, right):
-    root = institution_root(left)
-    return left == right or bool(root and institution_root(right) == root)
+def same_public_site(left, right):
+    root = site_key(left)
+    return bool(root and root == site_key(right))

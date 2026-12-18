@@ -65,6 +65,34 @@ class QueueContractTests(TestCase):
         self.assertFalse(observations({"results":[dict(item,cached=True)]},now))
 
 
+    def test_new_provider_memory_preserves_only_observed_product_sources(self):
+        from ..core.memory import credit_knowledge
+        from ..agents.credit.discovery import related_public_sources
+        now=datetime.now(timezone.utc)
+        url="https://www.nueva-financiera.pe/creditos"
+        product="https://productos.nueva-financiera.pe/prestamo-personal"
+        foreign="https://otra-financiera.pe/prestamo-personal"
+        result={"results":[{"url":url,"observed_at":now.isoformat(),
+            "status":"CHANNEL_REVIEW_REQUIRED",
+            "navigation":{"page_urls":[url,product,foreign]},
+            "observed_products":[product,foreign],
+            "public_evidence":[{"source":p,"kind":"term","text":"12 meses"}
+                               for p in (url,product,foreign)]}]}
+        facts=observations(result,now)
+        self.assertNotIn(foreign,facts)
+        self.assertNotIn("product_observed",facts[url][1])
+        self.assertTrue(facts[product][1]["product_observed"])
+        context={"publicKnowledge":[{"kind":"PRODUCT_TERMS","topic":"personal",
+            "sourceUrl":p,"content":data[1],"verifiedAt":now.isoformat(),
+            "expiresAt":(now+timedelta(hours=48)).isoformat(),"verification":"PUBLICLY_OBSERVED"}
+            for p,data in facts.items()]}
+        cached,_=credit_knowledge(context)
+        self.assertEqual(cached[product]["observed_products"],[product])
+        self.assertEqual(cached[url]["observed_products"],[])
+        self.assertEqual(cached[product]["bank"],"nueva-financiera.pe")
+        self.assertIn(("nueva-financiera.pe",product),related_public_sources(context,"personal",[]))
+        self.assertEqual(related_public_sources(context,"business",[]),[])
+
     def test_unchanged_observation_binds_sql_null_for_previous_content(self):
         now=datetime.now(timezone.utc)
         url="https://example.com/prestamo-personal"
