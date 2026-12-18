@@ -266,12 +266,12 @@ class BrowserEngineTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_direct_product_and_form_skip_model(self):
         url = "https://example.org/prestamo-personal"
-        markup = """<title>Préstamo personal</title><h1>Préstamo personal</h1>
+        markup = """<meta charset="utf-8"><title>Préstamo personal</title><h1>Préstamo personal</h1>
           <p>Desde S/ 500 hasta S/ 5000</p><p>De 3 a 36 meses</p>
           <form><label>Correo<input required type="email"></label>
           <button>Precalificar mi crédito</button></form>""".encode()
         def transport(*args, **kwargs):
-            return 200, {"content-type": "text/html"}, markup
+            return 200, {"content-type": "text/html; charset=utf-8"}, markup
         async def model(*args, **kwargs):
             self.fail("Already observed the product and its form")
         engine = BrowserEngine(resolve=lambda _: ["93.184.216.34"], fetch=transport, sandbox=False)
@@ -280,7 +280,7 @@ class BrowserEngineTests(unittest.IsolatedAsyncioTestCase):
                 return await engine.explore(*args, **kwargs, ask=model)
         try:
             item = await inspect(url, {"amount": 1000, "term_months": 12}, engine=InjectedModel())
-            self.assertEqual(item["navigation"]["model"]["status"], "NOT_NEEDED")
+            self.assertEqual(item["navigation"]["model"]["status"], "NOT_NEEDED", item)
             self.assertEqual(item["navigation"]["model"]["calls"], 0)
             self.assertEqual(item["observed_forms"][0]["verification_status"], "PUBLIC_PURPOSE_VERIFIED")
         finally:
