@@ -267,7 +267,7 @@ class BrowserEngineTests(unittest.IsolatedAsyncioTestCase):
     async def test_direct_product_and_form_skip_model(self):
         url = "https://example.org/prestamo-personal"
         markup = """<meta charset="utf-8"><title>Préstamo personal</title><h1>Préstamo personal</h1>
-          <p>Desde S/ 500 hasta S/ 5000</p><p>De 3 a 36 meses</p>
+          <p>Desde S/ 500 hasta S/ 5000</p><p>De 3 a 36 meses</p><a href="/mas">Más información</a>
           <form><label>Correo<input required type="email"></label>
           <button>Precalificar mi crédito</button></form>""".encode()
         def transport(*args, **kwargs):
@@ -342,7 +342,7 @@ class BrowserEngineTests(unittest.IsolatedAsyncioTestCase):
 
         engine = BrowserEngine(resolve=lambda _: ["93.184.216.34"], fetch=transport, sandbox=False)
         try:
-            with patch.dict("os.environ", {"SARELA_BROWSER_STEPS": "4"}):
+            with patch.dict("os.environ", {"SARELA_BROWSER_STEPS": "1"}):
                 result = await engine.explore(start, {}, instructions="Find prequalification", ask=model)
             self.assertEqual(result.status, "FINISHED")
             self.assertEqual([row["url"] for row in result.pages], [start, portal])

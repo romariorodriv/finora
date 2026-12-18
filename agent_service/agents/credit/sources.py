@@ -12,7 +12,7 @@ from ...core.institution_domains import site_key, same_public_site
 
 _PRODUCT = re.compile(r"cr[eé]dit|pr[eé]stam|financiam|tarjet|microfinanz", re.I)
 _REFERENCE = re.compile(r"comparador|compare (?:rates|loans)|comparaci[oó]n de (?:bancos|pr[eé]stamos)|"
-                        r"compara (?:cr[eé]ditos|pr[eé]stamos|tasas)|ranking de|mejores (?:bancos|pr[eé]stamos)", re.I)
+                        r"compara (?:cr[eé]ditos|pr[eé]stamos|tasas)|ranking de|mejores (?:bancos|pr[eé]stamos)|c[oó]mo compararlo|comparador de|comparativa de", re.I)
 _EDITORIAL = re.compile(r"/(?:blog|noticias|gu[ií]as?|art[ií]culos)(?:/|$)", re.I)
 _DIRECT = re.compile(r"solicit[aáe]|simul[aáe]|pre.?calif|pre.?aproba|te ofrecemos|nuestro[s]? (?:cr[eé]dit|pr[eé]stam)|"
                      r"pide tu|obt[eé]n tu|consulta tu|elige tu", re.I)
@@ -53,7 +53,8 @@ def observed_product(document, forms):
         return False
     # Comparison pages can have a credit-product title; require a direct
     # product call to action or a contextual credit form on this exact page.
-    if _REFERENCE.search(title + " " + heading):
+    if _REFERENCE.search(title + " " + heading) or any(
+            form.get("source") == source and form.get("kind") == "COMPARISON" for form in forms):
         return False
     return bool(_DIRECT.search(text[:16000]) or any(
         form.get("source") == source and form.get("verification_status") == "PUBLIC_PURPOSE_VERIFIED"

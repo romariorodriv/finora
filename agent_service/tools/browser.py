@@ -152,6 +152,7 @@ def cgroup_memory():
 class Exploration:
     pages: list = field(default_factory=list)
     attempted_urls: list = field(default_factory=list)
+    route_outcomes: dict = field(default_factory=dict)
     errors: list = field(default_factory=list)
     status: str = "NOT_STARTED"
     domains_visited: int = 0
@@ -212,7 +213,7 @@ class BrowserEngine:
         finally:
             self.workers.shutdown(wait=False, cancel_futures=True)
 
-    async def explore(self, url, objective, *, instructions, model=None, ask=None, seconds=None, previous_urls=(), observation_complete=None):
+    async def explore(self, url, objective, *, instructions, model=None, ask=None, seconds=None, previous_urls=(), observation_complete=None, form_advisor=None):
         started = monotonic()
         result = Exploration()
         seconds = seconds or integer_env("SARELA_BROWSER_SECONDS", 32, 8, 60)
@@ -238,7 +239,7 @@ class BrowserEngine:
                     stage = "NAVIGATION_ERROR"
                     try:
                         await self._explore(context, url, objective, instructions, model, ask,
-                                            max_steps, addresses[0], result, started + seconds, frozenset(previous_urls), observation_complete)
+                                            max_steps, addresses[0], result, started + seconds, frozenset(previous_urls), observation_complete, form_advisor)
                     finally:
                         try:
                             result.memory_bytes = cgroup_memory()
@@ -267,7 +268,7 @@ class BrowserEngine:
                         result.diagnostics or result.errors, result.model)
         return result
 
-    async def _explore(self, context, origin, objective, instructions, model, ask, steps, ip, result, deadline, previous_urls, observation_complete):
+    async def _explore(self, context, origin, objective, instructions, model, ask, steps, ip, result, deadline, previous_urls, observation_complete, form_advisor):
         loop = asyncio.get_running_loop()
         page = await context.new_page()
         visited = set()
@@ -283,6 +284,7 @@ class BrowserEngine:
         failure = None
         pending_redirect = None
         observation = {}
+        current_forms = []
         records = set()
         controls = {}
         revision = 0
@@ -462,6 +464,7 @@ class BrowserEngine:
                     await pin_host(host)
                 except ValueError:
                     fail("DNS_FAILURE")
+                    result.route_outcomes[url] = "DNS_FAILURE"
                     return None
                 main_destination = current_origin = url
                 failure = pending_redirect = None
@@ -470,6 +473,7 @@ class BrowserEngine:
                 except PlaywrightTimeout:
                     if not failure:
                         fail("NAVIGATION_TIMEOUT")
+                    result.route_outcomes[url] = failure or "NAVIGATION_TIMEOUT"
                     return None
                 except Error:
                     if pending_redirect:
@@ -481,18 +485,22 @@ class BrowserEngine:
                         continue
                     if not failure:
                         fail("NAVIGATION_ERROR")
+                    result.route_outcomes[url] = failure or "NAVIGATION_ERROR"
                     return None
                 if response and response.status < 400:
+                    result.route_outcomes[url] = "FINISHED"
                     return url, response.status
+                result.route_outcomes[url] = failure or (http_error(response.status) if response else "NAVIGATION_ERROR")
                 return None
             fail("REDIRECT_LIMIT")
             return None
 
         async def visit(url):
-            nonlocal observation
+            nonlocal observation, current_forms
             response = await navigate(url)
             if not response:
                 controls.clear()
+                current_forms = []
                 observation = {"navigation_error": failure or "NAVIGATION_ERROR", "links": links_for_model(),
                                "requires_intervention": bool(challenge)}
                 return observation
@@ -507,7 +515,7 @@ class BrowserEngine:
             return await collect(url, http_status)
 
         async def collect(url, http_status):
-            nonlocal observation, revision, evidence_revision, next_link
+            nonlocal observation, revision, evidence_revision, next_link, current_forms
             revision += 1
             controls.clear()
             candidates.clear()
@@ -563,6 +571,7 @@ class BrowserEngine:
             intervention = bool(signal)
             if signal:
                 fail(signal)
+                result.route_outcomes[url] = "USER_ACTION_REQUIRED"
             record = {"url": url, "http_status": http_status, "documents": texts, "forms": forms[:20],
                       "requires_intervention": intervention}
             fingerprint = sha256(repr(record).encode()).digest()
@@ -579,6 +588,7 @@ class BrowserEngine:
                         break
                 else:
                     result.pages.append(record)
+            current_forms = forms[:6]
             observation = {
                 "title": redact(observations[0][1]["title"]) if observations else "",
                 "text": "\n".join(item["text"] for item in texts)[:1800],
@@ -612,8 +622,7 @@ class BrowserEngine:
 
         # A directly observed product and its form may need no model decision.
         # Specialists supply the predicate; generic navigation keeps its behavior.
-        if (observation_complete and not initial.get("links") and not initial.get("controls")
-                and observation_complete(result.pages)):
+        if observation_complete and observation_complete(result.pages):
             result.status = "FINISHED"
             result.model = {"status": "NOT_NEEDED", "calls": 0, "responses": 0,
                             "selected": [], "executed": [], "tokens": 0, "usage_reports": 0}
@@ -630,7 +639,7 @@ class BrowserEngine:
                                 if needle in " ".join(line.casefold().split())][:4]}
 
         async def expand(element_id):
-            nonlocal sealed, next_link, evidence_revision
+            nonlocal sealed, next_link, evidence_revision, current_forms
             attempted_entry.clear()
             frame, control = controls[element_id]
             locator = frame.locator(f'[{stamp}="{element_id}"]')
@@ -656,6 +665,7 @@ class BrowserEngine:
                 next_link += 1
                 controls.clear()
                 evidence_revision += 1
+                current_forms = []
                 observation.update(links=links_for_model(), controls=[], forms=[], text="")
                 return {"action_status": "PUBLIC_ENTRY_OBSERVED", "links": links_for_model()}
             if page.url != current_origin:
@@ -696,14 +706,33 @@ class BrowserEngine:
                  and any(link["index"] == args["index"] for link in links_for_model())),
         ]
         tools = ToolRegistry(observations + navigation)
+        def stop_on_evidence(item):
+            if item.get("requires_intervention") or item.get("intervention_requested"):
+                return "USER_ACTION_REQUIRED"
+            if (observation_complete and item.get("action_status") != "PUBLIC_ENTRY_OBSERVED"
+                    and not item.get("navigation_error") and observation_complete(result.pages)):
+                return "FINISHED"
+            return None
+
+        def review(content):
+            if form_advisor and form_advisor(content, current_forms):
+                for form in current_forms:
+                    if "model_suggestion" not in form:
+                        continue
+                    identity = {k: v for k, v in form.items() if k != "model_suggestion"}
+                    for record in result.pages:
+                        for old in record["forms"]:
+                            if {k: v for k, v in old.items() if k != "model_suggestion"} == identity:
+                                old["model_suggestion"] = form["model_suggestion"]
+
         decision = await run_loop(
             instructions + " Follow observed public links or open an offered offline control by ID. "
-            "Finish when evidence is sufficient. Prioritize observed links to credit consultations or prequalification, including institution subdomains, and open the form before finishing if possible. Prefer new relevant links or controls over re-reading visible forms. Do not repeat probes, submit, enter data, or attempt challenges.",
+            "Finish when evidence is sufficient. Prioritize observed links to credit consultations or prequalification, including institution subdomains, and open the form before finishing if possible. Prefer new relevant links or controls over re-reading visible forms. Do not repeat probes, submit, enter data, or attempt challenges."
+            + (" For ambiguous current forms, optionally include JSON content {\"forms\":[{\"index\":0,\"kind\":\"CREDIT_EVALUATION\",\"field_index\":0,\"button_index\":0}]} with zero-based indexes into observed fields and buttons. Kinds: CREDIT_EVALUATION, CREDIT_PREQUALIFICATION, CREDIT_APPLICATION, CREDIT_SIMULATOR, COMPARISON, CONTACT. Never infer fields or permissions. This is advisory only." if form_advisor else ""),
             {"objective": objective, "page": initial}, tools, model=model, ask=ask,
             max_steps=steps, adaptive_steps=True, timeout=max(0.01, min(60, deadline - monotonic())),
             working_state=lambda observation=False: model_state(observation),
-            stop_when=lambda item: "USER_ACTION_REQUIRED" if
-            item.get("requires_intervention") or item.get("intervention_requested") else None,
+            stop_when=stop_on_evidence, review_decision=review if form_advisor else None,
         )
         result.status = decision.status
         result.model = {"status": decision.status, **decision.telemetry}

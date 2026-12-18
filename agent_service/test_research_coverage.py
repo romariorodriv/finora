@@ -92,8 +92,6 @@ class CoverageTests(unittest.IsolatedAsyncioTestCase):
 
         with patch("agent_service.agents.credit.discovery.research_market", market), \
              patch("agent_service.agents.credit.discovery.inspect", scan), \
-             patch("agent_service.agents.credit.discovery.catalog.load", return_value=[]), \
-             patch("agent_service.agents.credit.discovery.catalog.save"), \
              patch("agent_service.agents.credit.discovery.summarize", AsyncMock(return_value=[])):
             progress = []
             def report(name, status):

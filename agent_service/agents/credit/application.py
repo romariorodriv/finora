@@ -30,6 +30,8 @@ def prepare(job):
         match = dimensions.get("amount") == "WITHIN_TEXT_RANGE" and dimensions.get("term") != "OUTSIDE_TEXT_RANGE"
         if item.get("requested_term_months") or result.get("requested_term_months"):
             match = match and bool(item.get("matched_range")) and dimensions.get("term") == "WITHIN_TEXT_RANGE"
+        if item.get("public_screening"):
+            match = item["public_screening"].get("status") == "COMPATIBLE_OBJECTIVE"
         row=rows.setdefault(key,{"provider":name,"status":"NOT_EVALUATED","range_matches":False,
             "channel":"UNVERIFIED","required_fields":[],"authorized_fields":[],"submitted":False,
             "message":"No existe un conector de evaluación autorizado y validado en Sarela."})

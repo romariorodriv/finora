@@ -57,3 +57,70 @@ Las pruebas usan transporte/IA simulados. Validan que una investigación con un 
 3. Ejecutar una única nueva búsqueda con un objetivo fijo, esperar término, verificar que el resumen incluye formularios y que sus métricas de tokens corresponden al trabajo durable. Reabrir la tarea. No se ejecutan más navegaciones.
 4. Verificar que los estados bloqueado/no inspeccionado se distinguen, que el plan no envía datos automáticamente y que los canales solo se pueden autorizar según las políticas revisadas vigentes.
 5. Comparar objetivos equivalentes, considerando variabilidad de resultados web, memoria, tiempos, tokens y cobertura. No asumir un porcentaje de ahorro predeterminado; el objetivo de esta fase es cero trabajo adicional en lecturas y menos acciones redundantes.
+
+## Fases 2 y 3: conocimiento público y cierre por calidad de evidencia
+
+El worker durable recupera el conocimiento **antes** de invocar el buscador de IA.
+La tabla existente `agent_public_knowledge` de PostgreSQL es la única persistencia
+de conocimiento de mercado. No requiere una nueva base de datos ni una migración.
+El flujo no durable de desarrollo ya no crea ni lee el catálogo SQLite.
+
+- `PRODUCT_TERMS`: condiciones explícitas atribuidas a una sola URL pública,
+  con vigencia de 48 h. Los productos publicados antes del esquema de evidencia 2
+  se vuelven a verificar antes de reutilizar su compatibilidad. Un cambio o
+  pérdida de las condiciones observadas marca la evidencia anterior para revisión.
+- `FORM`: tipo y categorías de campos públicos observados, sin texto libre,
+  valores, documentos, tokens, credenciales ni autorización. Vigencia 24 h.
+  Son pistas de navegación, no formularios recién inspeccionados ni conector.
+- `ROUTE`: rutas públicas observadas del mismo sitio y códigos de navegación.
+  Las rutas exitosas tienen vigencia 24 h; los fallos de acceso sin páginas,
+  2 h. Un fallo reciente se difiere por URL exacta, no por entidad completa.
+  No se intenta franquear 403, CAPTCHA, autenticación ni límites.
+- Se limita el contexto por categoría, dominio y tamaño; se conservan
+  referencias vencidas como pistas de revalidación por hasta 30 días.
+  No se incorpora el historial personal del usuario al prompt.
+- El worker intenta primero una tanda acotada de rutas conocidas; conserva
+  condiciones explícitas vigentes y hace una búsqueda nueva solo si persisten
+  carencias. No presume cobertura completa: exige tres sitios con producto,
+  monto y plazo compatibles y al menos un formulario de evaluación cuya
+  finalidad fue verificada en una observación **en vivo** del producto.
+  Una memoria suficientemente completa puede evitar la búsqueda paga, pero
+  nunca autoriza el envío de datos.
+- El buscador utiliza consultas cortas, por tipo de producto y brecha de
+  evidencia; verifica el monto y plazo exactos en la fuente. Prioriza diversidad
+  de sitios. No interpreta un selector vacío o un comparador como solicitud.
+- La navegación termina tan pronto haya evidencia suficiente de condiciones y
+  formulario. Si una acción expone un nuevo enlace público, puede usar un paso
+  adicional dentro del límite existente. Las sugerencias de clasificación de
+  IA para formularios ambiguos se obtienen en las respuestas de navegación,
+  se vinculan a índices de campo y botón realmente observados y **no** elevan
+  el formulario a verificado, no crean campos ni autorizan ejecución.
+- El registro de canales autorizados mantiene su propia frontera de confianza.
+  Ni la memoria ni una clasificación del modelo pueden habilitarlo.
+
+### Validación y operación
+
+Antes de reiniciar servicios confirmar la revisión, instalar las dependencias
+de los manifiestos solo si han cambiado y comprobar los imports.
+Para esta entrega no se añade ninguna dependencia ni migración.
+`python -m unittest agent_service.test_credit_memory_adaptive` prueba las nuevas
+rutas con proveedor simulado: una búsqueda con conocimiento suficiente reutiliza
+dos productos, verifica un tercero en vivo y realiza cero llamadas de búsqueda;
+otra con evidencia incompleta sí invoca el descubrimiento; se comprueba que una
+URL con fallo reciente no se vuelve a visitar y que un selector vacío no
+representa una solicitud. Las pruebas PostgreSQL de CI cubren los tres tipos
+de conocimiento con las restricciones existentes. No ejecutar las pruebas de
+PostgreSQL contra la base de producción.
+
+En producción, hacer dos investigaciones comparables y consultar:
+
+- `memory_metrics.memory_first`, `public_reused`, `known_form_sources`,
+  `known_routes`, `requires_reverification`, `recent_failed_urls_deferred`.
+- `market_metrics.search_requests`, `browser_metrics.unique_urls_attempted`,
+  `verified_evaluation_forms` y `research_plan.gaps`.
+- `research_usage.calls` y `reported_tokens`, sin confundir llamadas al
+  proveedor con navegación o ahorro monetario ya medido.
+
+Las pruebas sintéticas no garantizan acceso a todos los portales, ahorro
+porcentual en producción ni una preaprobación. La recuperación de errores
+de acceso y la mejora de detección dinámica de la Fase 4 quedan separadas.

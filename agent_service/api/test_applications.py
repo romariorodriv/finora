@@ -42,6 +42,11 @@ class PolicyTests(TestCase):
         job["objective"]["purpose"]="housing"
         self.assertEqual(eligible(job,reg),{})
 
+    def test_cached_public_product_never_enables_execution(self):
+        job = source()
+        job["result"]["results"][0].update(cached=True,memory_reused=True)
+        self.assertEqual(eligible(job, registry(Mock())), {})
+
     def test_scope_binds_amount_and_recipient(self):
         reg=registry(Mock())
         job=source()

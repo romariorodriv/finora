@@ -36,12 +36,20 @@ def form_kind(form):
         return "IDENTITY_VERIFICATION"
     if "password" in types or re.search(r"iniciar sesion|ingresar a (?:tu )?cuenta", local):
         return "LOGIN"
-    if ("range" in types and types <= {"range", "checkbox", "hidden"}) or (credit and re.search(r"simul|calcul", local)):
-        return "CREDIT_SIMULATOR" if credit else "UNKNOWN"
     if re.search(r"contratar|desembols|aceptar oferta|firmar", buttons):
         return "CONTRACT_RISK"
     if re.search(r"contact|escribenos|enviar mensaje|te llamamos", local):
         return "CONTACT"
+    # Credit-related headings alone do not make a selector an application.
+    meaningful = any(field.get("type") in {"email", "tel"} or
+                     (field.get("type") not in {"search", "checkbox", "hidden", "radio"}
+                      and normalize(str(field.get("label", ""))).strip()) for field in fields)
+    if credit and re.search(r"\bcompar(?:a|ar|acion|e)\b", buttons) and meaningful:
+        return "COMPARISON"
+    if ("range" in types and types <= {"range", "checkbox", "hidden"}) or (credit and fields and buttons.strip() and re.search(r"simul|calcul", local)):
+        return "CREDIT_SIMULATOR" if credit else "UNKNOWN"
+    if not meaningful or not buttons.strip():
+        return "UNKNOWN"
     if credit and (re.search(r"precalific|preaprob", local) or (re.search(r"precalific|preaprob", context) and re.search(r"consult|precalific|verificar|evaluar|continuar", buttons))):
         return "CREDIT_PREQUALIFICATION"
     if credit and re.search(r"evaluacion crediticia|evaluar (?:mi |el )?credit|consulta(?:r)? (?:mi |el )?credit", local):
@@ -74,3 +82,39 @@ async def summarize(results):
         item["ai_confirmed_fields"] = []
         item["offer_status"] = "NOT_EVALUATED"
     return sorted({f for item in results for f in item["candidate_fields"]})
+
+
+ADVISORY_KINDS = EVALUATION_FORMS | {"CREDIT_SIMULATOR", "COMPARISON", "CONTACT"}
+
+
+def apply_model_form_advice(content, forms):
+    """Accept only indexed evidence on the current rendered form. Never elevate
+    uncertain classifications or accept model-created fields/URLs/consent."""
+    import json
+    if not isinstance(content, str) or len(content) > 1800:
+        return 0
+    try:
+        data = json.loads(content)
+    except (ValueError, TypeError):
+        return 0
+    if not isinstance(data, dict) or set(data) != {"forms"} or not isinstance(data["forms"], list):
+        return 0
+    accepted = 0
+    for suggestion in data["forms"][:3]:
+        if not isinstance(suggestion, dict) or set(suggestion) != {"index", "kind", "field_index", "button_index"}:
+            continue
+        index, kind = suggestion["index"], suggestion["kind"]
+        field, button = suggestion["field_index"], suggestion["button_index"]
+        if (not isinstance(kind, str) or kind not in ADVISORY_KINDS or
+                any(type(i) is not int or i < 0 for i in (index, field, button)) or index >= min(6, len(forms))):
+            continue
+        form = forms[index]
+        if (form_kind(form) != "UNKNOWN" or field >= min(12, len(form.get("fields", [])))
+                or button >= min(8, len(form.get("buttons", [])))):
+            continue
+        observed = form["fields"][field]
+        if not normalize(str(observed.get("label", ""))).strip() or not form["buttons"][button].strip():
+            continue
+        form["model_suggestion"] = {"kind": kind, "field_index": field, "button_index": button}
+        accepted += 1
+    return accepted

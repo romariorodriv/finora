@@ -110,7 +110,8 @@ def eligible(job, registry=None):
         items = _item_results(job, provider, channel)
         if any((item.get("public_screening") or {}).get("status") == "INCOMPATIBLE_OBJECTIVE" for item in items):
             continue
-        if any(item.get("status") != "ERROR" and _recent(item.get("observed_at"))
+        if any(item.get("status") != "ERROR" and not item.get("cached") and not item.get("memory_reused")
+               and _recent(item.get("observed_at"))
                and (screen := item.get("public_screening") or {}).get("status") in (
                    {"COMPATIBLE_OBJECTIVE", "PENDING"} if channel.web_page and channel.connector.action == "CONSULT"
                    else {"COMPATIBLE_OBJECTIVE"})

@@ -50,7 +50,7 @@ def describe(forms, origin):
         related = kind in EVALUATION_FORMS or kind == "CREDIT_SIMULATOR"
         restricted = form.get("has_restricted_action", False) and not form.get("action_attributed", False)
         verified_purpose = related and form.get("explicit") and bool(observed) and not intervention and not restricted
-        candidates.append({
+        candidate = {
             "kind": kind, "source": form.get("source", origin), "fields": sorted(observed),
             "product_context": form.get("heading") or form.get("title") or "",
             "required_fields": sorted(required), "authorized_fields": [],
@@ -63,7 +63,10 @@ def describe(forms, origin):
             "execution_authorized": False,
             "possible_next_steps": ["REVIEW_PUBLIC_SOURCE"],
             "requires_intervention": intervention or restricted,
-        })
+        }
+        if kind == "UNKNOWN" and form.get("model_suggestion"):
+            candidate["model_suggestion"] = form["model_suggestion"]
+        candidates.append(candidate)
     return candidates
 
 
@@ -155,7 +158,7 @@ def build_application_plan(job, registry=None):
             required_fields=sorted({key for form in forms for key in form.get("required_fields", [])}),
             stop_reason=reason,
             status="USER_ACTION_REQUIRED" if reason == "USER_ACTION_REQUIRED" else
-                   "FORM_FOUND" if any(form["kind"] in EVALUATION_FORMS for form in forms) else
+                   "FORM_FOUND" if verified_sources else
                    "UNVERIFIED_FORMS" if forms else "FORM_NOT_FOUND" if ok else "CHANNEL_UNAVAILABLE",
         )
     forms_found = sum(len(item["forms"]) for item in by_provider.values())
@@ -168,6 +171,9 @@ def build_application_plan(job, registry=None):
         evidence_source="STORED_RESEARCH",
         provider_calls=0,
         evaluation_forms=evaluation_forms,
+        verified_evaluation_forms=sum(form["kind"] in EVALUATION_FORMS
+            and form.get("verification_status") == "PUBLIC_PURPOSE_VERIFIED" and not form.get("requires_intervention")
+            for item in by_provider.values() for form in item["forms"].values()),
         candidate_fields=sorted({key for row in plan["entities"] for key in row.get("candidate_fields", [])}),
         required_fields=sorted({key for row in plan["entities"] for key in row["required_fields"]}),
         authorized_fields=[],

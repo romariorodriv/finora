@@ -264,6 +264,42 @@ class PostgresQueueTests(TestCase):
             self.assertEqual(row["previous_content"],{"statements":{"term":["De 3 a 60 meses"]}})
             self.assertEqual(row["version"],3)
 
+    def test_public_routes_and_forms_share_existing_table_and_expire(self):
+        from ..core.memory import navigation_knowledge
+        now=datetime.now(timezone.utc)
+        url="https://public-provider.example/prestamo-personal"
+        blocked=url+"/consulta"
+        product={"url":url,"observed_at":(now-timedelta(minutes=2)).isoformat(),
+            "status":"CHANNEL_REVIEW_REQUIRED","observed_products":[url],
+            "navigation":{"page_urls":[url],"pages_inspected":1,"stop_reason":"FINISHED",
+                          "route_outcomes":{blocked:"HTTP_FORBIDDEN"}},
+            "public_evidence":[{"source":url,"kind":"term","text":"De 3 a 60 meses"}],
+            "observed_forms":[{"source":url,"kind":"CREDIT_EVALUATION","fields":["dni"],"required_fields":["dni"],
+                               "verification_status":"PUBLIC_PURPOSE_VERIFIED","requires_intervention":False}]}
+        with self.db.tx() as conn:
+            publish(conn,{"results":[product]},now)
+            rows=conn.execute("SELECT kind,source_url,content,expires_at,verified_at FROM agent_public_knowledge").fetchall()
+        self.assertEqual(len(rows),4)
+        self.assertEqual({r["kind"] for r in rows},{"PRODUCT_TERMS","FORM","ROUTE"})
+        failed=next(r for r in rows if r["source_url"]==blocked)
+        self.assertEqual(failed["content"],{"stop_reason":"HTTP_FORBIDDEN","pages":[]})
+        self.assertEqual(failed["expires_at"]-failed["verified_at"],timedelta(hours=2))
+        worker=uuid4()
+        self.jobs.enqueue(1,Objective(amount=1500,term_months=5,purpose="personal",research_only=True),"memory")
+        lease=self.queue.claim(worker,["credit"])
+        ctx=self.queue.context(lease["taskId"],lease["runId"],worker)
+        forms,routes=navigation_knowledge(ctx,"personal")
+        self.assertEqual(forms[url]["forms"][0]["required_fields"],["dni"])
+        self.assertEqual(routes[blocked]["stop_reason"],"HTTP_FORBIDDEN")
+        # A new successful observation without terms/form invalidates stale evidence.
+        product.update(observed_at=(now-timedelta(minutes=1)).isoformat(),public_evidence=[],observed_forms=[])
+        with self.db.tx() as conn:
+            publish(conn,{"results":[product]},now)
+            row=conn.execute("SELECT needs_review FROM agent_public_knowledge WHERE source_url=%s AND kind='PRODUCT_TERMS'",(url,)).fetchone()
+            self.assertTrue(row["needs_review"])
+            row=conn.execute("SELECT content FROM agent_public_knowledge WHERE source_url=%s AND kind='FORM'",(url,)).fetchone()
+            self.assertEqual(row["content"],{"forms":[]})
+
     def test_cache_constraint_violation_does_not_rollback_completed_job(self):
         created=self.create()
         worker=uuid4()
