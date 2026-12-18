@@ -10,7 +10,8 @@ hasta reconstruirlo y probarlo paso a paso. No se ha desplegado esta rama.
 - `agent_service/api/`: única API Python (FastAPI), acceso y privacidad.
 - `backend/sql/`: esquema existente y limpieza manual del agente retirado.
 
-No hay worker de IA, navegador, modelo, memoria ni tablas nuevas. Usamos una
+No hay worker de IA, navegador, memoria ni tablas nuevas. El descubrimiento
+de páginas con OpenAI se prueba por consola, separado de la aplicación. Usamos una
 sola base PostgreSQL. Se mantienen las tablas ajenas a Credit y sus permisos de
 privacidad; sus funciones financieras antiguas no se reactivan.
 
@@ -39,8 +40,20 @@ CI utiliza PostgreSQL desechable para comprobar la eliminación; nunca la base
 de producción.
 
 ## Siguiente etapa
-Primero validar navegación pública de una URL con una prueba reproducible;
-luego descubrimiento, identificación de campos y una consulta autorizada.
+Primero validar descubrimiento de páginas citadas, sin navegación:
+```bash
+python -m agent_service.credit.search 3000 12
+```
+Si `OPENAI_API_KEY` no existe en el entorno, se pide sin mostrarla. El modelo
+predeterminado es `gpt-6-luna`; `SARELA_SEARCH_MODEL` permite cambiarlo si la
+cuenta tiene acceso a otro modelo compatible con Responses y web_search.
+Una solicitud al proveedor, hasta dos llamadas a herramientas integradas y
+1200 tokens de salida, sin reintentos. El consumo real de entrada y búsqueda
+depende del proveedor. Las métricas no equivalen al coste facturado; si el
+proveedor no devuelve una métrica, queda nula. Los enlaces citados no están
+verificados ni prueban que exista un crédito para el objetivo.
+
+Luego validar navegación de URL, identificación de campos y consulta autorizada.
 No introducir colas, memoria ni persistencia nueva hasta justificar su necesidad.
 
 - [Operación y limpieza de Credit](docs/OPERACION.md)

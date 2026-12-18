@@ -1,9 +1,11 @@
 # Reconstrucción paso a paso
 
 1. Base limpia: confirmar acceso Google y sesión, revisar `api/main.py`.
-2. Navegación: abrir una URL pública y observar texto, enlaces y campos, con
+2. Descubrimiento: buscar páginas públicas citadas, sin entidades en duro.
+   Probar un objetivo real con el comando indicado en README. Las citas son
+   candidatas, no evidencia de acceso ni de identidad de la entidad.
+3. Navegación: abrir una URL pública y observar texto, enlaces y campos, con
    límites y protecciones de destino. Probar con fixtures y con una página real.
-3. Descubrimiento: búsqueda que entrega URLs verificables. No listas fijas.
 4. Interpretación: distinguir consulta, simulador y solicitud; recoger solo
    datos indispensables después de confirmar el destino.
 5. Ejecución: prueba controlada y consulta explícitamente autorizada en un
