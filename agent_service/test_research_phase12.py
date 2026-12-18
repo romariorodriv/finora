@@ -94,7 +94,7 @@ class ResearchTests(unittest.IsolatedAsyncioTestCase):
             return {"leads": leads[1:] if refinement else leads[:1], "search_requests": 1,
                     "stop_reason": "READY_TO_NAVIGATE"}
 
-        async def scan(url, _objective):
+        async def scan(url, _objective, *, previous_urls=()):
             events.append(url)
             return {"url": url, "status": "CHANNEL_REVIEW_REQUIRED", "observed_forms": [
                 {"kind": "CREDIT_EVALUATION", "source": url, "fields": [], "required_fields": []}],
@@ -111,3 +111,30 @@ class ResearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["browser_metrics"]["stop_reason"], "EVIDENCE_SUFFICIENT")
         self.assertEqual(result["research_plan"]["gaps"], [])
         self.assertIsNone(current_budget.get())
+
+
+    async def test_failed_nested_url_not_revisited_as_seed(self):
+        first = "https://example.org/prestamo"
+        nested = "https://example.org/prestamo/condiciones"
+        other = "https://example.net/prestamo"
+        third = "https://example.org/prestamo/requisitos"
+        leads = [{"url": u} for u in (first, nested, other, third)]
+        market = AsyncMock(return_value={"leads":leads,"search_requests":1,"stop_reason":"FINISHED",
+                                         "refinement_stop_reason":"SATURATION"})
+        calls = []
+        async def scan(url, _objective, *, previous_urls=()):
+            calls.append(url)
+            if url == third:
+                self.assertIn(nested, previous_urls)
+            return {"url":url,"status":"CHANNEL_REVIEW_REQUIRED","observed_forms":[],"public_evidence":[],
+                    "navigation":{"pages_inspected":1,"domains_visited":1,"page_urls":[url],
+                                  "attempted_urls":[url, nested] if url == first else [url],
+                                  "errors":["HTTP_FORBIDDEN"] if url == first else [],"stop_reason":"FINISHED"}}
+        with patch("agent_service.agents.credit.discovery.research_market", market), \
+             patch("agent_service.agents.credit.discovery.inspect", scan), \
+             patch("agent_service.agents.credit.discovery.catalog.load",return_value=[]), \
+             patch("agent_service.agents.credit.discovery.catalog.save"):
+            result = await _discover(None, {"amount":1000,"term_months":12})
+        self.assertCountEqual(calls,[first, other, third])
+        self.assertEqual(result["browser_metrics"]["unique_urls_attempted"],4)
+        self.assertEqual(result["browser_metrics"]["duplicate_seed_urls_skipped"],1)

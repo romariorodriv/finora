@@ -54,7 +54,7 @@ describe('Credit without conversation',()=>{
     expect(credit.error).toContain('no coincide');
     http.expectNone(base+'/credit/jobs');
   }));
-  it('automatically reviews discovered channels without posting applications',fakeAsync(()=>{
+  it('automatically loads stored channels without posting applications',fakeAsync(()=>{
     const credit=fixture.componentInstance;
     credit.amount=1500;credit.term=5;
     credit.start();
@@ -67,6 +67,20 @@ describe('Credit without conversation',()=>{
     expect(credit.canSendApplications).toBeFalse();
     credit.submitApproved();
     http.expectNone(base+'/credit/jobs/job/application-execute');
+  }));
+  it('reopens completed work and only reads the stored plan and attempts',fakeAsync(()=>{
+    const credit=fixture.componentInstance;
+    credit.openTask({id:'historic',objective:{amount:1500,term_months:5},status:'COMPLETED',createdAt:'2026-12-15',cancellable:false});
+    tick(0);
+    http.expectOne(base+'/credit/jobs/historic').flush({id:'historic',state:'COMPLETED',result:{requested_amount:1500,requested_term_months:5,results:[{bank:'example.org',url:'https://example.org/prestamo',status:'ERROR'}]}});
+    const plan=http.expectOne(base+'/credit/jobs/historic/application-plan');
+    expect(plan.request.method).toBe('GET');
+    plan.flush({job_id:'historic',entities:[],attempted_count:1,inspected_count:0,attempts_supported:true,ready_count:0});
+    const attempts=http.expectOne(base+'/credit/jobs/historic/application-attempts');
+    expect(attempts.request.method).toBe('GET');
+    attempts.flush([]);
+    http.expectNone(base+'/credit/jobs');
+    http.expectNone(base+'/credit/jobs/historic/application-execute');
   }));
   it('requires explicit approval and sends only selected channel fields',()=>{
     const credit=fixture.componentInstance;

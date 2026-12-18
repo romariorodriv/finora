@@ -106,7 +106,7 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
             return {"leads": [{"url": url, "host": url.split("/")[2]} for url in (first_scan, second_scan)],
                     "search_requests": 1, "stop_reason": "READY_TO_NAVIGATE"}
 
-        async def scan(url, _objective):
+        async def scan(url, _objective, *, previous_urls=()):
             calls.append(url)
             if url == second_scan and not reserved.is_set():
                 await first_saved.wait()
@@ -201,7 +201,7 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         market = AsyncMock(return_value={"leads": [{"url": url} for url in sources], "search_requests": 1,
                                          "stop_reason": "FINISHED", "refinement_stop_reason": "SATURATION"})
 
-        async def inspect(url, received_objective):
+        async def inspect(url, received_objective, *, previous_urls=()):
             self.assertEqual(received_objective, objective)
             return {"url": url, "status": "CHANNEL_REVIEW_REQUIRED", "fields": [], "observed_forms": [],
                     "public_evidence": [{"kind": "amount", "text": "Hasta S/ 4000", "source": url}],
@@ -241,7 +241,7 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         market = AsyncMock(return_value={"leads": [{"url": url} for url in sources], "search_requests": 1,
                                          "stop_reason": "FINISHED", "refinement_stop_reason": "SATURATION"})
 
-        async def inspect(url, received_objective):
+        async def inspect(url, received_objective, *, previous_urls=()):
             self.assertEqual(received_objective, objective)
             return {"url": url, "status": "CHANNEL_REVIEW_REQUIRED", "fields": [], "observed_forms": [],
                     "public_evidence": [{"kind": "amount", "text": "Hasta S/ 4000", "source": url}],

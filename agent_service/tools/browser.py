@@ -19,7 +19,7 @@ from ..core.budget import integer_env
 from ..core.institution_domains import same_public_site
 from ..core.engine import run_loop
 from ..core.guardrails import (allowed_link, browser_request_target, fetch_public, public_addresses,
-                               public_request_allowed, redirect_target, target)
+                               public_request_allowed, redirect_target, target, public_citation)
 from ..core.tools import Tool, ToolRegistry
 
 logger = logging.getLogger(__name__)
@@ -151,6 +151,7 @@ def cgroup_memory():
 @dataclass
 class Exploration:
     pages: list = field(default_factory=list)
+    attempted_urls: list = field(default_factory=list)
     errors: list = field(default_factory=list)
     status: str = "NOT_STARTED"
     domains_visited: int = 0
@@ -211,7 +212,7 @@ class BrowserEngine:
         finally:
             self.workers.shutdown(wait=False, cancel_futures=True)
 
-    async def explore(self, url, objective, *, instructions, model=None, ask=None, seconds=None, form_types=()):
+    async def explore(self, url, objective, *, instructions, model=None, ask=None, seconds=None, previous_urls=(), observation_complete=None):
         started = monotonic()
         result = Exploration()
         seconds = seconds or integer_env("SARELA_BROWSER_SECONDS", 32, 8, 60)
@@ -237,7 +238,7 @@ class BrowserEngine:
                     stage = "NAVIGATION_ERROR"
                     try:
                         await self._explore(context, url, objective, instructions, model, ask,
-                                            max_steps, addresses[0], result, started + seconds, form_types)
+                                            max_steps, addresses[0], result, started + seconds, frozenset(previous_urls), observation_complete)
                     finally:
                         try:
                             result.memory_bytes = cgroup_memory()
@@ -266,7 +267,7 @@ class BrowserEngine:
                         result.diagnostics or result.errors, result.model)
         return result
 
-    async def _explore(self, context, origin, objective, instructions, model, ask, steps, ip, result, deadline, form_types):
+    async def _explore(self, context, origin, objective, instructions, model, ask, steps, ip, result, deadline, previous_urls, observation_complete):
         loop = asyncio.get_running_loop()
         page = await context.new_page()
         visited = set()
@@ -282,7 +283,6 @@ class BrowserEngine:
         failure = None
         pending_redirect = None
         observation = {}
-        current_forms = []
         records = set()
         controls = {}
         revision = 0
@@ -449,17 +449,21 @@ class BrowserEngine:
                 page.on("popup", lambda popup: popup.close())
                 sealed = False
             for _ in range(4):
+                if url in previous_urls:
+                    fail("URL_ALREADY_ATTEMPTED")
+                    return None
                 if url in visited:
                     fail("REDIRECT_LOOP")
                     return None
                 host, _ = target(url)
+                visited.add(url)
+                result.attempted_urls.append(url)
                 try:
                     await pin_host(host)
                 except ValueError:
                     fail("DNS_FAILURE")
                     return None
                 main_destination = current_origin = url
-                visited.add(url)
                 failure = pending_redirect = None
                 try:
                     response = await page.goto(url, wait_until="domcontentloaded", timeout=navigation_ms)
@@ -503,7 +507,7 @@ class BrowserEngine:
             return await collect(url, http_status)
 
         async def collect(url, http_status):
-            nonlocal observation, revision, evidence_revision, current_forms, next_link
+            nonlocal observation, revision, evidence_revision, next_link
             revision += 1
             controls.clear()
             candidates.clear()
@@ -543,9 +547,16 @@ class BrowserEngine:
                     return bool(re.search(r"pre.?aproba|pre.?califi|solicit|prestam|préstam|cr[eé]dit|eval[uú]a|consult", text, re.I))
                 for link in sorted(observed["links"], key=relevance, reverse=True):
                     if (len(candidates) < 40 and link["label"]
-                            and allowed_link(link["url"], current_origin)
-                            and not any(known["url"] == link["url"] for known in candidates.values())):
-                        candidates[next_link] = {"url": link["url"], "label": redact(link["label"])}
+                            and link["url"]):
+                        try:
+                            destination = public_citation(link["url"])
+                        except ValueError:
+                            continue
+                        if (destination in visited or destination in previous_urls
+                                or not allowed_link(destination, current_origin)
+                                or any(known["url"] == destination for known in candidates.values())):
+                            continue
+                        candidates[next_link] = {"url": destination, "label": redact(link["label"])}
                         next_link += 1
             signal = challenge or next((code for _, observed in observations
                 if (code := challenge_code(" ".join(observed["challenge"]) + " " + observed["text"]))), None)
@@ -568,7 +579,6 @@ class BrowserEngine:
                         break
                 else:
                     result.pages.append(record)
-            current_forms = forms[:20]
             observation = {
                 "title": redact(observations[0][1]["title"]) if observations else "",
                 "text": "\n".join(item["text"] for item in texts)[:1800],
@@ -584,7 +594,7 @@ class BrowserEngine:
         def links_for_model():
             return [{"index": index, "label": link["label"],
                      "path": redact(urlsplit(link["url"]).path), "host": urlsplit(link["url"]).hostname}
-                    for index, link in candidates.items() if link["url"] not in visited
+                    for index, link in candidates.items() if link["url"] not in visited and link["url"] not in previous_urls
                     and allowed_link(link["url"], current_origin)][:20]
 
         def model_state(observation_only=False):
@@ -600,11 +610,17 @@ class BrowserEngine:
             result.status = initial["navigation_error"]
             return
 
+        # A directly observed product and its form may need no model decision.
+        # Specialists supply the predicate; generic navigation keeps its behavior.
+        if (observation_complete and not initial.get("links") and not initial.get("controls")
+                and observation_complete(result.pages)):
+            result.status = "FINISHED"
+            result.model = {"status": "NOT_NEEDED", "calls": 0, "responses": 0,
+                            "selected": [], "executed": [], "tokens": 0, "usage_reports": 0}
+            return
+
         async def follow(index):
             return await visit(candidates[index]["url"])
-
-        async def examine_forms():
-            return {"forms": observation.get("forms", [])}
 
         async def find_on_page(term):
             documents = next((item["documents"] for item in result.pages if item["url"] == page.url), [])
@@ -655,18 +671,8 @@ class BrowserEngine:
         async def stop():
             return {"intervention_requested": True}
 
-        async def label_form(index, kind):
-            form = current_forms[index]
-            for record in result.pages:
-                for stored in record["forms"]:
-                    if {key: value for key, value in stored.items() if key != "model_suggestion"} == form:
-                        stored["model_suggestion"] = kind
-                        break
-            return {"observed_form": index, "suggestion": kind}
-
         no_arguments = {"type": "object", "properties": {}, "additionalProperties": False}
         observations = [
-            Tool("examine_forms", "Read observed fields and button labels", no_arguments, examine_forms, lambda args: not args),
             Tool("wait_for_dom_change", "Refresh once if a public panel is still rendering", no_arguments,
                  refresh, lambda args: not args),
             Tool("find_on_page", "Find text within the current observation", {
@@ -689,13 +695,6 @@ class BrowserEngine:
                  lambda args: set(args) == {"index"} and type(args["index"]) is int
                  and any(link["index"] == args["index"] for link in links_for_model())),
         ]
-        if form_types:
-            observations.append(Tool("label_form", "Suggest a purpose for an observed form without authorizing it", {
-                "type": "object", "properties": {"index": {"type": "integer"},
-                "kind": {"type": "string", "enum": list(form_types)}},
-                "required": ["index", "kind"], "additionalProperties": False,
-            }, label_form, lambda args: set(args) == {"index", "kind"} and type(args["index"]) is int
-                and 0 <= args["index"] < len(observation.get("forms", [])) and args["kind"] in form_types))
         tools = ToolRegistry(observations + navigation)
         decision = await run_loop(
             instructions + " Follow observed public links or open an offered offline control by ID. "

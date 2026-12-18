@@ -14,7 +14,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field
 from .jobs import JobError, job, parse_id
 from ..agents.credit.application_executor import Receipt, STATUSES
-from ..agents.credit.reviewed_flow import REVIEWED_CHANNELS, consent_scope, enrich, _recent
+from ..agents.credit.reviewed_flow import REVIEWED_CHANNELS, consent_scope, _recent
 from ..agents.credit.web_consultation import PreflightBlocked, policies_from_env, reviewed_channel
 from ..agents.credit.sources import provider_key
 
@@ -98,8 +98,9 @@ class ApplicationAttempts:
                     registry[policy.provider] = reviewed_channel(policy, fields)
         return registry
 
-    def plan(self, source, plan):
-        return enrich(source, plan, self.registry_for(source))
+    def plan(self, source):
+        from ..agents.credit.autonomous_browser import build_application_plan
+        return build_application_plan(source, self.registry_for(source))
 
     def list(self, owner, task_id):
         with self.db.tx() as conn:

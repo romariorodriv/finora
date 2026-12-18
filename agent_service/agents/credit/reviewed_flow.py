@@ -148,7 +148,9 @@ def enrich(job, plan, registry=None):
                 else "Canal revisado. Puedes autorizar esta evaluación.")
         elif blocked:
             state, message = "USER_ACTION_REQUIRED", "La entidad requiere intervención personal."
-        elif row.get("status") in {"CHANNEL_UNAVAILABLE", "CHANNEL_NOT_INSPECTED", "FORM_NOT_FOUND"}:
+        elif row.get("status") == "CHANNEL_NOT_INSPECTED":
+            state, message = "CHANNEL_NOT_INSPECTED", "Fuente descubierta; no se inspeccionó en esta investigación."
+        elif row.get("status") in {"CHANNEL_UNAVAILABLE", "FORM_NOT_FOUND"}:
             state, message = "CHANNEL_UNAVAILABLE", "No se pudo confirmar un canal de evaluación."
         elif any(form.get("verification_status") == "PUBLIC_PURPOSE_VERIFIED"
                  and form.get("kind") in {"CREDIT_PREQUALIFICATION", "CREDIT_EVALUATION", "CREDIT_APPLICATION"}

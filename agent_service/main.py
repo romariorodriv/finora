@@ -118,18 +118,9 @@ async def pilot_snapshot(request: SnapshotRequest, x_sarela_agent_key: str = Hea
 class ApplicationPlanRequest(BaseModel):
     job: CreditJob
 
-_application_scans = set()
-
 @app.post("/internal/v1/credit/application-plan")
 async def credit_application_plan(request: ApplicationPlanRequest, x_sarela_agent_key: str = Header(default="")):
     authorized(x_sarela_agent_key)
-    job = request.job.completed()
-    from .agents.credit.autonomous_browser import discover_forms
-    from .agents.credit.discovery import inspect
-    if job["id"] in _application_scans or len(_application_scans) >= 2:
-        raise HTTPException(429, "Scan in progress")
-    _application_scans.add(job["id"])
-    try:
-        return await discover_forms(job, inspect)
-    finally:
-        _application_scans.discard(job["id"])
+    # Legacy internal contract, now a pure projection of stored evidence as well.
+    from .agents.credit.autonomous_browser import build_application_plan
+    return build_application_plan(request.job.completed())
