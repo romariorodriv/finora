@@ -21,7 +21,7 @@ interface Requirement {field:string;source:string;observed_at?:string;available:
 interface ApplicationScope {scope_id:string;provider:string;action:string;fields:string[];objective:{amount:string;term_months:number;purpose:string};product_source:string;privacy_url:string;web_page?:string;web_endpoint?:string;}
 interface ApplicationAttempt {id:string;provider:string;state:string;reference?:string;submitted:boolean|null;}
 interface ApplicationEntity {consultation_sources?:string[];execution_status?:string;execution_message?:string;official_product?:string;requirements?:Requirement[];forms?:ApplicationForm[];provider:string;status:string;range_matches:boolean;channel:string;required_fields:string[];submitted:boolean;message:string;}
-interface ApplicationPlan {scopes?:ApplicationScope[];execution_enabled?:boolean;attempts_supported?:boolean;forms_found?:number;inspected_count?:number;job_id:string;stage:string;entities:ApplicationEntity[];entities_total:number;ready_count:number;submitted_count:number;confirmed_count:number;message:string;}
+interface ApplicationPlan {scopes?:ApplicationScope[];execution_enabled?:boolean;attempts_supported?:boolean;forms_found?:number;inspected_count?:number;attempted_count?:number;job_id:string;stage:string;entities:ApplicationEntity[];entities_total:number;ready_count:number;submitted_count:number;confirmed_count:number;message:string;}
 interface CreditChannel {provider:string;status:string;officialGuide:string;message:string;}
 interface CreditFollowup {id:string;provider:string;status:string;updatedAt:string;message:string;}
 interface PilotRow {jobId:string;profileJson:string;resultJson:string;createdAt:string;rating?:number;outcome?:string;comment?:string;}
@@ -84,12 +84,12 @@ export class CreditAgentComponent implements OnDestroy, OnChanges {
  loadApplicationAttempts(){if(!this.job||!this.applicationPlan?.attempts_supported)return;const id=this.job.id;this.applicationHistoryError=false;this.attemptRequest?.unsubscribe();this.applicationHistoryBusy=true;this.attemptRequest=this.http.get<ApplicationAttempt[]>(this.url+'/'+id+'/application-attempts').pipe(finalize(()=>this.applicationHistoryBusy=false)).subscribe({next:r=>{if(this.job?.id===id)this.applicationAttempts=r;},error:()=>this.applicationHistoryError=true});}
  submitApproved(){if(!this.job||!this.canSendApplications)return;const id=this.job.id, selected=this.selectedApplications.slice(),profile={...this.applicationProfile};this.sendBusy=true;this.sendError='';this.applicationAuthorized=false;this.selectedScopes.clear();this.applicationProfile={};
  this.sendRequest=from(selected).pipe(concatMap(scope=>this.http.post<ApplicationAttempt>(this.url+'/'+id+'/application-execute',{provider:scope.provider,scope_id:scope.scope_id,authorize:true,profile:Object.fromEntries(scope.fields.map(f=>[f,profile[f].trim()]))}).pipe(catchError(()=>{this.sendError='No se confirmó una operación. Consulta el historial antes de intentar otra evaluación.';return of(null);}))),finalize(()=>{this.sendBusy=false;if(!this.destroying)this.loadApplicationAttempts();})).subscribe(row=>{if(row&&row.id&&this.job?.id===id)this.applicationAttempts=[...this.applicationAttempts.filter(a=>a.provider!==row.provider),row];});}
- executionLabel(status?:string){return ({READY_FOR_CONSENT:'Lista para autorizar',NOT_COMPATIBLE:'No coincide',USER_ACTION_REQUIRED:'Requiere tu intervención',CHANNEL_UNAVAILABLE:'Canal no confirmado',OBJECTIVE_UNVERIFIED:'Condiciones por verificar',MANUAL_ONLY:'Consulta manual',FORM_DISCOVERED:'Formulario encontrado'} as Record<string,string>)[status||'']||'Sin canal automatizado validado';}
+ executionLabel(status?:string){return ({READY_FOR_CONSENT:'Lista para autorizar',NOT_COMPATIBLE:'No coincide',USER_ACTION_REQUIRED:'Requiere tu intervención',CHANNEL_UNAVAILABLE:'Canal no confirmado',CHANNEL_NOT_INSPECTED:'No inspeccionado',OBJECTIVE_UNVERIFIED:'Condiciones por verificar',MANUAL_ONLY:'Consulta manual',FORM_DISCOVERED:'Formulario encontrado'} as Record<string,string>)[status||'']||'Sin canal automatizado validado';}
  attemptLabel(state:string){return ({SENDING:'Enviando',SUBMISSION_UNCONFIRMED:'Envío sin confirmar; no repetir',INCONCLUSIVE:'Resultado no concluyente',PREQUALIFIED:'Precalificación recibida',OFFER_AVAILABLE:'Respuesta con oferta',NO_OFFER:'Sin oferta',WAITING_EMAIL:'Esperando respuesta por correo',MORE_DATA:'Requiere más datos',USER_ACTION_REQUIRED:'Requiere intervención'} as Record<string,string>)[state]||'Pendiente de confirmar';}
- private autoReview(){if(!this.destroying&&this.job?.state==='COMPLETED'&&!this.checkingEligibility&&((this.job.result?.results?.length||0)+(this.job.result?.market_leads?.length||0)>0))this.beginEligibility();}
+ private autoLoadStoredPlan(){if(!this.destroying&&this.job?.state==='COMPLETED'&&!this.checkingEligibility&&((this.job.result?.results?.length||0)+(this.job.result?.market_leads?.length||0)>0))this.beginEligibility();}
 
  beginEligibility(){if(this.job?.state!=='COMPLETED'||this.busy||this.applicationBusy||this.sendBusy)return;this.checkingEligibility=true;this.applicationBusy=true;this.applicationError='';this.applicationPlan=undefined;this.showApplicationDetails=false;
- this.applicationRequest=this.http.get<ApplicationPlan>(this.url+'/'+this.job.id+'/application-plan').pipe(finalize(()=>this.applicationBusy=false)).subscribe({next:r=>{this.applicationPlan=r;this.loadApplicationAttempts();},error:()=>this.applicationError='No pude revisar los canales de evaluación. Si tu búsqueda expiró, inicia otra.'});}
+ this.applicationRequest=this.http.get<ApplicationPlan>(this.url+'/'+this.job.id+'/application-plan').pipe(finalize(()=>this.applicationBusy=false)).subscribe({next:r=>{this.applicationPlan=r;this.loadApplicationAttempts();},error:()=>this.applicationError='No pude recuperar los canales observados. Reintenta la consulta.'});}
  get relevantChannels(){const hosts=new Set([...(this.job?.result?.results||[]).map(x=>x.url),...(this.job?.result?.market_leads||[]).map(x=>x.url)].map(url=>{try{return new URL(url).hostname.replace(/^www\./,'');}catch{return '';}}));return this.channels.filter(c=>{try{return hosts.has(new URL(c.officialGuide).hostname.replace(/^www\./,''));}catch{return false;}});}
  applicationStatus(status:string){return ({USER_ACTION_REQUIRED:'Requiere intervención',UNVERIFIED_FORMS:'Controles sin canal confirmado',FORM_FOUND:'Formulario encontrado',FORM_NOT_FOUND:'Formulario no encontrado',CHANNEL_UNAVAILABLE:'No disponible',CHANNEL_NOT_INSPECTED:'Canal no verificado'} as Record<string,string>)[status]||'No evaluado';}
  showTools=false;
@@ -102,7 +102,7 @@ export class CreditAgentComponent implements OnDestroy, OnChanges {
      MODEL_TIMEOUT: 'El modelo no respondió a tiempo', BUDGET_EXHAUSTED: 'Presupuesto agotado',
      AI_BUDGET_EXHAUSTED: 'Se alcanzó el presupuesto de IA', NO_PROGRESS: 'Sin nuevos hallazgos en la página',
      SEARCH_NOT_CONFIGURED: 'Búsqueda web sin configurar', EVIDENCE_SUFFICIENT: 'Se alcanzaron los criterios de investigación',
-     HTTP_FORBIDDEN: 'Acceso no permitido (403)', HTTP_NOT_FOUND: 'Página inexistente (404)',
+     URL_ALREADY_ATTEMPTED: 'URL ya intentada en esta investigación', HTTP_FORBIDDEN: 'Acceso no permitido (403)', HTTP_NOT_FOUND: 'Página inexistente (404)',
      HTTP_RATE_LIMITED: 'Límite del portal (429)', HTTP_SERVER_ERROR: 'Error del portal (5xx)',
      DNS_FAILURE: 'No se pudo resolver el dominio', TLS_FAILURE: 'Falló la conexión segura',
      NAVIGATION_TIMEOUT: 'El portal no respondió a tiempo', REDIRECT_BLOCKED: 'Redirección bloqueada',
@@ -251,7 +251,7 @@ export class CreditAgentComponent implements OnDestroy, OnChanges {
    this.requestKey??=crypto.randomUUID();
    this.polling=this.http.post<Job>(this.url,{amount:this.amount,term_months:this.term,purpose:this.purpose,research_only:true},{headers:{'Idempotency-Key':this.requestKey}}).pipe(
      switchMap(initial=>{this.acceptJob(initial);this.requestKey=undefined;return timer(0,2000).pipe(exhaustMap(()=>this.http.get<Job>(this.url+'/'+initial.id)),takeWhile(j=>['QUEUED','INVESTIGATING','CREATED'].includes(j.state),true));}),
-     finalize(()=>{this.busy=false;this.autoReview();})
+     finalize(()=>{this.busy=false;this.autoLoadStoredPlan();})
    ).subscribe({next:j=>this.acceptJob(j),error:e=>this.error=e.status===429?'Ya tienes una investigación en curso. Revísala en Mis trabajos.':'No se pudo consultar la investigación. Reintenta o consulta Mis trabajos.'});
  }
  private acceptJob(job:Job){
@@ -264,9 +264,9 @@ export class CreditAgentComponent implements OnDestroy, OnChanges {
  resume(){
    if(!this.job||this.busy||this.finishing)return;
    const id=this.job.id;this.error='';this.busy=true;
-   this.polling=timer(0,2000).pipe(exhaustMap(()=>this.http.get<Job>(this.url+'/'+id)),takeWhile(j=>['QUEUED','INVESTIGATING','CREATED'].includes(j.state),true),finalize(()=>{this.busy=false;this.autoReview();})).subscribe({next:j=>this.acceptJob(j),error:()=>this.error='No se pudo recuperar la tarea. Reintenta.'});
+   this.polling=timer(0,2000).pipe(exhaustMap(()=>this.http.get<Job>(this.url+'/'+id)),takeWhile(j=>['QUEUED','INVESTIGATING','CREATED'].includes(j.state),true),finalize(()=>{this.busy=false;this.autoLoadStoredPlan();})).subscribe({next:j=>this.acceptJob(j),error:()=>this.error='No se pudo recuperar la tarea. Reintenta.'});
  }
  finish(){if(!this.job||!this.canFinish)return;this.finishing=true;this.error='';
- this.completion=this.http.post<Job>(this.url+'/'+this.job.id+'/finish',{amount:this.amount,term_months:this.term,consent:true}).pipe(finalize(()=>this.finishing=false)).subscribe({next:j=>{this.job=j;this.consent=false;this.autoReview();},error:()=>this.error='No se pudo preparar el resumen. Consulta el estado antes de reintentar.'});}
+ this.completion=this.http.post<Job>(this.url+'/'+this.job.id+'/finish',{amount:this.amount,term_months:this.term,consent:true}).pipe(finalize(()=>this.finishing=false)).subscribe({next:j=>{this.job=j;this.consent=false;this.autoLoadStoredPlan();},error:()=>this.error='No se pudo preparar el resumen. Consulta el estado antes de reintentar.'});}
  ngOnDestroy(){this.destroying=true;this.applicationRequest?.unsubscribe();this.attemptRequest?.unsubscribe();this.sendRequest?.unsubscribe();this.channelRequest?.unsubscribe();this.trackingLoad?.unsubscribe();this.trackingRequest?.unsubscribe();this.pilotRequest?.unsubscribe();this.polling?.unsubscribe();this.completion?.unsubscribe();this.memoryRequest?.unsubscribe();}
 }

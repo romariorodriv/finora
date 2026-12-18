@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from time import monotonic
 
 from . import catalog
-from .classification import summarize, candidates, EVALUATION_FORMS, FORM_TYPES
+from .classification import summarize, candidates, EVALUATION_FORMS
 from .comparison import summarize_amounts, compare, range_evidence
 from .sources import observed_product, provider_key
 from .evidence import extract_evidence
@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 _discovery_lock = asyncio.Lock()
 TRANSIENT_BROWSER_ERRORS = {"BROWSER_LAUNCH_FAILED", "BROWSER_SANDBOX_FAILED"}
 
-async def inspect(url, objective, *, engine=None):
+async def inspect(url, objective, *, engine=None, previous_urls=()):
     from .autonomous_browser import describe
 
     result = {"url": url, "status": "ERROR", "fields": [], "observed_forms": [], "public_evidence": []}
@@ -34,15 +34,38 @@ async def inspect(url, objective, *, engine=None):
         result["navigation"] = {"stop_reason": "DESTINATION_REJECTED", "errors": ["DESTINATION_REJECTED"]}
         return result
     result.update(bank=domain.removeprefix("www."), observed_at=datetime.now(timezone.utc).isoformat())
+    def observation_complete(pages):
+        # Never infer missing terms or classify an ambiguous form as verified.
+        # Only skip a model decision when a product and its own form already
+        # have explicit public evidence; no authorization or personal approval.
+        for page in pages:
+            if page["requires_intervention"]:
+                continue
+            forms = describe(page["forms"], url)
+            verified = {form["source"] for form in forms if form["kind"] in EVALUATION_FORMS
+                        and form["verification_status"] == "PUBLIC_PURPOSE_VERIFIED"}
+            for document in page["documents"]:
+                if document["source"] not in verified or not observed_product(document, forms):
+                    continue
+                row = {"status": "CHANNEL_REVIEW_REQUIRED", "public_evidence":
+                       extract_evidence(document["text"], document["source"])}
+                compare({"results": [row]}, objective.get("amount"), objective.get("term_months"))
+                dimensions = row["public_comparison"]
+                if (dimensions["amount"] == "WITHIN_TEXT_RANGE"
+                        and (not objective.get("term_months") or dimensions["term"] == "WITHIN_TEXT_RANGE")):
+                    return True
+        return False
+
     scan = await (engine or shared_browser()).explore(
         url, {key: value for key, value in objective.items() if key in {"amount", "term_months", "purpose"}},
         instructions="Find public Peruvian credit product conditions and publicly visible form requirements. Follow safe public product and requirements links; inspect visible evaluation forms before finishing when available. Never enter data or submit. Distinguish lender product pages from comparison articles.",
         model=os.getenv("SARELA_CREDIT_MODEL"),
-        form_types=FORM_TYPES,
+        previous_urls=previous_urls, observation_complete=observation_complete,
     )
     result["navigation"] = {
         "domains_visited": scan.domains_visited, "pages_inspected": len(scan.pages),
         "page_urls": [page["url"] for page in scan.pages],
+        "attempted_urls": scan.attempted_urls,
         "stop_reason": scan.status, "errors": scan.errors,
         "requests": scan.requests, "bytes_received": scan.bytes_received, "elapsed_ms": scan.elapsed_ms,
         "model": scan.model, "diagnostics": scan.diagnostics, "resource_blocks": scan.resource_blocks,
@@ -115,7 +138,11 @@ async def _run_discovery(progress, objective, usage, research=None):
     leads = saved.get("leads", [])
     market = saved.get("market")
     visited = saved.get("visited", [])
-    inspected_urls = {url for item in visited for url in (item["url"], *item["navigation"].get("page_urls", []))}
+    def attempted_urls(item):
+        nav = item.get("navigation", {})
+        return {item["url"], *nav.get("page_urls", []), *nav.get("attempted_urls", [])}
+    inspected_urls = set().union(*(attempted_urls(item) for item in visited))
+    skipped_urls = set(saved.get("skipped_urls", []))
     deadline = started + time_limit - (research.elapsed_ms / 1000 if research else 0)
     stop_reason = saved.get("stop_reason", "FINISHED")
     fallback_reason = saved.get("fallback_reason")
@@ -154,6 +181,7 @@ async def _run_discovery(progress, objective, usage, research=None):
     async def checkpoint():
         if research:
             await research.save({"plan": plan.snapshot(), "leads": leads, "market": market,
+                                 "skipped_urls": sorted(skipped_urls),
                                  "visited": [item for item in visited
                                              if plan.stage == "summarize_evidence" or
                                              item["navigation"]["stop_reason"] not in TRANSIENT_BROWSER_ERRORS],
@@ -189,6 +217,8 @@ async def _run_discovery(progress, objective, usage, research=None):
             "market_metrics": {key: value for key, value in market.items() if key != "leads"},
             "browser_metrics": {
                 "references_discovered": len(leads),
+                "unique_urls_attempted": len(inspected_urls),
+                "duplicate_seed_urls_skipped": len(skipped_urls),
                 "domains_visited": len({target(item["url"])[0] for item in visited
                                         if item["navigation"].get("domains_visited")}),
                 "pages_inspected": sum(report.get("pages_inspected", 0) for report in reports),
@@ -294,11 +324,10 @@ async def _run_discovery(progress, objective, usage, research=None):
     async def scan(bank, url):
         if progress:
             progress(bank, "INVESTIGATING")
-        item = await asyncio.wait_for(inspect(url, objective), max(0, deadline - monotonic()))
+        item = await asyncio.wait_for(inspect(url, objective, previous_urls=frozenset(inspected_urls)), max(0, deadline - monotonic()))
         item["bank"] = bank
         visited.append(item)
-        inspected_urls.add(url)
-        inspected_urls.update(item["navigation"].get("page_urls", ()))
+        inspected_urls.update(attempted_urls(item))
         observe()
         if item["status"] != "ERROR":
             results[:] = [row for row in results if row["url"] != url]
@@ -363,9 +392,12 @@ async def _run_discovery(progress, objective, usage, research=None):
             tasks = []
             for bank, url in wave:
                 if url in inspected_urls:
+                    skipped_urls.add(url)
                     pending[:] = [entry for entry in pending if entry[1] != url]
                 else:
                     tasks.append(asyncio.create_task(scan(bank, url)))
+            if not tasks:
+                await checkpoint()
             try:
                 await asyncio.gather(*tasks)
             finally:

@@ -3,7 +3,7 @@ import unittest
 from datetime import datetime, timezone
 from unittest.mock import Mock
 
-from .agents.credit.autonomous_browser import describe, discover_forms
+from .agents.credit.autonomous_browser import describe, build_application_plan
 from .agents.credit.web_consultation import WebPolicy, reviewed_channel, form_payload, PreflightBlocked
 from .agents.credit.reviewed_flow import consent_scope, eligible
 from .api.applications import ApplicationAttempts, validate_profile
@@ -55,7 +55,7 @@ class ConsultationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(OBS["required_fields"]), FIELDS)
         self.assertEqual(OBS["verification_status"], "PUBLIC_PURPOSE_VERIFIED")
         self.assertFalse(OBS["execution_authorized"])
-        plan = await discover_forms(job(), Mock())
+        plan = build_application_plan(job())
         row, = plan["entities"]
         self.assertEqual(row["provider"], "cajaarequipa.pe")
         self.assertEqual(row["consultation_sources"], [PAGE])

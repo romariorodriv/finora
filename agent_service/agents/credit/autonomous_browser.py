@@ -1,11 +1,9 @@
 """Credit-specific interpretation of public Browser Engine observations."""
-import asyncio
+import json
 import re
 
 from .application import prepare, provider_name, host
-from .sources import source_kind
 from .classification import EVALUATION_FORMS, form_kind
-from ...core.budget import integer_env
 from ...core.guardrails import target
 
 
@@ -60,7 +58,6 @@ def describe(forms, origin):
                          "fields": [{"label": field["label"], "type": field["type"],
                                      "required": bool(field.get("required"))}
                                     for field in form.get("fields", [])[:12]]},
-            "model_suggestion": form.get("model_suggestion"),
             "verification_status": ("PUBLIC_PURPOSE_VERIFIED" if verified_purpose else
                                     "POSSIBLY_CREDIT_RELATED" if related else "OBSERVED"),
             "execution_authorized": False,
@@ -70,26 +67,9 @@ def describe(forms, origin):
     return candidates
 
 
-def candidate_urls(job):
-    result = job.get("result") or {}
-    urls = {}
-    for item in [*result.get("results", []), *result.get("market_leads", [])]:
-        url = item.get("url", "")
-        try:
-            target(url)
-        except ValueError:
-            continue
-        if (not provider_name(url) or source_kind(url, item.get("title", "")) in
-                {"COMPARATOR", "EDITORIAL", "PUBLIC_INFORMATION"}):
-            continue
-        urls.setdefault(host(url), url)
-    return urls
-
-
 def requirements(provider, forms, objective, dates):
     for form in forms:
         source = form.get("source", "")
-        domain = host(source)
         if (not provider_name(source) or provider_name(source).casefold() != provider.casefold()
                 or form.get("kind") not in EVALUATION_FORMS):
             continue
@@ -99,7 +79,7 @@ def requirements(provider, forms, objective, dates):
             objective_key = "term_months" if field == "term" else field
             known = field in {"amount", "term"} and objective.get(objective_key) is not None
             yield dict(field=field, required=True, channel="WEB", source=source,
-                       observed_at=dates.get(domain) or next((value for key, value in dates.items() if provider_name("https://" + key + "/") == provider), None), status="OBSERVED", available=known,
+                       observed_at=dates.get(source), status="OBSERVED", available=known,
                        purpose="Evaluación de crédito", sensitive=field not in {"amount", "term"},
                        data_type="number" if field in {"income", "amount", "term", "tenure"} else "text",
                        intervention=not known or bool(form.get("requires_intervention")))
@@ -113,83 +93,88 @@ def _safe_source(url):
         return False
 
 
-async def discover_forms(job, inspector):
+def build_application_plan(job, registry=None):
+    """Project the durable research result; deliberately no browser, model or writes.
+
+    Historical jobs are readable too. Missing observations are not a request to
+    inspect again, and failed observations are not successful inspections.
+    """
     plan = prepare(job)
     result = job.get("result") or {}
-    urls = candidate_urls(job)
-    observations = {}
-    for item in result.get("results", []):
-        navigation = item.get("navigation", {})
-        if not navigation.get("pages_inspected") or (not item.get("observed_forms") and navigation.get("stop_reason") in {"STEP_LIMIT", "NO_PROGRESS"}):
-            continue
-        domain = host(item["url"])
-        forms, _, reason = observations.get(domain, ([], True, None))
-        reason = "USER_ACTION_REQUIRED" if "USER_ACTION_REQUIRED" in (reason, navigation.get("stop_reason")) else navigation.get("stop_reason")
-        observations[domain] = (forms + item.get("observed_forms", []), True, reason)
-
-    async def one(domain, url):
-        try:
-            inspection = await inspector(url, job.get("objective", {}))
-            return domain, (inspection.get("observed_forms", []), inspection["status"] != "ERROR",
-                            inspection.get("navigation", {}).get("stop_reason"))
-        except (TimeoutError, ValueError, OSError):
-            return domain, ([], False, "UNAVAILABLE")
-
-    tasks = [asyncio.create_task(one(domain, url)) for domain, url in urls.items() if domain not in observations]
-    stop = "FINISHED"
-    try:
-        for future in asyncio.as_completed(tasks, timeout=integer_env("SARELA_FORM_SCAN_SECONDS", 55, 10, 120)):
-            domain, observation = await future
-            observations[domain] = observation
-    except TimeoutError:
-        stop = "TIME_LIMIT"
-    finally:
-        for task in tasks:
-            if not task.done():
-                task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-
-    dates = {host(item.get("url", "")): item.get("observed_at") for item in result.get("results", [])}
     by_provider = {}
-    for domain, (forms, ok, reason) in observations.items():
-        key = provider_name("https://" + domain + "/").casefold()
-        if not key:
+    dates = {}
+    for item in result.get("results", []):
+        key = provider_name(item.get("url", ""))
+        if not key or item.get("cached") or item.get("memory_reused"):
             continue
-        prior, prior_ok, prior_reason = by_provider.get(key, ([], False, None))
-        by_provider[key] = (prior + forms, prior_ok or ok,
-                            "USER_ACTION_REQUIRED" if "USER_ACTION_REQUIRED" in (reason, prior_reason) else reason)
+        navigation = item.get("navigation") or {}
+        if not navigation:
+            continue
+        found = by_provider.setdefault(key, {"forms": {}, "ok": False, "reasons": []})
+        ok = bool(navigation.get("pages_inspected")) and item.get("status") != "ERROR"
+        found["ok"] |= ok
+        if reason := navigation.get("stop_reason"):
+            found["reasons"].append(reason)
+        if not ok:
+            continue
+        for form in item.get("observed_forms", []):
+            source = form.get("source", "")
+            if not _safe_source(source) or provider_name(source) != key:
+                continue
+            # Preserve distinct forms and security flags; discard only the old,
+            # non-authoritative model label when recognizing duplicate evidence.
+            observed = {k: v for k, v in form.items() if k != "model_suggestion"}
+            fingerprint = json.dumps(observed, sort_keys=True, ensure_ascii=False)
+            found["forms"][fingerprint] = observed
+            at = item.get("observed_at")
+            if isinstance(at, str) and at > (dates.get(source) or ""):
+                dates[source] = at
+
     for row in plan["entities"]:
-        found = by_provider.get(row["provider"].casefold())
+        found = by_provider.get(row["provider"])
         if found is None:
             row["status"] = "CHANNEL_NOT_INSPECTED"
             continue
-        forms, ok, reason = found
+        forms = list(found["forms"].values())
+        ok = found["ok"]
+        reasons = found["reasons"]
+        reason = "USER_ACTION_REQUIRED" if "USER_ACTION_REQUIRED" in reasons else (reasons[-1] if reasons else None)
         verified_sources = sorted({form["source"] for form in forms
             if form.get("kind") in EVALUATION_FORMS and form.get("verification_status") == "PUBLIC_PURPOSE_VERIFIED"
-            and not form.get("requires_intervention")
-            and provider_name(form.get("source", "")) == row["provider"] and _safe_source(form["source"])})
+            and not form.get("requires_intervention")})
+        needs = {}
+        for need in requirements(row["provider"], forms, job.get("objective") or {}, dates):
+            key = (need["source"], need["field"])
+            if key in needs:
+                need["intervention"] |= needs[key]["intervention"]
+            needs[key] = need
         row.update(
             consultation_sources=verified_sources,
-            requirements=list(requirements(row["provider"], forms, job.get("objective") or {}, dates))[:40],
-            forms=forms, candidate_fields=sorted({key for form in forms for key in form["fields"]}),
+            requirements=list(needs.values())[:40],
+            forms=forms, candidate_fields=sorted({key for form in forms for key in form.get("fields", [])}),
             required_fields=sorted({key for form in forms for key in form.get("required_fields", [])}),
             stop_reason=reason,
             status="USER_ACTION_REQUIRED" if reason == "USER_ACTION_REQUIRED" else
                    "FORM_FOUND" if any(form["kind"] in EVALUATION_FORMS for form in forms) else
                    "UNVERIFIED_FORMS" if forms else "FORM_NOT_FOUND" if ok else "CHANNEL_UNAVAILABLE",
         )
-    forms_found = sum(len(item[0]) for item in observations.values())
-    evaluation_forms = sum(form["kind"] in EVALUATION_FORMS for item in observations.values() for form in item[0])
+    forms_found = sum(len(item["forms"]) for item in by_provider.values())
+    evaluation_forms = sum(form["kind"] in EVALUATION_FORMS for item in by_provider.values() for form in item["forms"].values())
     plan.update(
-        stage="FORM_DISCOVERY_COMPLETE", forms_found=forms_found, inspected_count=sum(item[1] for item in observations.values()),
-        candidate_count=len(urls), stop_reason=stop, evaluation_forms=evaluation_forms,
+        stage="FORM_DISCOVERY_COMPLETE", forms_found=forms_found,
+        inspected_count=sum(item["ok"] for item in by_provider.values()),
+        attempted_count=len(by_provider), candidate_count=plan["entities_total"],
+        stop_reason=(result.get("browser_metrics") or {}).get("stop_reason", "FINISHED"),
+        evidence_source="STORED_RESEARCH",
+        provider_calls=0,
+        evaluation_forms=evaluation_forms,
         candidate_fields=sorted({key for row in plan["entities"] for key in row.get("candidate_fields", [])}),
         required_fields=sorted({key for row in plan["entities"] for key in row["required_fields"]}),
         authorized_fields=[],
         message=f"Formularios públicos encontrados: {forms_found}. Ninguna entidad evaluó tu solicitud.",
     )
     from .reviewed_flow import enrich
-    return enrich(job, plan)
+    return enrich(job, plan, registry)
 
 
 async def exercise_fixture(page, profile):

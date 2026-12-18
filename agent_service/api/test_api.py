@@ -1,7 +1,7 @@
 """Offline contract tests. No network, production data or credentials required."""
 import unittest
 from datetime import datetime, timezone
-from unittest.mock import Mock, AsyncMock
+from unittest.mock import Mock, AsyncMock, patch
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -139,6 +139,33 @@ class ApiTest(unittest.TestCase):
         self.accounts.callback.side_effect = AccountError("GOOGLE_FLOW_INVALID")
         response = self.client.get("/api/v1/auth/google/callback?state=s&code=c", follow_redirects=False)
         self.assertEqual(response.headers["location"], ORIGIN + "/?auth=failed#acceso")
+
+    def test_application_plan_reopens_stored_result_without_tools(self):
+        from .applications import ApplicationAttempts
+        source = {"id":uuid4().hex,"state":"COMPLETED","objective":{"amount":3000,"term_months":12},
+                  "result":{"results":[{"url":"https://example.org/prestamo","status":"ERROR",
+                                       "navigation":{"pages_inspected":0,"stop_reason":"HTTP_FORBIDDEN"}}]}}
+        self.jobs.get.return_value = source
+        self.applications.plan.side_effect = ApplicationAttempts(self.db, registry={}).plan
+        path = "/api/v1/agents/credit/jobs/" + source["id"] + "/application-plan"
+        self.assertEqual(self.client.get(path).status_code, 401)
+        self.signed_in()
+        with patch("agent_service.agents.credit.discovery.inspect", side_effect=AssertionError("unexpected browser")) as scan, \
+             patch("agent_service.tools.web_search.search", side_effect=AssertionError("unexpected search")) as search, \
+             patch("agent_service.core.llm.ask", side_effect=AssertionError("unexpected model")) as model:
+            first = self.client.get(path)
+            second = self.client.get(path)
+            self.assertEqual(first.status_code, 200)
+            self.assertEqual(first.json(), second.json())
+            self.assertEqual(first.json()["provider_calls"], 0)
+            self.assertEqual(first.json()["attempted_count"], 1)
+            self.assertEqual(first.json()["inspected_count"], 0)
+            self.jobs.get.assert_called_with(7, source["id"])
+            scan.assert_not_called()
+            search.assert_not_called()
+            model.assert_not_called()
+        self.jobs.get.return_value = dict(source, state="INVESTIGATING")
+        self.assertEqual(self.client.get(path).status_code, 409)
 
     def test_application_post_requires_session_origin_and_explicit_scope(self):
         path="/api/v1/agents/credit/jobs/"+uuid4().hex+"/application-execute"

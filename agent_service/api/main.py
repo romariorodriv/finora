@@ -22,7 +22,6 @@ from .credit_extras import router as credit_extras_router
 from .privacy import router as privacy_router
 from .legacy_preferences import router as legacy_router
 from fastapi.exceptions import RequestValidationError
-import asyncio
 
 
 class LinkRequest(BaseModel):
@@ -173,25 +172,15 @@ def create_app(settings=None, db=None, accounts=None, history=None, jobs=None, a
     def cancel_job(task_id: str, profile=Depends(current)):
         return jobs.cancel(profile["userId"], task_id)
 
-    application_scans = set()
-
     @app.get("/api/v1/agents/credit/jobs/{task_id}/application-plan")
-    async def application_plan(task_id: str, profile=Depends(current)):
-        source = await asyncio.to_thread(jobs.get, profile["userId"], task_id)
+    def application_plan(task_id: str, profile=Depends(current)):
+        source = jobs.get(profile["userId"], task_id)
         if source["state"] != "COMPLETED":
             raise HTTPException(409, "APPLICATION_BLOCKED")
-        from ..agents.credit.autonomous_browser import discover_forms
-        from ..agents.credit.discovery import inspect
-        # This is public-only navigation. Personal data never enters this scan.
-        if task_id in application_scans or len(application_scans) >= 2:
-            raise HTTPException(429, "SCAN_IN_PROGRESS")
-        application_scans.add(task_id)
-        try:
-            plan = applications.plan(source, await discover_forms(source, inspect))
-            plan["attempts_supported"] = True
-            return plan
-        finally:
-            application_scans.discard(task_id)
+        # Read only; all public observation work belongs to the leased worker.
+        plan = applications.plan(source)
+        plan["attempts_supported"] = True
+        return plan
 
     @app.get("/api/v1/agents/credit/jobs/{task_id}/application-attempts")
     def application_history(task_id: str, profile=Depends(current)):

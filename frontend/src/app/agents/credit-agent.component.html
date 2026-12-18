@@ -59,14 +59,14 @@
         <ng-container *ngFor="let item of incompatibleRows"><ng-container *ngTemplateOutlet="screenCard;context:{$implicit:item}"></ng-container></ng-container>
       </details>
     </ng-container>
-     <button *ngIf="job?.state==='COMPLETED' && !checkingEligibility" class="credit-primary" type="button" (click)="beginEligibility()" [disabled]="applicationBusy">Revisar canales de evaluación</button>
+     <button *ngIf="job?.state==='COMPLETED' && !checkingEligibility" class="credit-primary" type="button" (click)="beginEligibility()" [disabled]="applicationBusy">Consultar canales observados</button>
     <section *ngIf="checkingEligibility" class="credit-entity" aria-label="Formularios públicos de crédito">
       <h2>Evaluaciones y solicitudes</h2>
-      <p *ngIf="applicationBusy" role="status">Sarela está revisando los canales de evaluación. Todavía no se envían datos.</p>
+      <p *ngIf="applicationBusy" role="status">Recuperando los canales observados en la investigación.</p>
       <p *ngIf="applicationError" role="alert">{{applicationError}}</p>
-      <button *ngIf="applicationError && !applicationBusy" class="credit-secondary" type="button" (click)="beginEligibility()">Reintentar revisión</button>
+      <button *ngIf="applicationError && !applicationBusy" class="credit-secondary" type="button" (click)="beginEligibility()">Reintentar consulta</button>
       <ng-container *ngIf="applicationPlan as plan">
-        <div class="credit-summary"><div><small>Listas para autorizar</small><strong>{{plan.ready_count}}</strong></div><div><small>Canales inspeccionados</small><strong>{{plan.inspected_count ?? 0}}</strong></div></div>
+        <div class="credit-summary"><div><small>Listas para autorizar</small><strong>{{plan.ready_count}}</strong></div><div><small>Sitios accesibles</small><strong>{{plan.inspected_count ?? 0}}</strong></div><div *ngIf="plan.attempted_count != null"><small>Sitios intentados</small><strong>{{plan.attempted_count}}</strong></div></div>
         <p class="credit-note" *ngIf="!plan.ready_count">Todavía no hay canales de envío automatizado validados para esta búsqueda. Puedes consultar las fuentes públicas y verificar su identidad.</p>
         <div *ngFor="let entity of plan.entities">
           <div class="credit-result-row"><strong>{{entity.provider}}</strong><small>{{executionLabel(entity.execution_status)}}</small></div>

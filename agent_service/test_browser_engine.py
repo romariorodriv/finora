@@ -236,17 +236,18 @@ class BrowserEngineTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await engine.close()
 
-    async def test_model_labels_observed_shadow_form_without_validating_its_purpose(self):
+    async def test_observed_shadow_form_needs_no_redundant_label_tool(self):
         def transport(*_args, **_kwargs):
             return 200, {"content-type": "text/html"}, b"""<div id="widget"></div>
             <script>document.querySelector('#widget').attachShadow({mode:'open'}).innerHTML =
             '<form><label>Correo<input required type="email"></label><button>Continue</button></form>';</script>"""
 
         async def model(messages, **kwargs):
-            if messages[-1]["role"] == "tool":
-                return {}
             self.assertEqual(json.loads(messages[-1]["content"])["page"]["forms"][0]["index"], 0)
-            return choice("label_form", {"index": 0, "kind": "CREDIT_APPLICATION"}, 1)
+            names = {tool["function"]["name"] for tool in kwargs["tools"]}
+            self.assertNotIn("examine_forms", names)
+            self.assertNotIn("label_form", names)
+            return {}
 
         engine = BrowserEngine(resolve=lambda _host: ["93.184.216.34"], fetch=transport, sandbox=False)
 
@@ -257,9 +258,55 @@ class BrowserEngineTests(unittest.IsolatedAsyncioTestCase):
             item = await inspect("https://example.org/options", {}, engine=InjectedModel())
             form, = item["observed_forms"]
             self.assertEqual(form["kind"], "UNKNOWN")
-            self.assertEqual(form["model_suggestion"], "CREDIT_APPLICATION")
+            self.assertNotIn("model_suggestion", form)
             self.assertEqual(form["authorized_fields"], [])
-            self.assertEqual(item["navigation"]["model"]["executed"], ["label_form"])
+            self.assertEqual(item["navigation"]["model"]["executed"], [])
+        finally:
+            await engine.close()
+
+    async def test_direct_product_and_form_skip_model(self):
+        url = "https://example.org/prestamo-personal"
+        markup = """<title>Préstamo personal</title><h1>Préstamo personal</h1>
+          <p>Desde S/ 500 hasta S/ 5000</p><p>De 3 a 36 meses</p>
+          <form><label>Correo<input required type="email"></label>
+          <button>Precalificar mi crédito</button></form>""".encode()
+        def transport(*args, **kwargs):
+            return 200, {"content-type": "text/html"}, markup
+        async def model(*args, **kwargs):
+            self.fail("Already observed the product and its form")
+        engine = BrowserEngine(resolve=lambda _: ["93.184.216.34"], fetch=transport, sandbox=False)
+        class InjectedModel:
+            async def explore(self, *args, **kwargs):
+                return await engine.explore(*args, **kwargs, ask=model)
+        try:
+            item = await inspect(url, {"amount": 1000, "term_months": 12}, engine=InjectedModel())
+            self.assertEqual(item["navigation"]["model"]["status"], "NOT_NEEDED")
+            self.assertEqual(item["navigation"]["model"]["calls"], 0)
+            self.assertEqual(item["observed_forms"][0]["verification_status"], "PUBLIC_PURPOSE_VERIFIED")
+        finally:
+            await engine.close()
+
+    async def test_prior_attempts_and_marketing_aliases_not_navigated(self):
+        root = "https://example.org/prestamo"
+        prior = "https://example.org/blocked"
+        served = []
+        def transport(url, *args, **kwargs):
+            served.append(url)
+            if url == root:
+                return 200, {"content-type":"text/html"}, b'<a href="/blocked?utm_source=x">Blocked</a><a href="/conditions#terms">Conditions</a><a href="/conditions?utm_source=y">Duplicate</a><a href="/secret?token=x">Unsupported</a>'
+            return 200, {"content-type":"text/html"}, b'<p>Public conditions</p>'
+        async def model(messages, **kwargs):
+            data = json.loads(messages[-1]["content"])
+            if messages[-1]["role"] == "tool":
+                return {}
+            link, = data["page"]["links"]
+            self.assertEqual(link["path"], "/conditions")
+            return choice("follow_public_link", {"index":link["index"]}, 1)
+        engine = BrowserEngine(resolve=lambda _: ["93.184.216.34"], fetch=transport, sandbox=False)
+        try:
+            scan = await engine.explore(root, {}, instructions="Public terms", ask=model, previous_urls=[prior])
+            self.assertEqual(served, [root, "https://example.org/conditions"])
+            self.assertEqual(scan.attempted_urls, served)
         finally:
             await engine.close()
 
