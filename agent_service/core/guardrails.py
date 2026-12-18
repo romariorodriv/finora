@@ -43,6 +43,66 @@ def public_request_allowed(url, origin, method):
         return False
 
 
+# Generic static CDNs, not navigation destinations. Do not trust arbitrary
+# third-party hosts, suffix matches, API endpoints or redirect services.
+_STATIC_CDNS = frozenset({
+    "cdn.jsdelivr.net", "cdnjs.cloudflare.com", "code.jquery.com",
+    "unpkg.com", "ajax.googleapis.com",
+})
+_ASSET_SUFFIXES = {"script": (".js", ".mjs"), "stylesheet": (".css",)}
+_VERSION_KEYS = frozenset({"v", "ver", "version", "rev", "hash", "cb", "cache", "t", "_"})
+_VERSION_VALUE = re.compile(r"[a-zA-Z0-9._-]{1,64}")
+
+
+def browser_request_target(url, origin, method, resource_type):
+    """Validate a browser request independently of the document/link policy.
+
+    Only static JS/CSS can use version parameters or a related/CDN host.
+    Documents, including frames, retain the original exact-host GET/HEAD policy.
+    Return the host and exact HTTP request target; never forward arbitrary query
+    parameters or interpret an asset URL as an allowed navigation.
+    """
+    if resource_type not in {"document", *_ASSET_SUFFIXES}:
+        raise ValueError("RESOURCE_TYPE")
+    if method not in {"GET", "HEAD"}:
+        raise ValueError("DESTINATION_POLICY")
+    if resource_type == "document":
+        if not public_request_allowed(url, origin, method):
+            raise ValueError("DESTINATION_POLICY")
+        return target(url)
+
+    try:
+        if not isinstance(url, str) or len(url) > 1000 or re.search(r"[\\\x00-\x20\x7f]", url):
+            raise ValueError("Invalid asset URL")
+        parts = urlsplit(url)
+        if parts.fragment:
+            raise ValueError("Asset fragment")
+        host, path = target(parts._replace(query="").geturl())
+        origin_host, _ = target(origin)
+        static = (path.lower().endswith(_ASSET_SUFFIXES[resource_type])
+                  and not any(char in path for char in "%;")
+                  and not any(segment in {".", ".."} for segment in path.split("/")))
+        related = (same_institution(host, origin_host)
+                   or host.removeprefix("www.") == origin_host.removeprefix("www."))
+        if host != origin_host and not (static and (related or host in _STATIC_CDNS)):
+            raise ValueError("Asset host")
+        if parts.query:
+            if not static:
+                raise ValueError("Only static assets can have versions")
+            pairs = parse_qsl(parts.query, keep_blank_values=True, strict_parsing=True, max_num_fields=4)
+            if (not pairs or len({key for key, _ in pairs}) != len(pairs)
+                    or any(key not in _VERSION_KEYS or not _VERSION_VALUE.fullmatch(value)
+                           for key, value in pairs)):
+                raise ValueError("Asset query")
+            # Accept only the canonical ASCII spelling; no encoded separators
+            # or ambiguous pairs that an upstream server could parse differently.
+            if parts.query != "&".join(f"{key}={value}" for key, value in pairs):
+                raise ValueError("Asset query encoding")
+        return host, path + ("?" + parts.query if parts.query else "")
+    except ValueError as exc:
+        raise ValueError("DESTINATION_POLICY") from exc
+
+
 def allowed_link(url, origin):
     try:
         return url != origin and same_institution(target(url)[0], target(origin)[0])
@@ -98,18 +158,29 @@ class PinnedHTTPS(http.client.HTTPSConnection):
             raise
 
 
-def fetch_public(url, origin, method, ip):
+def fetch_public(url, origin, method, ip, *, resource_type=None):
     """Do not forward browser headers, credentials, cookies or request bodies."""
-    if not public_request_allowed(url, origin, method):
-        raise ValueError("Destination outside policy")
-    host, path = target(url)
+    if resource_type is None:
+        # Preserve the stricter contract for non-browser consumers.
+        if not public_request_allowed(url, origin, method):
+            raise ValueError("Destination outside policy")
+        host, path = target(url)
+    else:
+        host, path = browser_request_target(url, origin, method, resource_type)
     connection = PinnedHTTPS(host, ip)
     try:
-        connection.request(method, path, headers={
+        headers = {
             "User-Agent": "Sarela public research",
             "Accept-Encoding": "identity",
             "Connection": "close",
-        })
+        }
+        if resource_type is not None:
+            headers["Accept"] = {
+                "document": "text/html,application/xhtml+xml",
+                "script": "text/javascript,application/javascript,*/*;q=0.1",
+                "stylesheet": "text/css,*/*;q=0.1",
+            }[resource_type]
+        connection.request(method, path, headers=headers)
         response = connection.getresponse()
         if response.status in (301, 302, 303, 307, 308):
             return response.status, {"location": response.getheader("Location", "")}, b""
@@ -128,7 +199,8 @@ def fetch_public(url, origin, method, ip):
             raise ValueError("RESOURCE_TOO_LARGE")
         headers = {
             key.lower(): value for key, value in response.getheaders() if key.lower() in {
-                "content-type", "content-security-policy", "x-content-type-options", "x-frame-options"
+                "content-type", "content-security-policy", "x-content-type-options", "x-frame-options",
+                "access-control-allow-origin", "cross-origin-resource-policy"
             }
         }
         return response.status, headers, bytes(body)
