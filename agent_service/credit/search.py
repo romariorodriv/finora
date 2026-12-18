@@ -66,7 +66,7 @@ def search(amount: int, term_months: int):
     )
     payload = {
         "model": model,
-        "tools": [{"type": "web_search", "search_context_size": "medium"}],
+        "tools": [{"type": "web_search", "search_context_size": "low"}],
         "tool_choice": "required",
         "max_tool_calls": 2,
         "max_output_tokens": 1200,

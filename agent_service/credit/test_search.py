@@ -44,6 +44,7 @@ class SearchTests(unittest.TestCase):
         post.assert_called_once()
         request = post.call_args.kwargs
         self.assertEqual(request["json"]["max_tool_calls"], 2)
+        self.assertEqual(request["json"]["tools"][0]["search_context_size"], "low")
         self.assertEqual(request["json"]["tool_choice"], "required")
         self.assertFalse(request["json"]["store"])
         self.assertFalse(request["follow_redirects"])
