@@ -7,7 +7,7 @@ import asyncio
 import json
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 
@@ -16,7 +16,7 @@ from .jobs import JobError, job, parse_id
 from ..agents.credit.application_executor import Receipt, STATUSES
 from ..agents.credit.reviewed_flow import REVIEWED_CHANNELS, consent_scope, _recent
 from ..agents.credit.web_consultation import PreflightBlocked, policies_from_env, reviewed_channel
-from ..agents.credit.sources import provider_key
+from ..agents.credit.sources import provider_key, linked_form
 
 
 class Approval(BaseModel):
@@ -24,7 +24,7 @@ class Approval(BaseModel):
     provider: str = Field(min_length=1, max_length=120)
     scope_id: str = Field(pattern=r"^[a-f0-9]{64}$")
     authorize: bool
-    profile: dict[str, str] = Field(default_factory=dict, max_length=6)
+    profile: dict[str, str] = Field(default_factory=dict, max_length=9)
 
 
 def _blocked():
@@ -47,14 +47,35 @@ def validate_profile(profile, fields):
             raise _blocked()
         if key == "name" and (len(value) > 120 or any(ord(c) < 32 for c in value)):
             raise _blocked()
-        if key == "income":
+        if key == "birth_date":
+            try:
+                birthday = date.fromisoformat(value)
+                if birthday.isoformat() != value or birthday >= date.today():
+                    raise _blocked()
+            except ValueError:
+                raise _blocked() from None
+        if key == "term" and (not value.isdigit() or not 1 <= int(value) <= 120):
+            raise _blocked()
+        if key in {"income", "amount"}:
             try:
                 amount = Decimal(value)
-                if not amount.is_finite() or not 0 <= amount <= 1000000:
+                if not amount.is_finite() or not 0 <= amount <= 1000000 or (key == "amount" and amount <= 0):
                     raise _blocked()
             except InvalidOperation:
                 raise _blocked() from None
 
+
+
+def consent_payload(profile, fields, objective):
+    """Public objective values are server-bound; never ask the user twice or
+    allow a client to override amount/term in the authorized consultation."""
+    known = {"amount": str(objective["amount"]), "term": str(objective["term_months"])}
+    personal = set(fields) - set(known)
+    if set(profile) != personal:
+        raise _blocked()
+    payload = {**profile, **{key: known[key] for key in fields if key in known}}
+    validate_profile(payload, fields)
+    return payload
 
 def view(row):
     state = row["state"]
@@ -82,11 +103,13 @@ class ApplicationAttempts:
                 continue
             forms = [form for item in (source.get("result") or {}).get("results", [])
                      if _recent(item.get("observed_at")) and item.get("status") != "ERROR"
+                     and not item.get("cached") and not item.get("memory_reused")
                      and provider_key(item.get("url", "")) == provider_key(policy.product_source)
                      and (item.get("public_screening") or {}).get("product_source") == policy.product_source
                      and item.get("navigation", {}).get("stop_reason") != "USER_ACTION_REQUIRED"
                      for form in item.get("observed_forms", [])
                      if form.get("source") == policy.page
+                     and ("linked_pages" not in item.get("navigation", {}) or linked_form(policy.product_source, policy.page, item["navigation"]["linked_pages"]))
                      and form.get("kind") in {"CREDIT_PREQUALIFICATION", "CREDIT_EVALUATION"}
                      and form.get("verification_status") == "PUBLIC_PURPOSE_VERIFIED"
                      and not form.get("requires_intervention")]
@@ -129,7 +152,7 @@ class ApplicationAttempts:
                 raise _blocked() from None
             if approval.scope_id != scope["scope_id"]:
                 raise _blocked()
-            validate_profile(approval.profile, channel.connector.fields)
+            consent_payload(approval.profile, channel.connector.fields, scope["objective"])
             previous = conn.execute("""SELECT * FROM credit_application_attempts
                 WHERE task_id=%s AND provider=%s AND user_id=%s""", (task, approval.provider, owner)).fetchone()
             if previous:
@@ -162,7 +185,7 @@ class ApplicationAttempts:
         try:
             # Only the selected connector receives only the approved fields.
             receipt = await asyncio.wait_for(channel.connector.execute(
-                {k: approval.profile[k] for k in channel.connector.fields},
+                consent_payload(approval.profile, channel.connector.fields, scope["objective"]),
                 scope["objective"], str(row["id"])), timeout=20)
             if (isinstance(receipt, Receipt) and receipt.status in STATUSES
                     and isinstance(receipt.reference, str)

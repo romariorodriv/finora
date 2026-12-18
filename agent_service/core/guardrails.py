@@ -13,6 +13,7 @@ _SENSITIVE_PATH = re.compile(
     r"login|registro|register|solicitud|apply|submit|auth|otp|pago|contrat|signup|"
     r"session|logout|confirm|acept|consent|delete|reset", re.I
 )
+_PUBLIC_ENTRY = re.compile(r"solicitud(?:-de)?-(?:prestamo|credito)(?:-personal)?", re.I)
 _UNSAFE_RESOURCE = re.compile(
     r"(?:^|/)(?:crear|create|enviar|send|save|guardar|update|actualizar|remove|eliminar|"
     r"execute|ejecutar|activate|activar|unsubscribe|download|descarga)(?:[/._-]|$)|"
@@ -30,7 +31,8 @@ def target(url):
             or parts.port not in (None, 443) or parts.query or parts.fragment):
         raise ValueError("Unsafe URL")
     decoded = unquote(path)
-    if ("%" in decoded or _SENSITIVE_PATH.search(decoded) or _UNSAFE_RESOURCE.search(decoded)
+    sensitive_path = "/".join(segment for segment in decoded.split("/") if not _PUBLIC_ENTRY.fullmatch(segment))
+    if ("%" in decoded or _SENSITIVE_PATH.search(sensitive_path) or _UNSAFE_RESOURCE.search(decoded)
             or re.search(r"[\\\x00-\x1f]", decoded)):
         raise ValueError("Restricted path")
     return host, path
@@ -62,7 +64,7 @@ def browser_request_target(url, origin, method, resource_type):
     Return the host and exact HTTP request target; never forward arbitrary query
     parameters or interpret an asset URL as an allowed navigation.
     """
-    if resource_type not in {"document", *_ASSET_SUFFIXES}:
+    if resource_type not in {"document", "xhr", "fetch", *_ASSET_SUFFIXES}:
         raise ValueError("RESOURCE_TYPE")
     if method not in {"GET", "HEAD"}:
         raise ValueError("DESTINATION_POLICY")
@@ -70,6 +72,17 @@ def browser_request_target(url, origin, method, resource_type):
         if not public_request_allowed(url, origin, method):
             raise ValueError("DESTINATION_POLICY")
         return target(url)
+
+    if resource_type in {"xhr", "fetch"}:
+        try:
+            host, path = target(url)
+            if (host != target(origin)[0] or not re.fullmatch(
+                    r"/(?:[a-zA-Z0-9_-]+/)*(?:config|configuration|settings|public|form(?:s)?|schema)(?:[-._][a-zA-Z0-9_-]+)?\.json", path, re.I)
+                    or re.search(r"(?i)(?:^|/)(?:api|private|privado|account|perfil|usuario|customer|cliente)(?:/|$)", path)):
+                raise ValueError("Not public static JSON")
+            return host, path
+        except ValueError as exc:
+            raise ValueError("DESTINATION_POLICY") from exc
 
     try:
         if not isinstance(url, str) or len(url) > 1000 or re.search(r"[\\\x00-\x20\x7f]", url):
@@ -178,6 +191,7 @@ def fetch_public(url, origin, method, ip, *, resource_type=None):
                 "document": "text/html,application/xhtml+xml",
                 "script": "text/javascript,application/javascript,*/*;q=0.1",
                 "stylesheet": "text/css,*/*;q=0.1",
+                "fetch": "application/json", "xhr": "application/json",
             }[resource_type]
         connection.request(method, path, headers=headers)
         response = connection.getresponse()

@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import patch
 
-from .core.guardrails import browser_request_target, fetch_public, public_addresses, public_request_allowed
+from .core.guardrails import browser_request_target, fetch_public, public_addresses, public_request_allowed, target
 
 
 class BrowserResourcePolicyTests(unittest.TestCase):
@@ -98,3 +98,24 @@ class BrowserResourcePolicyTests(unittest.TestCase):
         ]):
             with self.assertRaises(ValueError):
                 public_addresses("cdn.jsdelivr.net")
+
+    def test_public_static_form_config_only(self):
+        self.assertEqual(browser_request_target("https://www.cajaarequipa.pe/assets/form-config.json", self.origin, "GET", "fetch"),
+                         ("www.cajaarequipa.pe", "/assets/form-config.json"))
+        for url in ("https://www.cajaarequipa.pe/api/form-config.json",
+                    "https://www.cajaarequipa.pe/private/form-config.json",
+                    "https://www.cajaarequipa.pe/assets/form-config.json?dni=12345678",
+                    "https://other.example/assets/form-config.json",
+                    "https://www.cajaarequipa.pe/assets/customer.json"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                browser_request_target(url, self.origin, "GET", "fetch")
+        with self.assertRaises(ValueError):
+            browser_request_target("https://www.cajaarequipa.pe/assets/form-config.json", self.origin, "POST", "xhr")
+
+    def test_public_landing_not_application_execution(self):
+        self.assertEqual(target("https://www.cajaarequipa.pe/solicitud-de-prestamo-personal"),
+                         ("www.cajaarequipa.pe","/solicitud-de-prestamo-personal"))
+        for path in ("/solicitud", "/solicitud-de-prestamo/enviar", "/solicitud-de-credito/submit",
+                     "/solicitud-de-prestamo/login", "/solicitud-de-prestamo/aceptar"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                target("https://www.cajaarequipa.pe"+path)

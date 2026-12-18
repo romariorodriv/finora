@@ -106,8 +106,7 @@ class ResearchTests(unittest.IsolatedAsyncioTestCase):
         with patch("agent_service.agents.credit.discovery.research_market", market), \
              patch("agent_service.agents.credit.discovery.inspect", scan):
             result = await _discover(None, {"amount": 1000,"term_months":12})
-        self.assertEqual(events[:3], ["search", leads[0]["url"], "refine"])
-        self.assertEqual(len(events), 5)
+        self.assertEqual(events, ["search", leads[0]["url"]])
         self.assertEqual(result["browser_metrics"]["stop_reason"], "EVIDENCE_SUFFICIENT")
         self.assertEqual(result["research_plan"]["gaps"], [])
         self.assertIsNone(current_budget.get())

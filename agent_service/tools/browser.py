@@ -30,7 +30,7 @@ _CONTROLS = """el => {
       el.closest('form,[role=form],a[href],[inert]') || el.getAttribute('form') !== null) return null;
   if (el.matches('details:not([open]) > summary:first-of-type') &&
       !el.querySelector('a,button,input,select,textarea,[role=button]')) return 'disclosure';
-  if (!el.matches('button[type=button]')) return null;
+  if (!el.matches('button:not([type=submit]):not([type=reset]),[role=button]:not(a[href])')) return null;
   const root = el.getRootNode();
   const id = el.getAttribute('popovertarget') || el.getAttribute('aria-controls');
   const panel = id && root.getElementById(id);
@@ -38,8 +38,8 @@ _CONTROLS = """el => {
     const label = (el.getAttribute('aria-label') || el.innerText || '').trim();
     // A credit CTA may reveal a local form or attempt read-only navigation.
     // Never execute it with network access or inside a form.
-    if (/(pre.?aprob|pre.?calif|consult|solicit|evalu)/i.test(label) &&
-        /(cr[eé]dit|pr[eé]stam|pre.?aprob|pre.?calif)/i.test(label) &&
+    if (/(pre.?aprob|pre.?calif|consult|solicit|evalu|pide|obten|obté[n])/i.test(label) &&
+        /(cr[eé]dit|pr[eé]stam|pre.?aprob|pre.?calif|si calific)/i.test(label) &&
         !/(contrat|desembols|firmar|aceptar|enviar)/i.test(label)) return 'credit_entry';
     return null;
   }
@@ -90,7 +90,7 @@ _OBSERVE = """({stamp, prefix}) => {
        method:'', action:'', context:'', explicit:false});
   }
   const controls = [];
-  for (const el of select('summary,button[type=button]').filter(visible).slice(0,100)) {
+  for (const el of select('summary,button:not([type=submit]):not([type=reset]),[role=button]:not(a[href])').filter(visible).slice(0,100)) {
     const kind = classify(el);
     const label = (el.getAttribute('aria-label') || el.innerText || '').trim().slice(0,100);
     if (!kind || !label || controls.length >= 10) continue;
@@ -292,7 +292,10 @@ class BrowserEngine:
         sealed = False
         attempted_entry = []
         stamp = "data-sarela-" + uuid4().hex
-        request_limit = integer_env("SARELA_BROWSER_REQUESTS", 64, 8, 128)
+        request_limit = integer_env("SARELA_BROWSER_REQUESTS", 128, 8, 128)
+        page_request_limit = min(request_limit, integer_env("SARELA_BROWSER_PAGE_REQUESTS", 48, 8, 64))
+        page_requests = 0
+        entry_from = None
         navigation_ms = 1000 * integer_env("SARELA_BROWSER_NAV_SECONDS", 8, 3, 12)
 
         def fail(code, status=None, *, main=True):
@@ -326,7 +329,7 @@ class BrowserEngine:
                 return pins[host]
 
         async def route_public(route):
-            nonlocal challenge, pending_redirect
+            nonlocal challenge, pending_redirect, page_requests
             request = route.request
             category = request.resource_type
             if sealed:
@@ -366,12 +369,15 @@ class BrowserEngine:
                     fail("DESTINATION_REJECTED")
                 await route.abort()
                 return
-            if result.requests >= request_limit or result.bytes_received >= 12_000_000:
+            if (result.requests >= request_limit or result.bytes_received >= 12_000_000
+                    or (not main and (page_requests >= page_request_limit or result.requests >= max(1, request_limit - 4)))):
                 blocked(category, "BUDGET")
-                fail("BUDGET_EXHAUSTED", main=main)
+                if main:
+                    fail("BUDGET_EXHAUSTED")
                 await route.abort()
                 return
             result.requests += 1
+            page_requests += 1
             try:
                 address = await pin_host(host)
                 # A DNS lookup can finish after navigation or an offline click.
@@ -413,6 +419,11 @@ class BrowserEngine:
                 # Respect the browser's MIME checks and do not execute HTML
                 # error pages returned from JS/CSS endpoints.
                 media_type = headers.get("content-type", "").split(";")[0].strip().lower()
+                if status < 400 and category in {"fetch", "xhr"} and media_type != "application/json":
+                    blocked(category, "INVALID_ASSET_MIME")
+                    fail("INVALID_ASSET_MIME", main=False)
+                    await route.abort()
+                    return
                 if status < 400 and category in {"script", "stylesheet"}:
                     permitted = ({"text/css"} if category == "stylesheet" else {
                         "text/javascript", "application/javascript", "application/x-javascript",
@@ -443,7 +454,7 @@ class BrowserEngine:
         page.on("popup", lambda popup: popup.close())
 
         async def navigate(url):
-            nonlocal main_destination, current_origin, failure, pending_redirect, page, sealed
+            nonlocal main_destination, current_origin, failure, pending_redirect, page, sealed, page_requests, challenge
             if sealed:
                 # Retire the interacted document before reopening the transport.
                 await page.close(run_before_unload=False)
@@ -468,6 +479,8 @@ class BrowserEngine:
                     return None
                 main_destination = current_origin = url
                 failure = pending_redirect = None
+                page_requests = 0
+                challenge = None
                 try:
                     response = await page.goto(url, wait_until="domcontentloaded", timeout=navigation_ms)
                 except PlaywrightTimeout:
@@ -495,8 +508,9 @@ class BrowserEngine:
             fail("REDIRECT_LIMIT")
             return None
 
-        async def visit(url):
-            nonlocal observation, current_forms
+        async def visit(url, source=None):
+            nonlocal observation, current_forms, entry_from
+            entry_from = source
             response = await navigate(url)
             if not response:
                 controls.clear()
@@ -564,7 +578,7 @@ class BrowserEngine:
                                 or not allowed_link(destination, current_origin)
                                 or any(known["url"] == destination for known in candidates.values())):
                             continue
-                        candidates[next_link] = {"url": destination, "label": redact(link["label"])}
+                        candidates[next_link] = {"url": destination, "label": redact(link["label"]), "source": source}
                         next_link += 1
             signal = challenge or next((code for _, observed in observations
                 if (code := challenge_code(" ".join(observed["challenge"]) + " " + observed["text"]))), None)
@@ -573,7 +587,7 @@ class BrowserEngine:
                 fail(signal)
                 result.route_outcomes[url] = "USER_ACTION_REQUIRED"
             record = {"url": url, "http_status": http_status, "documents": texts, "forms": forms[:20],
-                      "requires_intervention": intervention}
+                      "requires_intervention": intervention, "entry_from": entry_from}
             fingerprint = sha256(repr(record).encode()).digest()
             if fingerprint not in records:
                 records.add(fingerprint)
@@ -629,7 +643,8 @@ class BrowserEngine:
             return
 
         async def follow(index):
-            return await visit(candidates[index]["url"])
+            link = candidates[index]
+            return await visit(link["url"], link.get("source"))
 
         async def find_on_page(term):
             documents = next((item["documents"] for item in result.pages if item["url"] == page.url), [])
@@ -661,7 +676,7 @@ class BrowserEngine:
             await asyncio.sleep(.20)
             if control["kind"] == "credit_entry" and len(attempted_entry) == 1:
                 candidates.clear()
-                candidates[next_link] = {"url": attempted_entry[0], "label": redact(control["label"])}
+                candidates[next_link] = {"url": attempted_entry[0], "label": redact(control["label"]), "source": current_origin}
                 next_link += 1
                 controls.clear()
                 evidence_revision += 1

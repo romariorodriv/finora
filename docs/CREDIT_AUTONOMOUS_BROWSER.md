@@ -124,3 +124,29 @@ En producción, hacer dos investigaciones comparables y consultar:
 Las pruebas sintéticas no garantizan acceso a todos los portales, ahorro
 porcentual en producción ni una preaprobación. La recuperación de errores
 de acceso y la mejora de detección dinámica de la Fase 4 quedan separadas.
+
+### MVP de consulta de crédito
+
+El criterio prioritario es una consulta pública de elegibilidad o precalificación
+observada en vivo, con campos obligatorios identificados, y sin evidencia de
+incompatibilidad con el objetivo. No es necesario alcanzar tres productos con
+rangos completos. Se mantiene la distinción entre condiciones pendientes y
+condiciones compatibles. Solo se asocia un formulario a otra página si se observó
+la navegación directa desde el producto y pertenece al mismo sitio público.
+Un formulario observado no equivale a un canal autorizado.
+
+La inspección utiliza presupuestos acotados por página (48 solicitudes de
+recursos) y globalmente (128 solicitudes por defecto), reservando capacidad
+para navegar. Puede cargar JSON estático de configuración de formularios
+del mismo host, sin autenticación ni parámetros. No puede enviar formularios
+durante la investigación. Un 403, CAPTCHA o intervención requerida no se elude.
+
+Para ejecutar una consulta se necesita una política revisada con destino exacto,
+campos permitidos, aviso de privacidad y respuesta verificable
+(`SARELA_REVIEWED_WEB_CONSULTATIONS`). El consentimiento se liga a ese destino
+y al objetivo; monto y plazo en meses se completan desde el objetivo, no desde
+datos repetidos en el formulario de Sarela. La fecha de nacimiento solo se
+pide si es requerida por el canal revisado. Los formularios que requieren
+JavaScript para enviar, sesión privada o pasos adicionales se mantienen como
+consulta manual hasta contar con un mecanismo autorizado. No se añade base de
+datos, dependencia ni migración.

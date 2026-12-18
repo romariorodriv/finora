@@ -66,7 +66,7 @@
       <p *ngIf="applicationError" role="alert">{{applicationError}}</p>
       <button *ngIf="applicationError && !applicationBusy" class="credit-secondary" type="button" (click)="beginEligibility()">Reintentar consulta</button>
       <ng-container *ngIf="applicationPlan as plan">
-        <div class="credit-summary"><div><small>Listas para autorizar</small><strong>{{plan.ready_count}}</strong></div><div><small>Sitios accesibles</small><strong>{{plan.inspected_count ?? 0}}</strong></div><div *ngIf="plan.attempted_count != null"><small>Sitios intentados</small><strong>{{plan.attempted_count}}</strong></div></div>
+        <div class="credit-summary"><div><small>Listas para autorizar</small><strong>{{plan.ready_count}}</strong></div><div *ngIf="plan.verified_evaluation_forms != null"><small>Formularios de evaluación</small><strong>{{plan.verified_evaluation_forms}}</strong></div><div><small>Sitios accesibles</small><strong>{{plan.inspected_count ?? 0}}</strong></div><div *ngIf="plan.attempted_count != null"><small>Sitios intentados</small><strong>{{plan.attempted_count}}</strong></div></div>
         <p class="credit-note" *ngIf="!plan.ready_count">Todavía no hay canales de envío automatizado validados para esta búsqueda. Puedes consultar las fuentes públicas y verificar su identidad.</p>
         <div *ngFor="let entity of plan.entities">
           <div class="credit-result-row"><strong>{{entity.provider}}</strong><small>{{executionLabel(entity.execution_status)}}</small></div>
@@ -84,7 +84,7 @@
             <p class="credit-note">Datos: {{labels(scope.fields) || 'Solo monto y plazo'}}. <a [href]="scope.privacy_url" target="_blank" rel="noopener noreferrer">Privacidad de la entidad</a> <a *ngIf="scope.web_page" [href]="scope.web_page" target="_blank" rel="noopener noreferrer">Formulario verificado</a></p>
           </div>
           <div *ngIf="selectedApplications.length" class="credit-fields">
-            <label *ngFor="let field of applicationFields">{{labels([field])}}<select *ngIf="field==='document_type'" [ngModel]="applicationProfile[field]" (ngModelChange)="applicationProfile[field]=$event;applicationAuthorized=false" [ngModelOptions]="{standalone:true}" [disabled]="sendBusy"><option value="">Seleccionar</option><option value="DNI">DNI</option></select><input *ngIf="field!=='document_type'" [type]="field==='email'?'email':field==='phone'?'tel':'text'" maxlength="254" [ngModel]="applicationProfile[field]" (ngModelChange)="applicationProfile[field]=$event;applicationAuthorized=false" [ngModelOptions]="{standalone:true}" [disabled]="sendBusy"/></label>
+            <label *ngFor="let field of applicationFields">{{labels([field])}}<select *ngIf="field==='document_type'" [ngModel]="applicationProfile[field]" (ngModelChange)="applicationProfile[field]=$event;applicationAuthorized=false" [ngModelOptions]="{standalone:true}" [disabled]="sendBusy"><option value="">Seleccionar</option><option value="DNI">DNI</option></select><input *ngIf="field!=='document_type'" [type]="field==='email'?'email':field==='phone'?'tel':field==='birth_date'?'date':'text'" maxlength="254" [ngModel]="applicationProfile[field]" (ngModelChange)="applicationProfile[field]=$event;applicationAuthorized=false" [ngModelOptions]="{standalone:true}" [disabled]="sendBusy"/></label>
           </div>
           <label *ngIf="selectedApplications.length"><input type="checkbox" [(ngModel)]="applicationAuthorized" [disabled]="sendBusy"/> Autorizo compartir únicamente estos datos con las entidades seleccionadas para evaluar mi crédito. No autoriza aceptar ni contratar un préstamo.</label>
           <button *ngIf="selectedApplications.length" class="credit-primary" type="button" (click)="submitApproved()" [disabled]="!canSendApplications">Enviar {{selectedApplications.length}} evaluaciones autorizadas</button>
@@ -101,7 +101,7 @@
     </section>
     <details class="credit-research-details"><summary>Detalles de la investigación</summary>
     <details *ngIf="job?.state==='COMPLETED' && job as finished"><summary>Autorizaciones anteriores y pruebas</summary><app-applications [source]="finished.id"/></details>
-    <p class="credit-note">Los formularios públicos se revisan dentro de los límites de la investigación. No se ingresan datos ni se envían solicitudes.</p>
+    <p class="credit-note">Durante la investigación no se ingresan datos. Solo se envía una consulta si el canal está validado y tú la autorizas.</p>
     <details><summary>Alcance de la búsqueda</summary><dl class="credit-metrics" aria-label="Resumen de la investigación">
       <div><dt>Dominios visitados</dt><dd>{{result.browser_metrics?.domains_visited ?? 0}}</dd></div>
       <div><dt>Fichas con montos</dt><dd>{{result.browser_metrics?.products_observed ?? 0}}</dd></div>
@@ -133,7 +133,7 @@
         <div><dt>Campos observados</dt><dd>{{scan.observed_fields.join(', ') || 'Ninguno'}}</dd></div>
         <div><dt>Campos obligatorios observados</dt><dd>{{scan.required_fields.join(', ') || 'Ninguno'}}</dd></div>
         <div><dt>Campos autorizados para recopilar</dt><dd>{{scan.authorized_fields.join(', ') || 'Ninguno'}}</dd></div>
-        <div><dt>Errores de navegación</dt><dd>{{scan.navigation_errors}}</dd></div>
+        <div><dt>Errores de documentos</dt><dd>{{scan.document_errors ?? scan.navigation_errors}}</dd></div><div *ngIf="scan.resource_errors != null"><dt>Errores de recursos secundarios</dt><dd>{{scan.resource_errors}}</dd></div>
         <div *ngIf="!busy"><dt>Motivo de finalización</dt><dd>{{scanStopLabel(scan.stop_reason)}}</dd></div>
         <div><dt>Simuladores</dt><dd>{{scan.simulators ?? 0}}</dd></div>
         <div><dt>Formularios de contacto</dt><dd>{{scan.contacts ?? 0}}</dd></div>

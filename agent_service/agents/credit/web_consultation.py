@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from html.parser import HTMLParser
 from urllib.parse import urlencode, urljoin, urlsplit
 import asyncio
+from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 import re
@@ -20,7 +21,7 @@ from .classification import form_kind, normalize
 from ...core.institution_domains import same_public_site
 from ...core.guardrails import target, public_addresses, PinnedHTTPS, fetch_public
 
-CONSULT_FIELDS = frozenset({"document_type", "dni", "email", "phone", "name", "income"})
+CONSULT_FIELDS = frozenset({"document_type", "dni", "email", "phone", "name", "income", "birth_date", "amount", "term"})
 RESPONSE_STATES = frozenset({"WAITING_EMAIL", "NO_OFFER", "MORE_DATA", "USER_ACTION_REQUIRED", "PREQUALIFIED", "OFFER_AVAILABLE"})
 
 
@@ -137,7 +138,7 @@ class Forms(HTMLParser):
                 self.label["controls"].append(field)
             if tag == "select":
                 self.control = field
-            if kind not in {"text", "tel", "email", "number", "select"} or "multiple" in a:
+            if kind not in {"text", "tel", "email", "number", "date", "select"} or "multiple" in a:
                 self.current["unsafe"] = True
         if tag == "option" and self.control is not None:
             self.option = {"value": a.get("value"), "text": [], "disabled": "disabled" in a}
@@ -197,7 +198,17 @@ def _semantic(label, kind):
         return "phone"
     if "document_type" in matches and kind == "select":
         return "document_type"
-    return matches[0] if len(matches) == 1 else None
+    if len(matches) != 1:
+        return None
+    key = matches[0]
+    # The objective is in PEN and months; never assume other labels/units.
+    if key == "term" and not re.search(r"meses|cuotas mensuales", normalize(label)):
+        return None
+    if key == "amount" and re.search(r"d[oó]lar|usd|eur|euro", label, re.I):
+        return None
+    if key == "birth_date" and kind != "date":
+        return None
+    return key
 
 
 def form_payload(html, policy, profile):
@@ -251,11 +262,21 @@ def form_payload(html, policy, profile):
                     raise PreflightBlocked("Choice changed")
                 value = choices[0]["value"]
             try:
+                if f["type"] == "number" or key in {"amount", "term", "income"}:
+                    numeric = Decimal(value)
+                    if not numeric.is_finite() or any(
+                            name in attrs and ((numeric < Decimal(attrs[name])) if name == "min" else
+                                               (numeric > Decimal(attrs[name]))) for name in ("min", "max")):
+                        raise PreflightBlocked("Numeric bound changed")
+                    if attrs.get("step") not in (None, "any"):
+                        step = Decimal(attrs["step"])
+                        if step <= 0 or (numeric - Decimal(attrs.get("min", "0"))) % step:
+                            raise PreflightBlocked("Numeric step changed")
                 if (len(value) > int(attrs.get("maxlength", "254"))
                         or len(value) < int(attrs.get("minlength", "0"))
                         or ("pattern" in attrs and re.fullmatch(attrs["pattern"], value) is None)):
                     raise PreflightBlocked("Validation changed")
-            except (ValueError, re.error):
+            except (ValueError, InvalidOperation, re.error):
                 raise PreflightBlocked("Unsupported validation") from None
             payload[attrs["name"]] = value
         candidates.append(payload)

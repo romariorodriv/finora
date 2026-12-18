@@ -6,7 +6,7 @@ from .guardrails import target
 from .institution_domains import same_public_site
 
 PRIVATE = re.compile(r"(?:^|/)(?:login|signin|auth|otp|session|token|account|mi-cuenta|callback|profile|perfil|usuario|private|privado)(?:[./_-]|$)|[0-9]{7,}|(?:^|/)[a-z0-9_-]{40,}(?:/|$)", re.I)
-FIELDS = frozenset({"document_type", "dni", "email", "phone", "name", "income", "amount", "term", "employment", "tenure"})
+FIELDS = frozenset({"document_type", "dni", "email", "phone", "name", "birth_date", "income", "amount", "term", "employment", "tenure"})
 FORM_KINDS = frozenset({"CREDIT_PREQUALIFICATION", "CREDIT_EVALUATION", "CREDIT_APPLICATION",
                         "CREDIT_SIMULATOR", "COMPARISON", "CONTACT"})
 MONEY=r"(?:S/|PEN) ?(?:[0-9]{1,3}(?:,[0-9]{3}){1,2}|[0-9]{1,8})(?:\.[0-9]{1,2})?"

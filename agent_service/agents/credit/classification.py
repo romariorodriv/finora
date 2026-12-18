@@ -15,7 +15,8 @@ FIELDS = {
 }
 EXCLUDE = r"cookie|marketing|estadistica|preferencias|newsletter|suscri|search|buscar"
 
-EVALUATION_FORMS = {"CREDIT_PREQUALIFICATION", "CREDIT_EVALUATION", "CREDIT_APPLICATION"}
+CONSULTATION_FORMS = {"CREDIT_PREQUALIFICATION", "CREDIT_EVALUATION"}
+EVALUATION_FORMS = CONSULTATION_FORMS | {"CREDIT_APPLICATION"}
 
 
 def form_kind(form):
@@ -52,7 +53,9 @@ def form_kind(form):
         return "UNKNOWN"
     if credit and (re.search(r"precalific|preaprob", local) or (re.search(r"precalific|preaprob", context) and re.search(r"consult|precalific|verificar|evaluar|continuar", buttons))):
         return "CREDIT_PREQUALIFICATION"
-    if credit and re.search(r"evaluacion crediticia|evaluar (?:mi |el )?credit|consulta(?:r)? (?:mi |el )?credit", local):
+    if credit and (re.search(r"evaluacion crediticia|evaluar (?:mi |el )?credit|consulta(?:r)? (?:mi |el )?credit|(?:saber|ver|consulta(?:r)?) si (?:calific|aplic)|consulta(?:r)? (?:mi |el )?prestam", local)
+                   or (re.search(r"evaluacion crediticia|consulta de (?:credit|prestam)|(?:saber|ver|consulta(?:r)?) si (?:calific|aplic)", context)
+                       and re.search(r"consult|evaluar|verificar|continuar", buttons))):
         return "CREDIT_EVALUATION"
     if credit and re.search(r"solicitar|postular|solicitud de (?:prestam|credit)", local):
         return "CREDIT_APPLICATION"

@@ -7,9 +7,9 @@ import os
 from datetime import datetime, timezone
 from time import monotonic
 
-from .classification import summarize, candidates, EVALUATION_FORMS, apply_model_form_advice
+from .classification import summarize, candidates, EVALUATION_FORMS, CONSULTATION_FORMS, apply_model_form_advice
 from .comparison import summarize_amounts, compare, range_evidence
-from .sources import observed_product, provider_key
+from .sources import observed_product, provider_key, consultation_forms, linked_form
 from .evidence import extract_evidence
 from .eligibility import annotate
 from .market import plan_candidates, research_market
@@ -35,24 +35,27 @@ async def inspect(url, objective, *, engine=None, previous_urls=()):
         return result
     result.update(bank=domain.removeprefix("www."), observed_at=datetime.now(timezone.utc).isoformat())
     def observation_complete(pages):
-        # Never infer missing terms or classify an ambiguous form as verified.
-        # Only skip a model decision when a product and its own form already
-        # have explicit public evidence; no authorization or personal approval.
-        for page in pages:
-            if page["requires_intervention"]:
-                continue
-            forms = describe(page["forms"], url)
-            verified = {form["source"] for form in forms if form["kind"] in EVALUATION_FORMS
-                        and form["verification_status"] == "PUBLIC_PURPOSE_VERIFIED"}
+        # A reachable consultation is useful even if the institution does not
+        # publish both bounds. Explicit mismatches still disqualify the product.
+        # No authorization or personal approval is inferred here.
+        clean = [page for page in pages if not page["requires_intervention"]]
+        forms = [form for page in clean for form in describe(page["forms"], url)]
+        verified = [form for form in forms if form["kind"] in CONSULTATION_FORMS
+                    and form["verification_status"] == "PUBLIC_PURPOSE_VERIFIED"
+                    and form["required_fields"] and not form["requires_intervention"]]
+        edges = [{"from": page.get("entry_from"), "to": page["url"]} for page in clean if page.get("entry_from")]
+        for page in clean:
             for document in page["documents"]:
-                if document["source"] not in verified or not observed_product(document, forms):
+                source = document["source"]
+                if not observed_product(document, forms) or not any(
+                        linked_form(source, form["source"], edges) for form in verified):
                     continue
-                row = {"status": "CHANNEL_REVIEW_REQUIRED", "public_evidence":
-                       extract_evidence(document["text"], document["source"])}
-                compare({"results": [row]}, objective.get("amount"), objective.get("term_months"))
-                dimensions = row["public_comparison"]
-                if (dimensions["amount"] == "WITHIN_TEXT_RANGE"
-                        and (not objective.get("term_months") or dimensions["term"] == "WITHIN_TEXT_RANGE")):
+                row = {"url": source, "status": "CHANNEL_REVIEW_REQUIRED",
+                       "observed_products": [source], "observed_forms": forms,
+                       "public_evidence": extract_evidence(document["text"], source)}
+                screening = annotate({"results":[row], "requested_purpose": objective.get("purpose", "personal")},
+                                     objective.get("amount"), objective.get("term_months"))
+                if screening["results"][0]["public_screening"]["status"] in {"COMPATIBLE_OBJECTIVE", "PENDING"}:
                     return True
         return False
 
@@ -66,6 +69,7 @@ async def inspect(url, objective, *, engine=None, previous_urls=()):
         "domains_visited": scan.domains_visited, "pages_inspected": len(scan.pages),
         "page_urls": [page["url"] for page in scan.pages],
         "attempted_urls": scan.attempted_urls, "route_outcomes": scan.route_outcomes,
+        "linked_pages": [{"from": page["entry_from"], "to": page["url"]} for page in scan.pages if page.get("entry_from")],
         "stop_reason": scan.status, "errors": scan.errors,
         "requests": scan.requests, "bytes_received": scan.bytes_received, "elapsed_ms": scan.elapsed_ms,
         "model": scan.model, "diagnostics": scan.diagnostics, "resource_blocks": scan.resource_blocks,
@@ -114,7 +118,7 @@ async def _run_discovery(progress, objective, usage, research=None):
     time_limit = (research.seconds if research else investigation_seconds()) - 15
     search_requests = research.search_limit if research else search_budget()
     stages = ("discover_sources", "prioritize_products", "inspect_public_evidence", "summarize_evidence")
-    plan = ResearchPlan(objective, frozenset(stages), {"product_domains": 3, "credit_channels": 1},
+    plan = ResearchPlan(objective, frozenset(stages), {"credit_channels": 1},
                         ("PUBLIC_WEB", "READ_ONLY", "NO_PERSONAL_DATA"), stages,
                         limits={"seconds": time_limit, "search_calls": search_requests,
                                 "provider_calls": usage.calls, "tokens": usage.tokens, "seed_pages": 24})
@@ -192,26 +196,26 @@ async def _run_discovery(progress, objective, usage, research=None):
         plan.enter(saved["plan"]["stage"])
 
     def observe():
-        # Stop on compatible *product-specific* evidence and an actually
-        # inspected evaluation form, not on snippets or unlabeled selectors.
+        # MVP: one actionable *public consultation candidate*, not three
+        # fully priced products. Public discovery and reviewed submission are
+        # distinct even when the user objective is potentially compatible.
         available = [row for row in results if not row.get("memory_reused") or fresh_public_item(row)]
         quality = annotate({"results": [dict(row) for row in available], "requested_purpose": purpose}, objective.get("amount"),
                            objective.get("term_months"))["results"]
-        compatible = set()
-        channels = set()
+        compatible, channels = set(), set()
         for row in quality:
             screen = row["public_screening"]
             source = screen.get("product_source")
-            if screen["status"] != "COMPATIBLE_OBJECTIVE" or not source:
+            if not source:
                 continue
-            compatible.add(provider_key(source))
-            if row.get("memory_reused") or not row.get("navigation", {}).get("pages_inspected"):
-                continue
-            if any(form.get("source") == source and form.get("kind") in EVALUATION_FORMS
-                   and form.get("verification_status") == "PUBLIC_PURPOSE_VERIFIED"
-                   and form.get("fields") and not form.get("requires_intervention") for form in row.get("observed_forms", [])):
+            if screen["status"] == "COMPATIBLE_OBJECTIVE":
+                compatible.add(provider_key(source))
+            if (screen["status"] in {"COMPATIBLE_OBJECTIVE", "PENDING"}
+                    and row.get("navigation", {}).get("pages_inspected")
+                    and consultation_forms(row, source)):
                 channels.add(provider_key(source))
-        plan.observe(product_domains=len(compatible - {""}), credit_channels=len(channels - {""}))
+        plan.observe(credit_channels=len(channels - {""}))
+        plan.evidence["product_domains"] = len(compatible - {""})
 
     observe()
 
@@ -272,6 +276,7 @@ async def _run_discovery(progress, objective, usage, research=None):
                                         for item in visited for form in item["observed_forms"]),
                 "verified_evaluation_forms": sum(form["kind"] in EVALUATION_FORMS and
                                                  form.get("verification_status") == "PUBLIC_PURPOSE_VERIFIED"
+                                                 and not form.get("requires_intervention")
                                                  for item in visited for form in item["observed_forms"]),
                 "simulators": sum(form["kind"] == "CREDIT_SIMULATOR" for item in visited
                                   for form in item["observed_forms"]),
@@ -286,6 +291,8 @@ async def _run_discovery(progress, objective, usage, research=None):
                                            for key in form["required_fields"]}),
                 "authorized_fields": [],
                 "navigation_errors": sum(len(report["errors"]) for report in reports),
+                "document_errors": sum(d.get("stage") == "document" for report in reports for d in report.get("diagnostics", [])),
+                "resource_errors": sum(d.get("stage") == "resource" and d.get("code") != "RESOURCE_BLOCKED" for report in reports for d in report.get("diagnostics", [])),
                 "stop_reason": stop_reason,
             },
             "requested_purpose": purpose,
@@ -514,8 +521,7 @@ async def _run_discovery(progress, objective, usage, research=None):
                   "INSUFFICIENT_SOURCES" if not visited and not has_evidence else
                   "NAVIGATION_DEGRADED" if not has_evidence and not any(item["status"] != "ERROR" for item in visited) else
                   "INSUFFICIENT_SOURCES" if not has_evidence else
-                  "PARTIAL" if plan.gaps or any(item["status"] == "ERROR" or item["navigation"].get("errors")
-                                   for item in visited) else "COMPLETED")
+                  "PARTIAL" if plan.gaps else "COMPLETED")
     if completion != "SERVICE_UNAVAILABLE":
         await checkpoint()
     result = snapshot()

@@ -6,7 +6,7 @@ from unittest.mock import Mock
 from .agents.credit.autonomous_browser import describe, build_application_plan
 from .agents.credit.web_consultation import WebPolicy, reviewed_channel, form_payload, PreflightBlocked
 from .agents.credit.reviewed_flow import consent_scope, eligible
-from .api.applications import ApplicationAttempts, validate_profile
+from .api.applications import ApplicationAttempts, validate_profile, consent_payload
 from .api.jobs import JobError
 from .core.guardrails import allowed_link, public_request_allowed, redirect_target
 
@@ -117,3 +117,33 @@ class ConsultationTests(unittest.IsolatedAsyncioTestCase):
             validate_profile({**PROFILE, "document_type": "CE"}, FIELDS)
         with self.assertRaises(PreflightBlocked):
             form_payload(HTML, policy(), {**PROFILE, "income": "100"})
+
+    async def test_objective_autofills_and_birth_date_is_explicit(self):
+        fields = frozenset({"email", "birth_date", "amount", "term"})
+        reviewed = WebPolicy("Fixture", PRODUCT, "https://www.cajaarequipa.pe/privacy",
+                             PAGE, ENDPOINT, "fixture", fields, {"WAITING_EMAIL": "Te responderemos por correo electrónico"})
+        html = """<h1>Consulta de crédito</h1><form action="/consulta" method="post">
+          <label>Correo<input name="email" type="email" required></label>
+          <label>Fecha de nacimiento<input name="dob" type="date" required></label>
+          <label>Monto en soles<input name="amount" type="number" min="500" max="5000" required></label>
+          <label>Plazo en meses<input name="months" type="number" min="3" max="36" required></label>
+          <button>Consultar mi crédito</button></form>"""
+        profile = {"email":"fixture@example.invalid", "birth_date":"1990-01-02"}
+        objective = {"amount":"3000.00","term_months":12}
+        payload = consent_payload(profile, fields, objective)
+        self.assertEqual(payload["amount"],"3000.00")
+        self.assertEqual(payload["term"],"12")
+        post = Mock(return_value="<p>Te responderemos por correo electrónico</p>")
+        channel = reviewed_channel(reviewed,fields,get=Mock(return_value=html),post=post)
+        receipt = await channel.connector.execute(payload,objective,"fixture-1")
+        self.assertEqual(receipt.status,"WAITING_EMAIL")
+        self.assertEqual(post.call_args.args[1],{"email":"fixture@example.invalid","dob":"1990-01-02","amount":"3000.00","months":"12"})
+        with self.assertRaises(JobError):
+            consent_payload({**profile,"amount":"500"},fields,objective)
+        with self.assertRaises(JobError):
+            consent_payload({**profile,"birth_date":"1990-02-30"},fields,objective)
+        changed = reviewed_channel(reviewed,fields,get=Mock(return_value=html.replace('max="5000"','max="1000"')),post=post)
+        post.reset_mock()
+        with self.assertRaises(PreflightBlocked):
+            await changed.connector.execute(payload,objective,"fixture-2")
+        post.assert_not_called()
