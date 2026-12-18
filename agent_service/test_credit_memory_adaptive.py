@@ -74,6 +74,34 @@ class MemoryAdaptiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(plan["inspected_count"],1)
         self.assertEqual(plan["ready_count"],0)
 
+    async def test_expired_memory_at_first_checkpoint_recovers_before_entries_exist(self):
+        class Interrupted(Exception):
+            pass
+        state = None
+        async def save(_revision, snapshot):
+            nonlocal state
+            state = snapshot
+            if snapshot["checkpoint"] and snapshot["checkpoint"].get("entries") is None:
+                raise Interrupted()
+        lease = {"attempt":1,"elapsedMillis":0,"researchRevision":0}
+        specialist=Agent("credit","Fixture",None,None,investigate_objective=discover)
+        budget=DurableResearch(lease,save,monotonic())
+        market=AsyncMock(return_value={"leads":[],"search_requests":1,"stop_reason":"FINISHED",
+                                       "refinement_stop_reason":"SATURATION"})
+        scan=AsyncMock(side_effect=lambda url,*args,**kwargs:live(url))
+        with patch("agent_service.agents.credit.discovery.research_market",market), \
+             patch("agent_service.agents.credit.discovery.inspect",scan):
+            with self.assertRaises(Interrupted):
+                await investigate(specialist,OBJ,None,budget,{"publicKnowledge":[product(URLS[0])]})
+            self.assertIsNone(state["checkpoint"]["entries"])
+            self.assertEqual(len(state["checkpoint"]["cached"]),1)
+            resumed=DurableResearch({**lease,"attempt":2,"researchState":state},
+                                    AsyncMock(),monotonic())
+            outdated=entry(URLS[0],"PRODUCT_TERMS",product(URLS[0])["content"],fresh=False)
+            result=await investigate(specialist,OBJ,None,resumed,{"publicKnowledge":[outdated]})
+        self.assertEqual([c.args[0] for c in scan.await_args_list],[URLS[0]])
+        self.assertEqual(result["memory_metrics"]["public_reused"],0)
+
     async def test_recent_exact_failure_deferred_and_gaps_trigger_discovery(self):
         bad=URLS[0]
         # An expired product is a navigation hint, but a recent explicit refusal

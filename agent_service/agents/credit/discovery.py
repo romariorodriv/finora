@@ -175,8 +175,10 @@ async def _run_discovery(progress, objective, usage, research=None):
             cached.append(item)
         elif item.get("memory_reused"):
             reverify.add(item["url"])
-            entry = next((entry for entry in entries if entry[1] == item["url"]), None)
-            if entry is not None and entry not in pending:
+            entry = next((entry for entry in (entries or []) if entry[1] == item["url"]), None)
+            if entry is None and entries is not None:
+                entry = (provider_key(item["url"]), item["url"])
+            if entry is not None and not any(row[1] == entry[1] for row in pending):
                 pending.append(entry)
             if saved["plan"]["stage"] == "summarize_evidence":
                 saved["plan"]["stage"] = "inspect_public_evidence"
@@ -186,7 +188,7 @@ async def _run_discovery(progress, objective, usage, research=None):
     results = [*cached, *(item for item in visited if item["url"] not in cached_urls)]
     search_spent = saved.get("search_spent", 0)
     completion = "PARTIAL"
-    if saved:
+    if saved and saved["plan"]["stage"] is not None:
         plan.enter(saved["plan"]["stage"])
 
     def observe():
@@ -330,6 +332,7 @@ async def _run_discovery(progress, objective, usage, research=None):
     if market is None and research and (memory_entries or cached):
         # First navigate known public routes/expired products, not an obligatory
         # paid search. If there are gaps after that wave, discover new sources.
+        plan.enter("prioritize_products")
         market = {"leads": [], "search_requests": 0, "search_failures": 0,
                   "stop_reason": "READY_TO_NAVIGATE", "memory_first": True,
                   "elapsed_before_navigation_ms": round((monotonic() - started) * 1000)}

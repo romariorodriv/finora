@@ -36,8 +36,6 @@ def form_kind(form):
         return "IDENTITY_VERIFICATION"
     if "password" in types or re.search(r"iniciar sesion|ingresar a (?:tu )?cuenta", local):
         return "LOGIN"
-    if ("range" in types and types <= {"range", "checkbox", "hidden"}) or (credit and fields and buttons.strip() and re.search(r"simul|calcul", local)):
-        return "CREDIT_SIMULATOR" if credit else "UNKNOWN"
     if re.search(r"contratar|desembols|aceptar oferta|firmar", buttons):
         return "CONTRACT_RISK"
     if re.search(r"contact|escribenos|enviar mensaje|te llamamos", local):
@@ -48,6 +46,8 @@ def form_kind(form):
                       and normalize(str(field.get("label", ""))).strip()) for field in fields)
     if credit and re.search(r"\bcompar(?:a|ar|acion|e)\b", buttons) and meaningful:
         return "COMPARISON"
+    if ("range" in types and types <= {"range", "checkbox", "hidden"}) or (credit and fields and buttons.strip() and re.search(r"simul|calcul", local)):
+        return "CREDIT_SIMULATOR" if credit else "UNKNOWN"
     if not meaningful or not buttons.strip():
         return "UNKNOWN"
     if credit and (re.search(r"precalific|preaprob", local) or (re.search(r"precalific|preaprob", context) and re.search(r"consult|precalific|verificar|evaluar|continuar", buttons))):
