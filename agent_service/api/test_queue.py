@@ -65,6 +65,34 @@ class QueueContractTests(TestCase):
         self.assertFalse(observations({"results":[dict(item,cached=True)]},now))
 
 
+    def test_new_provider_memory_preserves_only_observed_product_sources(self):
+        from ..core.memory import credit_knowledge
+        from ..agents.credit.discovery import related_public_sources
+        now=datetime.now(timezone.utc)
+        url="https://www.nueva-financiera.pe/creditos"
+        product="https://productos.nueva-financiera.pe/prestamo-personal"
+        foreign="https://otra-financiera.pe/prestamo-personal"
+        result={"results":[{"url":url,"observed_at":now.isoformat(),
+            "status":"CHANNEL_REVIEW_REQUIRED",
+            "navigation":{"page_urls":[url,product,foreign]},
+            "observed_products":[product,foreign],
+            "public_evidence":[{"source":p,"kind":"term","text":"12 meses"}
+                               for p in (url,product,foreign)]}]}
+        facts=observations(result,now)
+        self.assertNotIn(foreign,facts)
+        self.assertNotIn("product_observed",facts[url][1])
+        self.assertTrue(facts[product][1]["product_observed"])
+        context={"publicKnowledge":[{"kind":"PRODUCT_TERMS","topic":"personal",
+            "sourceUrl":p,"content":data[1],"verifiedAt":now.isoformat(),
+            "expiresAt":(now+timedelta(hours=48)).isoformat(),"verification":"PUBLICLY_OBSERVED"}
+            for p,data in facts.items()]}
+        cached,_=credit_knowledge(context)
+        self.assertEqual(cached[product]["observed_products"],[product])
+        self.assertEqual(cached[url]["observed_products"],[])
+        self.assertEqual(cached[product]["bank"],"nueva-financiera.pe")
+        self.assertIn(("nueva-financiera.pe",product),related_public_sources(context,"personal",[]))
+        self.assertEqual(related_public_sources(context,"business",[]),[])
+
     def test_unchanged_observation_binds_sql_null_for_previous_content(self):
         now=datetime.now(timezone.utc)
         url="https://example.com/prestamo-personal"
@@ -179,6 +207,28 @@ class PostgresQueueTests(TestCase):
         self.assertEqual(self.jobs.get(1,created["id"])["state"],"COMPLETED")
         with self.assertRaises(JobError):
             self.jobs.get(2,created["id"])
+
+    def test_expired_products_return_only_as_rediscovery_hints(self):
+        now=datetime.now(timezone.utc)
+        with self.db.tx() as conn:
+            for age,domain in ((0,"fresh"),(3,"expired"),(35,"too-old")):
+                at=now-timedelta(days=age)
+                result=self.public_result(at)
+                item=result["results"][0]
+                url=f"https://{domain}.example.com/prestamo-personal"
+                item.update(url=url,navigation={"page_urls":[url]},observed_products=[url])
+                item["public_evidence"][0]["source"]=url
+                publish(conn,result,at)
+        worker=uuid4()
+        self.jobs.enqueue(1,Objective(amount=1500,term_months=5,purpose="personal",research_only=True),"test")
+        lease=self.queue.claim(worker,["credit"])
+        context=self.queue.context(lease["taskId"],lease["runId"],worker)
+        self.assertEqual([f["verification"] for f in context["publicKnowledge"]],
+                         ["PUBLICLY_OBSERVED","EXPIRED"])
+        from ..core.memory import credit_knowledge
+        fresh,reverify=credit_knowledge(context)
+        self.assertEqual(len(fresh),1)
+        self.assertEqual(reverify,{"https://expired.example.com/prestamo-personal"})
 
     def test_concurrent_claim_assigns_one_worker(self):
         from concurrent.futures import ThreadPoolExecutor

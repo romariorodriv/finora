@@ -8,11 +8,10 @@ from unittest.mock import Mock
 from uuid import uuid4
 from ..agents.credit.application_executor import Connector, Receipt
 from ..agents.credit.reviewed_flow import ReviewedChannel, enrich, eligible, consent_scope
-from ..agents.credit.directory import ENTITIES
 from .applications import ApplicationAttempts, Approval, validate_profile
 from .jobs import JobError
 
-SOURCE = ENTITIES["viabcp.com"][1]
+SOURCE = "https://www.viabcp.com/creditos/credito-efectivo/prestamo-personal-bcp"
 
 
 def source(status="COMPATIBLE_OBJECTIVE", observed=None):
@@ -28,7 +27,7 @@ def registry(run):
 
 class PolicyTests(TestCase):
     def test_empty_registry_never_ready(self):
-        plan=enrich(source(),{"entities":[{"provider":"BCP","status":"FORM_FOUND"}]})
+        plan=enrich(source(),{"entities":[{"provider":"viabcp.com","status":"FORM_FOUND"}]})
         self.assertEqual(plan["ready_count"],0)
         self.assertEqual(plan["entities"][0]["execution_status"],"MANUAL_ONLY")
         self.assertFalse(plan["execution_enabled"])
@@ -56,7 +55,7 @@ class PolicyTests(TestCase):
 
     def test_intervention_and_no_unknown_submission(self):
         job=source("PENDING")
-        plan=enrich(job,{"entities":[{"provider":"BCP","status":"USER_ACTION_REQUIRED"}]})
+        plan=enrich(job,{"entities":[{"provider":"viabcp.com","status":"USER_ACTION_REQUIRED"}]})
         self.assertEqual(plan["entities"][0]["execution_status"],"USER_ACTION_REQUIRED")
         self.assertFalse(plan["scopes"])
 

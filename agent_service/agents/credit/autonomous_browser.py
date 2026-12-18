@@ -2,8 +2,8 @@
 import asyncio
 import re
 
-from .application import prepare, provider_name, host, SEEDS
-from .directory import identity
+from .application import prepare, provider_name, host
+from .sources import source_kind
 from .classification import EVALUATION_FORMS, form_kind
 from ...core.budget import integer_env
 from ...core.guardrails import target
@@ -79,6 +79,9 @@ def candidate_urls(job):
             target(url)
         except ValueError:
             continue
+        if (not provider_name(url) or source_kind(url, item.get("title", "")) in
+                {"COMPARATOR", "EDITORIAL", "PUBLIC_INFORMATION"}):
+            continue
         urls.setdefault(host(url), url)
     return urls
 
@@ -87,7 +90,7 @@ def requirements(provider, forms, objective, dates):
     for form in forms:
         source = form.get("source", "")
         domain = host(source)
-        if ((not identity(source) and domain not in SEEDS) or provider_name(source).casefold() != provider.casefold()
+        if (not provider_name(source) or provider_name(source).casefold() != provider.casefold()
                 or form.get("kind") not in EVALUATION_FORMS):
             continue
         for field in dict.fromkeys(form.get("required_fields", [])):
@@ -150,6 +153,8 @@ async def discover_forms(job, inspector):
     by_provider = {}
     for domain, (forms, ok, reason) in observations.items():
         key = provider_name("https://" + domain + "/").casefold()
+        if not key:
+            continue
         prior, prior_ok, prior_reason = by_provider.get(key, ([], False, None))
         by_provider[key] = (prior + forms, prior_ok or ok,
                             "USER_ACTION_REQUIRED" if "USER_ACTION_REQUIRED" in (reason, prior_reason) else reason)
@@ -161,8 +166,8 @@ async def discover_forms(job, inspector):
         forms, ok, reason = found
         verified_sources = sorted({form["source"] for form in forms
             if form.get("kind") in EVALUATION_FORMS and form.get("verification_status") == "PUBLIC_PURPOSE_VERIFIED"
-            and not form.get("requires_intervention") and identity(form.get("source", ""))
-            and provider_name(form["source"]) == row["provider"] and _safe_source(form["source"])})
+            and not form.get("requires_intervention")
+            and provider_name(form.get("source", "")) == row["provider"] and _safe_source(form["source"])})
         row.update(
             consultation_sources=verified_sources,
             requirements=list(requirements(row["provider"], forms, job.get("objective") or {}, dates))[:40],

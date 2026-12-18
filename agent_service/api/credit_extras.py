@@ -11,7 +11,7 @@ from ..agents.credit.affordability import estimate
 
 
 class Followup(BaseModel):
-    provider: Literal["BCP","Interbank","BBVA","Scotiabank","Mibanco","Caja Arequipa","Prestamype","Merite","Solventa","Wandoo"]
+    provider: str = Field(min_length=1, max_length=160, pattern=r"^[^\x00-\x1f\x7f]+$")
     status: Literal["NOT_VERIFIED","USER_REPORTED_WAITING_EMAIL","USER_REPORTED_OFFER","USER_REPORTED_NO_OFFER","USER_REPORTED_MORE_DATA"]
     consent: Literal[True]
 
@@ -78,9 +78,8 @@ def router(db,current,origin):
 
     @routes.get("/followup/channels")
     def channels(profile=Depends(current)):
-        return [{"provider":"BCP","status":"USER_ACTION_REQUIRED",
-                 "officialGuide":"https://www.viabcp.com/ayuda-bcp/prestamos/como-se-si-tengo-un-prestamo-pre-aprobado-en-bcp",
-                 "message":"Consulta directamente en el canal oficial; Sarela aún no lo automatiza."}]
+        # Legacy endpoint: current channels are discovered per job, never seeded.
+        return []
 
     @routes.get("/followup")
     def followups(profile=Depends(current)):

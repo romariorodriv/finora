@@ -13,7 +13,9 @@ import re
 
 from .application import host
 from .application_executor import Connector, ALLOWED_FIELDS
-from .directory import identity
+from .sources import provider_key
+from ...core.guardrails import target
+from ...core.institution_domains import same_public_site
 
 
 @dataclass(frozen=True)
@@ -53,19 +55,25 @@ def _recent(value):
         return False
 
 
-def _item_results(job, provider):
+def _item_results(job, provider, channel=None):
+    key = provider_key(channel.product_source) if channel else provider
     return [item for item in (job.get("result") or {}).get("results", [])
-            if (known := identity(item.get("url", ""))) and known["name"] == provider]
+            if key and provider_key(item.get("url", "")) == key
+            and (channel is None or (item.get("public_screening") or {}).get("product_source") == channel.product_source)]
 
 
 def _valid_channel(provider, channel):
+    # Explicit operator-reviewed exact URLs are the trust boundary, not the
+    # discovery model or a static directory. A common site is only a sanity check.
     c = channel.connector
-    known = identity(channel.product_source)
-    return (known and known["name"] == provider and known["product"] == channel.product_source
+    try:
+        target(channel.product_source)
+    except ValueError:
+        return False
+    return (bool(provider_key(channel.product_source))
             and c.provider == provider and c.action in {"CONSULT", "APPLY"}
             and c.fields <= ALLOWED_FIELDS
-            and (host(channel.privacy_url) == host(channel.product_source)
-                 or (channel.web_page and (privacy := identity(channel.privacy_url)) and privacy["name"] == provider))
+            and same_public_site(host(channel.privacy_url), host(channel.product_source))
             and re.fullmatch(r"[a-zA-Z0-9._-]{1,80}", channel.revision))
 
 
@@ -99,7 +107,7 @@ def eligible(job, registry=None):
     for provider, channel in registry.items():
         if not _valid_channel(provider, channel):
             continue
-        items = _item_results(job, provider)
+        items = _item_results(job, provider, channel)
         if any((item.get("public_screening") or {}).get("status") == "INCOMPATIBLE_OBJECTIVE" for item in items):
             continue
         if any(item.get("status") != "ERROR" and _recent(item.get("observed_at"))
@@ -113,17 +121,23 @@ def eligible(job, registry=None):
 
 def enrich(job, plan, registry=None):
     """Public display states; neither a form nor a compatible amount is approval."""
-    ready = eligible(job, {} if registry is None else registry)
+    reviewed = {} if registry is None else registry
+    ready = eligible(job, reviewed)
     scopes = []
     for row in plan.get("entities", []):
-        provider = row["provider"]
-        items = _item_results(job, provider)
+        public_key = row["provider"]
+        # A configured label can be displayed only for its one reviewed site.
+        matches = [(name, channel) for name, channel in reviewed.items()
+                   if _valid_channel(name, channel) and provider_key(channel.product_source) == public_key]
+        provider, channel = matches[0] if len(matches) == 1 else (public_key, None)
+        items = _item_results(job, provider, channel) if channel else _item_results(job, public_key)
+        if channel:
+            row["provider"] = provider
         screens = [(item.get("public_screening") or {}).get("status") for item in items]
         blocked = row.get("status") == "USER_ACTION_REQUIRED" or any(
             form.get("requires_intervention") for form in row.get("forms", [])
             if form.get("kind") in {"CREDIT_APPLICATION", "CREDIT_PREQUALIFICATION", "CREDIT_EVALUATION"})
-        known = identity(items[0]["url"]) if items else None
-        row["official_product"] = known["product"] if known else None
+        row["official_product"] = channel.product_source if channel else None
         if "INCOMPATIBLE_OBJECTIVE" in screens:
             state, message = "NOT_COMPATIBLE", "El producto publicado no coincide con tu objetivo."
         elif provider in ready:
@@ -138,9 +152,9 @@ def enrich(job, plan, registry=None):
             state, message = "CHANNEL_UNAVAILABLE", "No se pudo confirmar un canal de evaluación."
         elif any(form.get("verification_status") == "PUBLIC_PURPOSE_VERIFIED"
                  and form.get("kind") in {"CREDIT_PREQUALIFICATION", "CREDIT_EVALUATION", "CREDIT_APPLICATION"}
-                 and not form.get("requires_intervention") and identity(form.get("source", ""))
-                 and identity(form["source"])["name"] == provider for form in row.get("forms", [])):
-            state, message = "FORM_DISCOVERED", "Encontré un formulario de crédito y sus requisitos. Falta validar el envío automatizado; puedes abrir el formulario oficial."
+                 and not form.get("requires_intervention") and provider_key(form.get("source", "")) == public_key
+                 for form in row.get("forms", [])):
+            state, message = "FORM_DISCOVERED", "Encontré un formulario público de crédito. Verifica la identidad del sitio antes de compartir datos; el envío automatizado no está validado."
         elif "COMPATIBLE_OBJECTIVE" not in screens:
             state, message = "OBJECTIVE_UNVERIFIED", "Falta verificar el producto, monto o plazo."
         else:

@@ -17,7 +17,7 @@ import re
 from .application_executor import Connector, Receipt
 from .autonomous_browser import FIELDS, BLOCKED
 from .classification import form_kind, normalize
-from .directory import identity
+from ...core.institution_domains import same_public_site
 from ...core.guardrails import target, public_addresses, PinnedHTTPS, fetch_public
 
 CONSULT_FIELDS = frozenset({"document_type", "dni", "email", "phone", "name", "income"})
@@ -52,9 +52,12 @@ class WebPolicy:
     responses: dict
 
     def __post_init__(self):
+        # Exact configured destinations, never discovered/model-selected ones.
+        target(self.product_source)
+        product_host = urlsplit(self.product_source).hostname
         for url in (self.product_source, self.privacy_url, self.page, self.endpoint):
-            if not (known := identity(endpoint_url(url))) or known["name"] != self.provider:
-                raise ValueError("Unverified institution")
+            if not same_public_site(urlsplit(endpoint_url(url)).hostname, product_host):
+                raise ValueError("Outside reviewed public site")
         target(self.page)
         if (not self.allowed_fields or not self.allowed_fields <= CONSULT_FIELDS
                 or not re.fullmatch(r"[a-zA-Z0-9._-]{1,40}", self.revision)

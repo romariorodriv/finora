@@ -16,7 +16,7 @@ from .jobs import JobError, job, parse_id
 from ..agents.credit.application_executor import Receipt, STATUSES
 from ..agents.credit.reviewed_flow import REVIEWED_CHANNELS, consent_scope, enrich, _recent
 from ..agents.credit.web_consultation import PreflightBlocked, policies_from_env, reviewed_channel
-from ..agents.credit.directory import identity
+from ..agents.credit.sources import provider_key
 
 
 class Approval(BaseModel):
@@ -82,7 +82,8 @@ class ApplicationAttempts:
                 continue
             forms = [form for item in (source.get("result") or {}).get("results", [])
                      if _recent(item.get("observed_at")) and item.get("status") != "ERROR"
-                     and (known := identity(item.get("url", ""))) and known["name"] == policy.provider
+                     and provider_key(item.get("url", "")) == provider_key(policy.product_source)
+                     and (item.get("public_screening") or {}).get("product_source") == policy.product_source
                      and item.get("navigation", {}).get("stop_reason") != "USER_ACTION_REQUIRED"
                      for form in item.get("observed_forms", [])
                      if form.get("source") == policy.page

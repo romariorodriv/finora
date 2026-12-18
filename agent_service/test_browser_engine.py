@@ -264,14 +264,14 @@ class BrowserEngineTests(unittest.IsolatedAsyncioTestCase):
             await engine.close()
 
     async def test_credit_entry_discovers_owned_portal_and_blocks_side_effects(self):
-        start = "https://www.cajaarequipa.pe/personas/creditos/"
-        portal = "https://productos.cajaarequipa.pe/precalifica"
+        start = "https://www.nueva-financiera.pe/personas/creditos/"
+        portal = "https://productos.nueva-financiera.pe/precalifica"
         served = []
         def transport(url, origin, method, ip, **_kwargs):
             served.append((url, method))
             if url == start:
                 markup = """<h1>Créditos</h1>
-                  <button type="button" onclick="fetch('/write',{method:'POST'}).catch(()=>{}); location.href='https://productos.cajaarequipa.pe/precalifica'">Consulta tu crédito preaprobado</button>"""
+                  <button type="button" onclick="fetch('/write',{method:'POST'}).catch(()=>{}); location.href='https://productos.nueva-financiera.pe/precalifica'">Consulta tu crédito preaprobado</button>"""
             else:
                 markup = """<h1>Crédito preaprobado</h1><form method="post" action="/consulta">
                     <label>Tipo de documento<select required><option>DNI</option></select></label>
@@ -288,7 +288,7 @@ class BrowserEngineTests(unittest.IsolatedAsyncioTestCase):
                 return choice("expand_public_section", {"element_id": control["id"]}, 1)
             if data.get("action_status") == "PUBLIC_ENTRY_OBSERVED":
                 link, = data["links"]
-                self.assertEqual(link["host"], "productos.cajaarequipa.pe")
+                self.assertEqual(link["host"], "productos.nueva-financiera.pe")
                 return choice("follow_public_link", {"index": link["index"]}, 2)
             self.assertEqual(len(data["forms"][0]["fields"]), 4)
             return {}

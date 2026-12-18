@@ -1,4 +1,4 @@
-"""Public market discovery driven by search, with directory fallback."""
+"""Public market discovery driven by live search and previously observed public facts."""
 import asyncio
 from collections import Counter
 from copy import deepcopy
@@ -10,7 +10,7 @@ from time import monotonic
 from . import catalog
 from .classification import summarize, candidates, EVALUATION_FORMS, FORM_TYPES
 from .comparison import summarize_amounts, compare, range_evidence
-from .directory import identity, ENTITIES
+from .sources import observed_product, provider_key
 from .evidence import extract_evidence
 from .eligibility import annotate
 from .market import plan_candidates, research_market
@@ -23,19 +23,6 @@ from ...tools.browser import redact, shared_browser
 logger = logging.getLogger(__name__)
 _discovery_lock = asyncio.Lock()
 TRANSIENT_BROWSER_ERRORS = {"BROWSER_LAUNCH_FAILED", "BROWSER_SANDBOX_FAILED"}
-
-BANKS = {
-    "Prestamype": "https://www.prestamype.com/prestamos",
-    "Merite": "https://merite.pe/",
-    "Solventa": "https://solventa.pe/",
-    "Scotiabank": (
-        "https://public.scotiabank.com.pe/doctypes/public/draft/"
-        "cad392e8-d469-4663-9e62-b031214e69a5/"
-        "78ed274c-95d5-4262-82dd-3a963596a740"
-    ),
-    "Wandoo": "https://wandoo.pe/",
-}
-
 
 async def inspect(url, objective, *, engine=None):
     from .autonomous_browser import describe
@@ -65,7 +52,8 @@ async def inspect(url, objective, *, engine=None):
     }
     if not scan.pages:
         return result
-    result.update(status="CHANNEL_REVIEW_REQUIRED", observed_at=datetime.now(timezone.utc).isoformat())
+    result.update(status="CHANNEL_REVIEW_REQUIRED", observed_at=datetime.now(timezone.utc).isoformat(),
+                  observed_products=[])
     for page in scan.pages:
         result["observed_forms"].extend(describe([
             {**form, "requires_intervention": page["requires_intervention"]} for form in page["forms"]
@@ -74,6 +62,9 @@ async def inspect(url, objective, *, engine=None):
             result["fields"].extend(form["fields"])
         for document in page["documents"]:
             result["public_evidence"].extend(extract_evidence(document["text"], document["source"]))
+            if observed_product(document, result["observed_forms"]):
+                if document["source"] not in result["observed_products"]:
+                    result["observed_products"].append(document["source"])
     result["public_evidence"] = list({
         (row["kind"], row["text"], row["source"]): row for row in result["public_evidence"]
     }.values())[:20]
@@ -152,7 +143,7 @@ async def _run_discovery(progress, objective, usage, research=None):
 
     def observe():
         plan.observe(
-            product_domains=len({target(row["url"])[0].removeprefix("www.") for row in visited
+            product_domains=len({provider_key(row["url"]) for row in visited
                                  if any(value["kind"] == "amount" for value in row["public_evidence"])}),
             credit_channels=len({form["source"] for row in visited for form in row["observed_forms"]
                                  if form["kind"] in EVALUATION_FORMS}),
@@ -174,12 +165,12 @@ async def _run_discovery(progress, objective, usage, research=None):
     def snapshot():
         available = [item for item in results if not item.get("memory_reused") or fresh_public_item(item)]
         for item in available:
-            item["directory"] = identity(item["url"])
-            if item["directory"]:
-                item["bank"] = item["directory"]["name"]
+            # Stable public DNS identity, never a guessed legal entity name.
+            item.pop("directory", None)
+            item["bank"] = provider_key(item["url"]) or item["bank"]
         reports = [item["navigation"] for item in visited]
         result = compare({
-            "research_plan": {**plan.snapshot(), "mode": "OPEN_MARKET", "directory_fallback": bool(fallback_reason),
+            "research_plan": {**plan.snapshot(), "mode": "OPEN_MARKET", "directory_fallback": False,
                               "fallback_reason": fallback_reason, "candidate_rejections": rejections},
             "research_usage": usage.snapshot(),
             "memory_metrics": {
@@ -331,10 +322,11 @@ async def _run_discovery(progress, objective, usage, research=None):
             entries, rejections = plan_candidates(leads, objective)
         if not entries:
             fallback_reason = "NO_ELIGIBLE_REFERENCES" if leads else market.get("stop_reason", "NO_REFERENCES")
-            stop_reason = "DIRECTORY_FALLBACK"
-            entries = list(dict.fromkeys(list(ENTITIES.values()) + list(BANKS.items())))
-        if research and objective.get("purpose"):
-            entries.extend(related_public_sources(context, objective["purpose"], entries))
+            stop_reason = "NO_DISCOVERED_SOURCES"
+        if research:
+            entries.extend(related_public_sources(context, objective.get("purpose", "general"), entries))
+            if entries and stop_reason == "NO_DISCOVERED_SOURCES":
+                stop_reason = "MEMORY_SOURCES"
         considered = {url for _, url in entries}
         if monotonic() < deadline:
             if research:
@@ -344,7 +336,7 @@ async def _run_discovery(progress, objective, usage, research=None):
                     # A cached amount alone cannot answer a term-specific comparison.
                     if objective.get("term_months") and item:
                         kinds = {e["kind"] for e in item["public_evidence"]}
-                        if not {"term", "rate", "requirement"}.issubset(kinds):
+                        if not {"amount", "term"}.issubset(kinds) or not item.get("observed_products"):
                             continue
                     if item and fresh_public_item(item) and len(results) < 2:
                         results.append(deepcopy(item))
@@ -364,9 +356,9 @@ async def _run_discovery(progress, objective, usage, research=None):
         queue = list(batch)
         while queue and plan.gaps:
             primary = queue.pop(0)
-            host = target(primary[1])[0].removeprefix("www.")
+            host = provider_key(primary[1])
             partner = next((index for index, (_, url) in enumerate(queue)
-                            if target(url)[0].removeprefix("www.") != host), None)
+                            if provider_key(url) != host), None)
             wave = [primary] if partner is None else [primary, queue.pop(partner)]
             tasks = []
             for bank, url in wave:
@@ -395,12 +387,12 @@ async def _run_discovery(progress, objective, usage, research=None):
                     break
                 plan.enter("prioritize_products")
                 alternatives, rejections = plan_candidates(leads, objective)
-                counts = Counter(target(item["url"])[0].removeprefix("www.") for item in visited)
+                counts = Counter(provider_key(item["url"]) for item in visited)
                 new_entries = []
                 for bank, url in alternatives:
-                    if url not in considered and counts[bank] < 3:
+                    if url not in considered and counts[provider_key(url)] < 3:
                         new_entries.append((bank, url))
-                        counts[bank] += 1
+                        counts[provider_key(url)] += 1
                 considered.update(url for _, url in new_entries)
                 batch = new_entries[:limit - len(visited)]
                 pending.extend(batch)
@@ -422,6 +414,7 @@ async def _run_discovery(progress, objective, usage, research=None):
                       item["navigation"]["stop_reason"] == "USER_ACTION_REQUIRED" for item in visited) else
                   "SERVICE_UNAVAILABLE" if visited and all(item["navigation"]["stop_reason"] in TRANSIENT_BROWSER_ERRORS
                                                            for item in visited) else
+                  "INSUFFICIENT_SOURCES" if not visited else
                   "NAVIGATION_DEGRADED" if not any(item["status"] != "ERROR" for item in visited) else
                   "INSUFFICIENT_SOURCES" if not has_evidence else
                   "PARTIAL" if plan.gaps or any(item["status"] == "ERROR" or item["navigation"].get("errors")
@@ -448,17 +441,17 @@ def evidence_found(item):
 
 def related_public_sources(context, purpose, entries):
     known = {url for _, url in entries}
-    by_host = Counter(target(url)[0].removeprefix("www.") for url in known)
+    by_host = Counter(provider_key(url) for url in known)
     related = []
     for entry in context.get("publicKnowledge", [])[:6]:
-        if entry.get("topic") != purpose:
+        if entry.get("kind") != "PRODUCT_TERMS" or entry.get("topic") not in {purpose, "general"}:
             continue
         try:
             url = public_citation(entry.get("sourceUrl"))
         except ValueError:
             continue
-        host = target(url)[0].removeprefix("www.")
-        if url not in known and by_host[host] < 3:
+        host = provider_key(url)
+        if host and url not in known and by_host[host] < 3:
             related.append((host, url))
             known.add(url)
             by_host[host] += 1

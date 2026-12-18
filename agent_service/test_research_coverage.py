@@ -80,7 +80,7 @@ class CoverageTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(finished.status, "FINISHED")
         self.assertEqual(finished.telemetry["tokens"], 14)
 
-    async def test_directory_reason_and_partial_evidence_are_published(self):
+    async def test_no_hardcoded_fallback_when_search_returns_no_safe_sources(self):
         rejected = [{"url": f"https://provider{i}.example/credit?signature=x", "host": f"provider{i}.example"}
                     for i in range(7)]
         market = AsyncMock(side_effect=[
@@ -88,14 +88,7 @@ class CoverageTests(unittest.IsolatedAsyncioTestCase):
             {"leads": [], "search_requests": 1, "stop_reason": "SATURATION"},
         ])
 
-        async def scan(url, objective):
-            has_evidence = "viabcp.com" in url
-            return {"url": url, "bank": "fixture", "status": "CHANNEL_REVIEW_REQUIRED" if has_evidence else "ERROR",
-                    "observed_forms": [], "public_evidence": [
-                        {"kind": "amount", "text": "Desde S/ 500 hasta S/ 3,000", "source": url}
-                    ] if has_evidence else [], "navigation": {"pages_inspected": int(has_evidence),
-                    "domains_visited": int(has_evidence), "errors": [] if has_evidence else ["HTTP_FORBIDDEN"],
-                    "stop_reason": "FINISHED" if has_evidence else "HTTP_FORBIDDEN"}}
+        scan = AsyncMock(side_effect=AssertionError("No fixed fallback may be navigated"))
 
         with patch("agent_service.agents.credit.discovery.research_market", market), \
              patch("agent_service.agents.credit.discovery.inspect", scan), \
@@ -110,5 +103,7 @@ class CoverageTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["research_plan"]["fallback_reason"], "NO_ELIGIBLE_REFERENCES")
         self.assertEqual(result["research_plan"]["candidate_rejections"], {"UNSUPPORTED_QUERY": 7})
         self.assertTrue(all(not row["url"] for row in result["market_leads"]))
-        self.assertIn(1, progress)
-        self.assertEqual(result["completion"], "PARTIAL")
+        scan.assert_not_awaited()
+        self.assertIn(0, progress)
+        self.assertEqual(result["completion"], "INSUFFICIENT_SOURCES")
+        self.assertFalse(result["research_plan"]["directory_fallback"])

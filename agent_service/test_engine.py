@@ -125,7 +125,13 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         compare({"results":[item]},4000,None)
         self.assertIsNone(range_evidence(item,4000))
 
-    async def test_directory_exact_domain(self):
-        from .agents.credit.directory import identity
-        self.assertEqual(identity("https://www.viabcp.com/creditos")["name"],"BCP")
-        self.assertIsNone(identity("https://viabcp.com.fake.example"))
+    async def test_dynamic_site_keys_and_public_suffix_boundaries(self):
+        from .agents.credit.sources import provider_key
+        from .core.institution_domains import same_public_site
+        self.assertEqual(provider_key("https://www.new-finance.pe/creditos"), "new-finance.pe")
+        self.assertTrue(same_public_site("www.new-finance.pe", "credit.new-finance.pe"))
+        self.assertFalse(same_public_site("a.github.io", "b.github.io"))
+        self.assertFalse(same_public_site("one.com.pe", "two.com.pe"))
+        self.assertFalse(same_public_site("new-finance.pe", "new-finance.pe.evil.example"))
+        self.assertFalse(same_public_site("foo.co.uk", "bar.co.uk"))
+        self.assertFalse(same_public_site("co.uk", "www.co.uk"))

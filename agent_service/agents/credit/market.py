@@ -10,7 +10,7 @@ from ...tools.web_search import search
 from ...core.budget import market_seconds, search_budget
 from ...core.guardrails import public_citation
 from ...core.research import ResearchPersistenceError, current_budget
-from .directory import identity
+from .sources import source_kind, provider_key
 
 logger = logging.getLogger(__name__)
 
@@ -33,29 +33,21 @@ def plan_candidates(leads, objective):
             rejected[reason] += 1
             lead["destination_status"] = reason
             continue
-        host = normalized_host(url)
+        host = provider_key(url)
+        if not host:
+            rejected["DESTINATION_REJECTED"] += 1
+            continue
         path = urlsplit(url).path.lower()
         title = str(lead.get("title", ""))
         context = " ".join((path, title, str(lead.get("excerpt", ""))))
-        if host == "gob.pe" or host.endswith(".gob.pe"):
-            kind = "PUBLIC_INFORMATION"
-        elif re.search(r"comparador|compare (?:rates|loans)|/comparar", path + " " + title, re.I):
-            kind = "COMPARATOR"
-        elif re.search(r"/blog(?:/|$)|/noticias(?:/|$)|/gu[ií]as?(?:/|$)", path):
-            kind = "EDITORIAL"
-        elif identity(url):
-            kind = "DIRECTORY_ENTITY"
-        elif re.search(r"cr[eé]dit|pr[eé]stam|financiam|tarjet", path, re.I):
-            kind = "CREDIT_PRODUCT_CANDIDATE"
-        else:
-            kind = "OTHER"
+        kind = source_kind(url, title)
         lead.update(url=url, host=host, source_kind=kind)
         if kind in {"COMPARATOR", "EDITORIAL", "PUBLIC_INFORMATION"}:
             rejected[kind] += 1
             continue
         score = 4 * bool(re.search(topic, path + " " + title, re.I)) + 2 * bool(re.search(topic, context, re.I))
         lead["product_relevance"] = "RELATED" if score else "UNDETERMINED"
-        if kind in {"DIRECTORY_ENTITY", "CREDIT_PRODUCT_CANDIDATE"}:
+        if kind == "CREDIT_PRODUCT_CANDIDATE":
             score += 1
         previous = ranked.get(url)
         if previous is None or score > previous[0]:
