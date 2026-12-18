@@ -30,27 +30,8 @@ services:
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:4200}
       TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:?Set encryption key}
       SARELA_INSECURE_LOCAL_COOKIES: "1"
-      SARELA_TASK_WORKER_KEY: ${SARELA_TASK_WORKER_KEY:?Set worker key}
-      SARELA_AGENT_INTERNAL_KEY: ${SARELA_AGENT_INTERNAL_KEY:?Set internal key}
-      SARELA_AGENT_URL: http://127.0.0.1:8001
     depends_on:
       postgres:
         condition: service_healthy
-  agent:
-    build:
-      context: .
-      dockerfile: agent_service/Dockerfile
-    network_mode: "service:app"
-    depends_on:
-      - app
-    environment:
-      SARELA_TASK_BACKEND_URL: http://127.0.0.1:8080
-      SARELA_TASK_WORKER_KEY: ${SARELA_TASK_WORKER_KEY:?Set worker key}
-      SARELA_AGENT_INTERNAL_KEY: ${SARELA_AGENT_INTERNAL_KEY:?Set internal key}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      SARELA_CREDIT_MODEL: ${SARELA_CREDIT_MODEL:-gpt-4.1-mini}
-    command: ["uvicorn", "agent_service.main:app", "--host", "127.0.0.1", "--port", "8001", "--no-access-log"]
-    init: true
-    shm_size: 256mb
 volumes:
   finora_data:

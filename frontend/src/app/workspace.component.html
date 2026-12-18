@@ -36,9 +36,9 @@
       </article>
     </section>
     <section *ngIf="creditOpened" [hidden]="view!=='credit'" class="view credit-product">
-      <app-credit-agent [selectedTask]="selectedTask" />
+      <app-credit-agent />
     </section>
-    <app-credit-history *ngIf="view==='activity'" (openTask)="showCredit($event)" />
+    <section *ngIf="view==='activity'" class="view"><section class="panel"><h2>Mis trabajos</h2><p>Todavía no hay trabajos en el nuevo agente.</p></section></section>
     <section *ngIf="view === 'dashboard' && otherProductsEnabled && !waitingForImport()" class="view dashboard-view finora-home sarela-home-v4">
       <ng-container>
       <h2>Mis finanzas · {{monthLabel()}}</h2>
@@ -250,7 +250,7 @@
       </div>
     </section>
 
- <section *ngIf="view === 'privacy'" class="view"><section class="panel privacy-actions"><h2>Tus datos</h2><app-applications source=""/><p>Puedes eliminar definitivamente tu cuenta y tus datos según nuestra política de conservación.</p><button class="ghost" type="button" (click)="disconnectGmail()">Revocar permisos de integración anteriores</button><button class="ghost danger" (click)="requestDataDeletion()" [disabled]="deletingAccount">{{ deletingAccount ? 'Eliminando cuenta…' : 'Eliminar mi cuenta y mis datos' }}</button><p role="status" *ngIf="deletionMessage">{{deletionMessage}}</p><a href="/eliminar-datos.html" target="_blank" rel="noopener">Cómo se tramita la eliminación</a></section></section>
+ <section *ngIf="view === 'privacy'" class="view"><section class="panel privacy-actions"><h2>Tus datos</h2><p>Puedes eliminar definitivamente tu cuenta y tus datos según nuestra política de conservación.</p><button class="ghost" type="button" (click)="disconnectGmail()">Revocar permisos de integración anteriores</button><button class="ghost danger" (click)="requestDataDeletion()" [disabled]="deletingAccount">{{ deletingAccount ? 'Eliminando cuenta…' : 'Eliminar mi cuenta y mis datos' }}</button><p role="status" *ngIf="deletionMessage">{{deletionMessage}}</p><a href="/eliminar-datos.html" target="_blank" rel="noopener">Cómo se tramita la eliminación</a></section></section>
  <section *ngIf="view==='activity' && gmailEnabled" class="view"><button class="ghost" (click)="go('import')">Importación Gmail · {{gmail?.connected ? importStatusLabel() : 'Gmail sin conectar'}}</button></section>
  
     <section *ngIf="view === 'feedback'" class="view feedback-view">

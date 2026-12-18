@@ -1,26 +1,28 @@
-# Sarela
+# Sarela — base para reconstruir Credit
 
-Plataforma de agentes financieros especializados. El producto activo es Sarela Credit: objetivo estructurado, investigación y seguimiento de trabajos.
+Esta rama experimental conserva Angular, autenticación Google, sesión, cuenta,
+privacidad y feedback. Retira el motor anterior de crédito, incluida la cola,
+memoria, investigación, ejecutores y su historial. Credit está deshabilitado
+hasta reconstruirlo y probarlo paso a paso. No se ha desplegado esta rama.
 
-## Repositorio
-- `frontend/`: Angular, dashboard, movimientos, Gmail, administración, landing/SEO y espacio de agentes.
-- `agent_service/api/`: API pública FastAPI, autenticación Google, permisos y cola persistente.
-- `agent_service/`: FastAPI, motor compartido y especialista Credit.
-- `backend/sql/`: migraciones y verificaciones de esquema. No eliminar aunque sean antiguas.
-- `docs/`: documentación técnica vigente.
+## Estructura
+- `frontend/`: interfaz Angular existente.
+- [`agent_service/credit/`](agent_service/credit/README.md): pruebas del agente Credit por consola.
+- `agent_service/api/`: única API Python (FastAPI), acceso y privacidad.
+- `backend/sql/`: esquema existente y limpieza manual del agente retirado.
+
+No hay worker de IA, memoria ni tablas nuevas. El navegador de diagnóstico
+solo se ejecuta manualmente y separado de la API. El descubrimiento
+de páginas con OpenAI se prueba por consola, separado de la aplicación. Usamos una
+sola base PostgreSQL. Se mantienen las tablas ajenas a Credit y sus permisos de
+privacidad; sus funciones financieras antiguas no se reactivan.
 
 ## Desarrollo
-Node 20/22 compatible con Angular 19, Python 3.10+ y Chromium de Playwright. Configurar variables privadas; ver ejemplos y [operación](docs/OPERACION.md).
-```bash
-python -m pip install -r agent_service/requirements.txt -r agent_service/api/requirements.txt
-# Configurar PostgreSQL y variables según agent_service/api/README.md
-python -m uvicorn agent_service.api.main:create_app --factory --host 127.0.0.1 --port 8080 --no-access-log
-```
-En otra terminal, desde la raíz:
+Node 20/22, Python 3.11 y PostgreSQL existente con esquema compatible.
+Configurar variables privadas según [.env.example](.env.example).
 ```bash
 python -m pip install -r agent_service/requirements.txt
-python -m playwright install chromium
-python -m uvicorn agent_service.main:app --host 127.0.0.1 --port 8001
+python -m uvicorn agent_service.api.main:create_app --factory --host 127.0.0.1 --port 8080 --no-access-log
 ```
 En otra terminal:
 ```bash
@@ -28,25 +30,89 @@ cd frontend
 npm ci
 npm start
 ```
-Frontend localhost:4200; FastAPI localhost:8080/api/v1; FastAPI privado localhost:8001.
-El esquema PostgreSQL debe existir antes de iniciar la API. Las migraciones históricas se conservan en backend/sql.
 
-## Validación
-Desde la raíz: `python -m unittest agent_service.test_workflow agent_service.test_engine`; API: `python -m unittest agent_service.api.test_api agent_service.api.test_queue agent_service.api.test_applications`; en frontend: `npm run build`, `npm test -- --watch=false --browsers=ChromeHeadless` y scripts qa definidos en package.json.
-## Documentación
-- [Arquitectura](docs/ARQUITECTURA.md)
+## Pruebas
+```bash
+python -m unittest discover -t . -s agent_service -v
+cd frontend
+npm run build
+npm test -- --watch=false --browsers=ChromeHeadless
+```
+CI utiliza PostgreSQL desechable para comprobar la eliminación; nunca la base
+de producción.
+
+## Siguiente etapa
+Primero validar descubrimiento de páginas citadas, sin navegación:
+```bash
+python -m agent_service.credit.search 3000 12
+```
+Si `OPENAI_API_KEY` no existe en el entorno, se pide sin mostrarla. El modelo
+predeterminado es `gpt-6-luna`; `SARELA_SEARCH_MODEL` permite cambiarlo si la
+cuenta tiene acceso a otro modelo compatible con Responses y web_search.
+Una solicitud al proveedor, hasta dos llamadas a herramientas integradas y
+1200 tokens de salida, sin reintentos. El consumo real de entrada y búsqueda
+depende del proveedor. Las métricas no equivalen al coste facturado; si el
+proveedor no devuelve una métrica, queda nula. Los enlaces citados no están
+verificados ni prueban que exista un crédito para el objetivo.
+
+### Prueba manual de navegación (sin OpenAI)
+
+```bash
+python -m playwright install chromium
+python -m agent_service.credit.browser https://example.com/
+```
+
+Indicar una o varias URLs HTTPS públicas previamente seleccionadas por el
+operador; máximo seis por ejecución. El proceso abre Chromium con sandbox,
+un contexto nuevo por página, y registra estado HTTP, enlaces, texto y campos
+visibles sin rellenar valores ni pulsar botones. Se permiten recursos públicos
+GET/HEAD (incluidos scripts, CSS y lecturas dinámicas); se bloquean otros
+métodos, WebSockets y service workers. El límite de 120 solicitudes es para
+las solicitudes observadas por el interceptor, no una garantía de egress.
+No se interpreta un 403, PDF o timeout como una página leída.
+
+**Solo diagnóstico local con URLs de confianza.** La comprobación DNS y el
+interceptor no son una frontera contra redirecciones, DNS rebinding o otros
+canales del navegador. No ejecutar con URLs arbitrarias de usuarios ni en el
+backend de producción: antes de integrar o probar en AWS, usar un entorno de
+navegación aislado sin acceso a la red privada, metadata ni secretos. Si el
+sandbox no está disponible, no se desactiva. No procesa el interior de iframes,
+no navega enlaces y no clasifica formularios todavía.
+
+### Prueba de decisión y navegación limitada (consume OpenAI)
+
+```bash
+python -m unittest agent_service.credit.tests.test_flow -v
+python -m agent_service.credit.flow https://example.com/ 3000 12
+```
+
+La primera instrucción usa respuestas simuladas, sin consumir créditos. La
+segunda parte de una URL inicial pública revisada por el operador. El modelo
+recibe una observación compacta, no HTML bruto, y devuelve una acción JSON con
+identificadores de enlaces/campos observados. Python verifica la acción y sigue
+solo enlaces HTTPS de la misma familia de hostname: si el sitio inicial es
+`www.example.com`, permite `example.com` y sus subdominios; si no tiene
+`www`, se limita al hostname inicial y sus subdominios. Esto no es una
+verificación de identidad ni un control de egress. Un redirect fuera de alcance
+detiene la interpretación, no impide que Chromium haya realizado la petición.
+
+Máximo tres páginas (dos enlaces adicionales) y una llamada sin herramientas
+a OpenAI por página legible; cero llamadas ante error de acceso. El modelo
+predeterminado es `gpt-6-luna` (configurable con `SARELA_DECISION_MODEL`).
+La salida registra las acciones, tokens del proveedor, campos seleccionados
+y el estado de finalización. Un campo sin atributo HTML required no implica
+que sea opcional. No se aprueban préstamos, se solicitan datos personales ni
+se aceptan consentimientos. Los candidatos encontrados aún necesitan verificar
+su identidad, requisitos y permiso de ejecución. Sin memoria persistente.
+Sigue siendo una prueba local con URL de confianza; no publicar como endpoint.
+
+Siguiente: validar la decisión real; después identificar datos faltantes y
+diseñar una consulta expresamente autorizada.
+No introducir colas, memoria ni persistencia nueva hasta justificar su necesidad.
+
+- [Operación y limpieza de Credit](docs/OPERACION.md)
 - [API](docs/API.md)
-- [Agentes](docs/AGENTES.md)
-- [Operación y despliegue](docs/OPERACION.md)
-- [Seguridad, Gmail y administración](docs/SEGURIDAD.md)
+- [Arquitectura](docs/ARQUITECTURA.md)
+- [Seguridad](docs/SEGURIDAD.md)
 
-La documentación describe el código, no certifica el estado de producción. El piloto de crédito no verifica elegibilidad ni ofertas personalizadas.
-
-- [Ruta de aprendizaje](docs/APRENDIZAJE.md)
-- [Marcha blanca](docs/MARCHA_BLANCA.md)
-
-## Dirección del producto
-
-El usuario abre Sarela Credit, indica monto, plazo y destino; la interfaz crea una tarea directamente con `POST /api/v1/agents/credit/jobs`. Mis trabajos recupera las tareas del usuario desde `GET /api/v1/agents/tasks`. No hay chat ni orquestador conversacional.
-
-El motor de investigación, navegación pública, cola durable, controles de consentimiento y seguimiento se conservan. Las postulaciones reales y la recuperación automatizada de respuestas aún no están habilitadas. La simulación local es exclusivamente de QA. Las migraciones históricas se conservan; esta revisión no elimina datos en producción. Los módulos anteriores de finanzas/Gmail quedan fuera de la navegación de este producto.
+La versión previa permanece en Git: commit `49137760fe413bcee870da49760a18bef03d94e7`.

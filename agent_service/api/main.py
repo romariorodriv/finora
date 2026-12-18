@@ -1,11 +1,7 @@
-"""Candidate public API. Not yet a replacement for all Spring routes.
-
-Run via uvicorn agent_service.api.main:create_app --factory on a private test port.
-"""
+"""Public API: accounts, Google login and account privacy."""
 from contextlib import asynccontextmanager
-from uuid import UUID
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
@@ -13,14 +9,8 @@ from pydantic import BaseModel, Field
 from .accounts import AccountError, Accounts
 from .config import Settings
 from .database import Database
-from .history import History, Status
 from .security import Google
-from .jobs import CreditJobs, JobError, Objective
-from .applications import ApplicationAttempts, Approval
-from .worker_routes import router as worker_router
-from .credit_extras import router as credit_extras_router
-from .privacy import router as privacy_router
-from .legacy_preferences import router as legacy_router
+from .privacy import PrivacyError, router as privacy_router
 from fastapi.exceptions import RequestValidationError
 
 
@@ -28,33 +18,22 @@ class LinkRequest(BaseModel):
     password: str = Field(max_length=256)
 
 
-def create_app(settings=None, db=None, accounts=None, history=None, jobs=None, applications=None, queue=None, privacy=None):
+def create_app(settings=None, db=None, accounts=None, privacy=None):
     settings = settings if settings is not None else Settings.from_env()
     db = db if db is not None else Database(settings)
     accounts = accounts if accounts is not None else Accounts(db, Google(settings))
-    history = history if history is not None else History(db)
-
-    jobs = jobs if jobs is not None else CreditJobs(db)
-
-    applications = applications if applications is not None else ApplicationAttempts(db)
-
     @asynccontextmanager
     async def lifespan(_):
         db.open()
         try:
             yield
         finally:
-            from ..tools.browser import close_shared_browser
-            try:
-                await close_shared_browser()
-            finally:
-                db.close()
+            db.close()
 
     app = FastAPI(title="Sarela API", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-    app.include_router(worker_router(db, queue))
     app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend],
                        allow_credentials=True, allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-                       allow_headers=["Content-Type", "Authorization", "Idempotency-Key"])
+                       allow_headers=["Content-Type", "Authorization"])
 
     @app.middleware("http")
     async def private_headers(request, call_next):
@@ -68,9 +47,9 @@ def create_app(settings=None, db=None, accounts=None, history=None, jobs=None, a
         return JSONResponse(status_code=exc.status,
                             content={"code": exc.code, "message": "No se pudo completar el acceso."})
 
-    @app.exception_handler(JobError)
-    def job_error(_, exc):
-        return JSONResponse(status_code=exc.status, content={"code": exc.code, "message": "No se pudo completar la tarea."}, headers={"Retry-After": "60"} if exc.code == "RESEARCH_LIMIT" else None)
+    @app.exception_handler(PrivacyError)
+    def privacy_error(_, exc):
+        return JSONResponse(status_code=exc.status, content={"code": exc.code, "message": "No se pudo completar la operación."})
 
     @app.exception_handler(RequestValidationError)
     def invalid_request(_, exc):
@@ -146,52 +125,5 @@ def create_app(settings=None, db=None, accounts=None, history=None, jobs=None, a
             clear_cookie(response, name)
         return response
 
-    @app.get("/api/v1/agents/tasks")
-    def list_tasks(agent: str | None = None, status: Status | None = None,
-                   page: int = Query(default=0, ge=0, le=5000), profile=Depends(current)):
-        return [] if agent not in (None, "credit") else history.list(
-            profile["userId"], status.value if status else None, page)
-
-    @app.get("/api/v1/agents/tasks/{task_id}")
-    def task(task_id: UUID, profile=Depends(current)):
-        result = history.detail(profile["userId"], task_id)
-        if result is None:
-            raise HTTPException(404, "TASK_NOT_FOUND")
-        return result
-
-    @app.post("/api/v1/agents/credit/jobs", dependencies=[Depends(origin)])
-    def create_job(body: Objective | None = None, idempotency_key: str | None = Header(default=None),
-                   profile=Depends(current)):
-        return jobs.enqueue(profile["userId"], body or Objective(), idempotency_key)
-
-    @app.get("/api/v1/agents/credit/jobs/{task_id}")
-    def get_job(task_id: str, profile=Depends(current)):
-        return jobs.get(profile["userId"], task_id)
-
-    @app.delete("/api/v1/agents/credit/jobs/{task_id}", dependencies=[Depends(origin)])
-    def cancel_job(task_id: str, profile=Depends(current)):
-        return jobs.cancel(profile["userId"], task_id)
-
-    @app.get("/api/v1/agents/credit/jobs/{task_id}/application-plan")
-    def application_plan(task_id: str, profile=Depends(current)):
-        source = jobs.get(profile["userId"], task_id)
-        if source["state"] != "COMPLETED":
-            raise HTTPException(409, "APPLICATION_BLOCKED")
-        # Read only; all public observation work belongs to the leased worker.
-        plan = applications.plan(source)
-        plan["attempts_supported"] = True
-        return plan
-
-    @app.get("/api/v1/agents/credit/jobs/{task_id}/application-attempts")
-    def application_history(task_id: str, profile=Depends(current)):
-        jobs.get(profile["userId"], task_id)
-        return applications.list(profile["userId"], task_id)
-
-    @app.post("/api/v1/agents/credit/jobs/{task_id}/application-execute", dependencies=[Depends(origin)])
-    async def application_execute(task_id: str, approval: Approval, profile=Depends(current)):
-        return await applications.submit(profile["userId"], task_id, approval)
-
-    app.include_router(credit_extras_router(db,current,origin))
     app.include_router(privacy_router(db,settings,current,origin,clear_cookie,privacy))
-    app.include_router(legacy_router(db,settings,current,origin))
     return app

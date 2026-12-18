@@ -1,0 +1,225 @@
+"""Manual public-page probe, separate from search and the authenticated API."""
+import argparse
+import ipaddress
+import json
+import socket
+from collections import Counter
+from time import monotonic
+from urllib.parse import urlsplit, urlunsplit
+
+from playwright.sync_api import Error, TimeoutError, sync_playwright
+
+
+def public_host(url):
+    """Basic destination screening; not a network-isolation boundary."""
+    try:
+        parts = urlsplit(url)
+        if (parts.scheme != "https" or not parts.hostname
+                or parts.username is not None or parts.password is not None
+                or parts.port not in (None, 443)
+                or any(c.isspace() or ord(c) < 32 or c == "\\" for c in url)):
+            raise ValueError
+    except ValueError:
+        raise ValueError("INVALID_PUBLIC_HTTPS_URL") from None
+    return parts.hostname
+
+
+def display_url(url):
+    """Do not send or print query strings or challenge tokens in this flow."""
+    parts = urlsplit(url)
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+
+
+def check_host(host):
+    """Reject DNS failures and non-public addresses before allowing a request."""
+    try:
+        addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    except OSError:
+        return "DNS_FAILURE"
+    if not addresses:
+        return "DNS_FAILURE"
+    for address in addresses:
+        ip = ipaddress.ip_address(address[4][0])
+        if not ip.is_global or ip.is_multicast:
+            return "NON_PUBLIC_DESTINATION"
+    return None
+
+
+def observe(page):
+    """Read one rendered document; never inspect values entered in fields."""
+    return page.evaluate("""() => {
+        const clean = (s, n = 160) => String(s || '').trim().replace(/\\s+/g, ' ').slice(0, n);
+        const visible = el => el.getClientRects().length > 0 &&
+            getComputedStyle(el).visibility === 'visible' &&
+            getComputedStyle(el).display !== 'none';
+        const forms = [...document.forms];
+        const fields = [...document.querySelectorAll('input, select, textarea')]
+            .filter(el => visible(el) && !['hidden','submit','reset','button','image'].includes(el.type))
+            .slice(0, 40).map(el => ({
+                type: el.type || el.tagName.toLowerCase(),
+                label: clean([...el.labels || []].map(x => x.innerText).join(' ') ||
+                    el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.name),
+                required: el.required || el.getAttribute('aria-required') === 'true',
+                disabled: el.disabled,
+                form_index: el.form ? forms.indexOf(el.form) : null,
+                ...(el.tagName === 'SELECT' ? {
+                    options: [...el.options].slice(0, 12).map(option => clean(option.text, 80))
+                } : {})
+            }));
+        const links = [...document.querySelectorAll('a[href]')]
+            .filter(el => visible(el) && el.protocol === 'https:' && clean(el.innerText))
+            .slice(0, 40).map(el => ({text: clean(el.innerText), url: el.href}));
+        const buttons = [...document.querySelectorAll('button, input[type=submit], [role=button]')]
+            .filter(visible).slice(0, 30).map(el => clean(el.innerText ||
+                el.getAttribute('aria-label') || (el.type === 'submit' ? el.value : '')))
+            .filter(Boolean);
+        return {
+            title: clean(document.title),
+            text_excerpt: (document.body?.innerText || '').trim().slice(0, 6000),
+            html_forms: forms.length,
+            fields, links, buttons,
+            iframes: document.querySelectorAll('iframe').length
+        };
+    }""")
+
+
+def inspect(browser, url):
+    """Open one manually selected HTTPS page in a fresh context, read, close."""
+    started = monotonic()
+    result = {"url": url, "status": "NOT_OPENED", "http_status": None,
+              "final_url": None, "document": None, "api_requests": 0}
+    try:
+        host = public_host(url)
+    except ValueError as error:
+        return {**result, "status": str(error), "elapsed_ms": 0}
+    failure = check_host(host)
+    if failure:
+        return {**result, "status": failure,
+                "elapsed_ms": round((monotonic() - started) * 1000)}
+
+    checked = {host: None}
+    requests = Counter()
+    blocked = Counter()
+    document_block = None
+    context = browser.new_context(service_workers="block", accept_downloads=False)
+
+    def route_request(route):
+        nonlocal document_block
+        request = route.request
+        requests["attempts"] += 1
+        reason = None
+        if requests["attempts"] > 120:
+            reason = "REQUEST_LIMIT"
+        elif request.method not in ("GET", "HEAD"):
+            reason = "NON_READ_METHOD"
+        else:
+            try:
+                destination = public_host(request.url)
+                if destination not in checked:
+                    checked[destination] = check_host(destination)
+                reason = checked[destination]
+            except ValueError as error:
+                reason = str(error)
+        if reason:
+            blocked[reason] += 1
+            if request.is_navigation_request() and request.resource_type == "document":
+                document_block = reason
+            route.abort()
+        else:
+            requests["allowed"] += 1
+            route.continue_()
+
+    def block_socket(ws):
+        blocked["WEBSOCKET"] += 1
+        ws.close()
+
+    try:
+        context.route("**/*", route_request)
+        context.route_web_socket("**/*", block_socket)
+        page = context.new_page()
+        document_response = {}
+
+        def record_response(response):
+            if response.request.is_navigation_request() and response.request.resource_type == "document":
+                try:
+                    if response.frame == page.main_frame:
+                        document_response.update(status=response.status,
+                                                 content_type=response.headers.get("content-type", ""))
+                except Error:
+                    pass
+
+        page.on("response", record_response)
+        try:
+            response = page.goto(url, wait_until="domcontentloaded", timeout=20_000)
+            if response is not None:
+                document_response.update(status=response.status,
+                                         content_type=response.headers.get("content-type", ""))
+            result["final_url"] = page.url
+            if document_response.get("status", 0) >= 400:
+                result["status"] = "HTTP_FORBIDDEN" if document_response["status"] == 403 else "HTTP_ERROR"
+            elif "application/pdf" in document_response.get("content_type", "").lower():
+                result["status"] = "NON_HTML_DOCUMENT"
+            elif document_response.get("content_type") and "html" not in document_response["content_type"].lower():
+                result["status"] = "NON_HTML_DOCUMENT"
+            elif not document_response.get("status"):
+                result["status"] = "NO_DOCUMENT_RESPONSE"
+            else:
+                # Bounded settling time for client-rendered fields, not network-idle.
+                page.wait_for_timeout(1200)
+                result["final_url"] = page.url
+                if document_response.get("status", 0) >= 400:
+                    result["status"] = "HTTP_ERROR"
+                elif "pdf" in document_response.get("content_type", "").lower():
+                    result["status"] = "NON_HTML_DOCUMENT"
+                else:
+                    result["document"] = observe(page)
+                    result["status"] = "PAGE_READ"
+        except TimeoutError:
+            result["status"] = "NAVIGATION_TIMEOUT"
+        except Error as error:
+            if "application/pdf" in document_response.get("content_type", "").lower():
+                result["status"] = "NON_HTML_DOCUMENT"
+            elif document_block:
+                result["status"] = document_block
+            elif "ERR_NAME_NOT_RESOLVED" in str(error):
+                result["status"] = "DNS_FAILURE"
+            else:
+                result["status"] = "NAVIGATION_ERROR"
+        result["http_status"] = document_response.get("status")
+        if result["http_status"] == 403:
+            result["status"] = "HTTP_FORBIDDEN"
+        result["final_url"] = result["final_url"] or page.url
+    finally:
+        context.close()
+
+    result["requests"] = dict(requests)
+    result["blocked"] = dict(blocked)
+    result["elapsed_ms"] = round((monotonic() - started) * 1000)
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("urls", nargs="+", help="URLs públicas HTTPS comprobadas por el operador")
+    args = parser.parse_args()
+    if len(args.urls) > 6:
+        parser.error("Máximo seis URLs por prueba")
+    for url in args.urls:
+        try:
+            public_host(url)
+        except ValueError:
+            parser.error("Se requieren URLs HTTPS públicas sin credenciales")
+    with sync_playwright() as p:
+        try:
+            browser = p.chromium.launch(headless=True, chromium_sandbox=True)
+        except Error:
+            parser.exit(1, "ERROR: Chromium no inició. Instala Chromium de Playwright y verifica el sandbox; no se desactiva automáticamente.\n")
+        try:
+            for url in args.urls:
+                print(json.dumps(inspect(browser, url), ensure_ascii=False, indent=2), flush=True)
+        finally:
+            browser.close()
+
+
+if __name__ == "__main__":
+    main()
