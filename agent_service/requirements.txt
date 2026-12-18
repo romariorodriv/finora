@@ -1,1 +1,4 @@
 -r api/requirements.txt
+
+# Manual browser probe; browser binaries are installed separately.
+playwright>=1.49,<2

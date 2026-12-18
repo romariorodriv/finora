@@ -10,7 +10,8 @@ hasta reconstruirlo y probarlo paso a paso. No se ha desplegado esta rama.
 - `agent_service/api/`: única API Python (FastAPI), acceso y privacidad.
 - `backend/sql/`: esquema existente y limpieza manual del agente retirado.
 
-No hay worker de IA, navegador, memoria ni tablas nuevas. El descubrimiento
+No hay worker de IA, memoria ni tablas nuevas. El navegador de diagnóstico
+solo se ejecuta manualmente y separado de la API. El descubrimiento
 de páginas con OpenAI se prueba por consola, separado de la aplicación. Usamos una
 sola base PostgreSQL. Se mantienen las tablas ajenas a Credit y sus permisos de
 privacidad; sus funciones financieras antiguas no se reactivan.
@@ -53,7 +54,31 @@ depende del proveedor. Las métricas no equivalen al coste facturado; si el
 proveedor no devuelve una métrica, queda nula. Los enlaces citados no están
 verificados ni prueban que exista un crédito para el objetivo.
 
-Luego validar navegación de URL, identificación de campos y consulta autorizada.
+### Prueba manual de navegación (sin OpenAI)
+
+```bash
+python -m playwright install chromium
+python -m agent_service.credit.browser https://example.com/
+```
+
+Indicar una o varias URLs HTTPS públicas previamente seleccionadas por el
+operador; máximo seis por ejecución. El proceso abre Chromium con sandbox,
+un contexto nuevo por página, y registra estado HTTP, enlaces, texto y campos
+visibles sin rellenar valores ni pulsar botones. Se permiten recursos públicos
+GET/HEAD (incluidos scripts, CSS y lecturas dinámicas); se bloquean otros
+métodos, WebSockets y service workers. El límite de 120 solicitudes es para
+las solicitudes observadas por el interceptor, no una garantía de egress.
+No se interpreta un 403, PDF o timeout como una página leída.
+
+**Solo diagnóstico local con URLs de confianza.** La comprobación DNS y el
+interceptor no son una frontera contra redirecciones, DNS rebinding o otros
+canales del navegador. No ejecutar con URLs arbitrarias de usuarios ni en el
+backend de producción: antes de integrar o probar en AWS, usar un entorno de
+navegación aislado sin acceso a la red privada, metadata ni secretos. Si el
+sandbox no está disponible, no se desactiva. No procesa el interior de iframes,
+no navega enlaces y no clasifica formularios todavía.
+
+Siguiente: interpretar campos, navegar de forma controlada y consulta autorizada.
 No introducir colas, memoria ni persistencia nueva hasta justificar su necesidad.
 
 - [Operación y limpieza de Credit](docs/OPERACION.md)

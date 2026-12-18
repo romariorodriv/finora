@@ -39,6 +39,7 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m pip install -r agent_service/requirements.txt
+      - run: python -m playwright install --with-deps chromium
       - run: python -m compileall -q agent_service
       - run: python -m unittest discover -t . -s agent_service -v
       - run: psql "$TEST_DSN" -f backend/tests/verify_credit_reset.sql
