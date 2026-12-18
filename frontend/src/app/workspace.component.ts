@@ -1,5 +1,3 @@
-import { CreditHistoryComponent, CreditTask } from './agents/credit-history.component';
-import {ApplicationsComponent} from './agents/applications.component';
 import { Meta } from '@angular/platform-browser';
 import { CreditAgentComponent } from './agents/credit-agent.component';
 import { Router, RouterOutlet, NavigationEnd } from '@angular/router';
@@ -32,7 +30,7 @@ import {
 
 @Component({
   selector: 'app-workspace',
-  imports: [ApplicationsComponent, CreditHistoryComponent, CommonModule, FormsModule, IconComponent, FocusTrapDirective, RouterOutlet, CreditAgentComponent],
+  imports: [ CommonModule, FormsModule, IconComponent, FocusTrapDirective, RouterOutlet, CreditAgentComponent],
   templateUrl: './workspace.component.html',
   styleUrls: ['./dashboard/dashboard.styles.css', './app.component.css', './agents/agent-workspace.styles.css', './dashboard/dashboard-theme.css', './agents/product-shell.css']
 })
@@ -144,13 +142,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   openAdmin(): void { if(this.otherProductsEnabled) void this.router.navigateByUrl('/admin'); }
 
   creditOpened = false;
-  selectedTask?: CreditTask;
   startCredit() { this.go('credit'); }
-
-  showCredit(task: CreditTask) {
-    this.selectedTask = task;
-    this.go('credit');
-  }
 
   go(view: typeof this.view): void {
     if (view === 'credit') this.creditOpened = true;

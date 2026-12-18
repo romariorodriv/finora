@@ -3,8 +3,12 @@ from typing import Literal
 import httpx
 from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, Field
-from .jobs import JobError
 from .security import Google
+
+
+class PrivacyError(Exception):
+    def __init__(self, status, code):
+        self.status, self.code = status, code
 
 
 class Confirmation(BaseModel):
@@ -34,7 +38,7 @@ class Privacy:
         user=conn.execute("SELECT id,role,email,google_subject FROM app_users WHERE id=%s FOR UPDATE",
                           (owner,)).fetchone()
         if not user:
-            raise JobError(401,"ACCOUNT_NOT_FOUND")
+            raise PrivacyError(401,"ACCOUNT_NOT_FOUND")
         return user
 
     def disconnect_locked(self,conn,owner):
@@ -70,10 +74,7 @@ class Privacy:
         with self.db.tx() as conn:
             user=self.user(conn,owner)
             if user["role"]=="ADMIN":
-                raise JobError(409,"ADMIN_OWNERSHIP_TRANSFER_REQUIRED")
-            if conn.execute("""SELECT id FROM credit_application_attempts WHERE user_id=%s
-                AND state='SENDING' AND authorized_at>now()-interval '2 minutes' LIMIT 1""",(owner,)).fetchone():
-                raise JobError(409,"APPLICATION_IN_PROGRESS")
+                raise PrivacyError(409,"ADMIN_OWNERSHIP_TRANSFER_REQUIRED")
             revoked=self.disconnect_locked(conn,owner)
             # Same shared-data boundaries as Java: never delete another user's transactions/batches.
             conn.execute("""DELETE FROM admin_audit WHERE actor_id=%s
@@ -89,15 +90,14 @@ class Privacy:
             conn.execute("UPDATE classification_batches SET rule_id=NULL WHERE rule_id IN (SELECT id FROM classification_rules WHERE user_id=%s)",(owner,))
             # Static table names only. Child tables first; FK failures roll back local deletion.
             for table in ("gmail_job_items","gmail_sync_jobs","imported_messages","gmail_oauth_states","gmail_connections",
-                          "credit_application_attempts","credit_followup","credit_memory","credit_pilot_records",
                           "planning_payments","planning_profiles","transactions","classification_rules","user_feedback",
                           "account_sessions","data_deletion_requests"):
                 conn.execute("DELETE FROM "+table+" WHERE user_id=%s",(owner,))
             conn.execute("""DELETE FROM google_auth_flows WHERE link_user_id=%s OR google_subject=%s
                 OR lower(google_email)=lower(%s)""",(owner,user["google_subject"],user["email"]))
-            # Task runs, events, consents, and memories use existing ON DELETE CASCADE relationships.
+            # Remaining account relationships retain their original constraints.
             if not conn.execute("DELETE FROM app_users WHERE id=%s RETURNING id",(owner,)).fetchone():
-                raise JobError(409,"ACCOUNT_DELETE_FAILED")
+                raise PrivacyError(409,"ACCOUNT_DELETE_FAILED")
         return revoked
 
 
@@ -122,7 +122,7 @@ def router(db,settings,current,origin,clear_cookie,privacy=None):
     @routes.delete("/integrations/gmail",dependencies=[Depends(origin)],status_code=204)
     def disconnect(profile=Depends(current)):
         if not privacy.disconnect(profile["userId"]):
-            raise JobError(502,"GMAIL_LOCAL_DISCONNECTED_EXTERNAL_REVOCATION_UNCONFIRMED")
+            raise PrivacyError(502,"GMAIL_LOCAL_DISCONNECTED_EXTERNAL_REVOCATION_UNCONFIRMED")
         return Response(status_code=204)
 
     @routes.post("/account/deletion-request",dependencies=[Depends(origin)])
