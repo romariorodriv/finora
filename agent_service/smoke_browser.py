@@ -7,7 +7,7 @@ from .core.llm import configured
 from .tools.browser import BrowserEngine
 
 
-def transport(url, _origin, _method, _ip):
+def transport(url, _origin, _method, _ip, **_kwargs):
     path = urlsplit(url).path
     if path == "/":
         body = b'<a href="/company">About the company</a><a href="/product">Public product terms</a>'

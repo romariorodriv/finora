@@ -60,6 +60,7 @@ async def inspect(url, objective, *, engine=None):
         "requests": scan.requests, "bytes_received": scan.bytes_received, "elapsed_ms": scan.elapsed_ms,
         "model": scan.model, "diagnostics": scan.diagnostics, "resource_blocks": scan.resource_blocks,
         "blocked_resources": dict(scan.blocked_resources),
+        "loaded_resources": dict(scan.loaded_resources),
         "active_contexts": scan.active_contexts, "service_memory_bytes": scan.memory_bytes,
     }
     if not scan.pages:
@@ -200,6 +201,10 @@ async def _run_discovery(progress, objective, usage, research=None):
                 "domains_visited": len({target(item["url"])[0] for item in visited
                                         if item["navigation"].get("domains_visited")}),
                 "pages_inspected": sum(report.get("pages_inspected", 0) for report in reports),
+                "loaded_resources": dict(sum((Counter(report.get("loaded_resources", {}))
+                                              for report in reports), Counter())),
+                "blocked_resources": dict(sum((Counter(report.get("blocked_resources", {}))
+                                               for report in reports), Counter())),
                 "forms_found": sum(len(item["observed_forms"]) for item in visited),
                 "evaluation_forms": sum(form["kind"] in EVALUATION_FORMS
                                         for item in visited for form in item["observed_forms"]),

@@ -18,7 +18,8 @@ from playwright.async_api import Error, TimeoutError as PlaywrightTimeout, async
 from ..core.budget import integer_env
 from ..core.institution_domains import institution_root
 from ..core.engine import run_loop
-from ..core.guardrails import allowed_link, fetch_public, public_addresses, public_request_allowed, redirect_target, target
+from ..core.guardrails import (allowed_link, browser_request_target, fetch_public, public_addresses,
+                               public_request_allowed, redirect_target, target)
 from ..core.tools import Tool, ToolRegistry
 
 logger = logging.getLogger(__name__)
@@ -160,6 +161,7 @@ class Exploration:
     wait_ms: int = 0
     resource_blocks: int = 0
     blocked_resources: Counter = field(default_factory=Counter)
+    loaded_resources: Counter = field(default_factory=Counter)
     diagnostics: list = field(default_factory=list)
     model: dict = field(default_factory=dict)
     active_contexts: int = 0
@@ -258,9 +260,9 @@ class BrowserEngine:
             if not result.model:
                 result.model = {"status": "NOT_REACHED", "calls": 0, "responses": 0,
                                 "selected": [], "executed": [], "tokens": 0, "usage_reports": 0}
-            logger.info("public_browser domain=%s status=%s pages=%d requests=%d blocked=%d blocked_types=%s bytes=%d wait_ms=%d elapsed_ms=%d contexts=%d service_memory_bytes=%s errors=%s model=%s",
+            logger.info("public_browser domain=%s status=%s pages=%d requests=%d blocked=%d blocked_types=%s loaded_types=%s bytes=%d wait_ms=%d elapsed_ms=%d contexts=%d service_memory_bytes=%s errors=%s model=%s",
                         domain or "-", result.status, len(result.pages), result.requests, result.resource_blocks,
-                        dict(result.blocked_resources), result.bytes_received, result.wait_ms, result.elapsed_ms,
+                        dict(result.blocked_resources), dict(result.loaded_resources), result.bytes_received, result.wait_ms, result.elapsed_ms,
                         result.active_contexts, result.memory_bytes,
                         result.diagnostics or result.errors, result.model)
         return result
@@ -274,6 +276,8 @@ class BrowserEngine:
         main_destination = origin
         current_origin = origin
         pins = {target(origin)[0]: ip}
+        failed_dns = set()
+        dns_lock = asyncio.Lock()
         visited_hosts = set()
         challenge = None
         failure = None
@@ -303,6 +307,23 @@ class BrowserEngine:
             result.resource_blocks += 1
             result.blocked_resources[f"{resource_type}:{reason}"] += 1
 
+        async def pin_host(host):
+            # Deduplicate lookups across concurrent assets. Each approved host
+            # gets its own public address; never reuse the document's pin.
+            async with dns_lock:
+                if host not in pins:
+                    if host in failed_dns:
+                        raise ValueError("DNS_FAILURE")
+                    try:
+                        addresses = await asyncio.wait_for(
+                            loop.run_in_executor(self.workers, self.resolve, host), timeout=4
+                        )
+                        pins[host] = addresses[0]
+                    except (TimeoutError, OSError, ValueError, IndexError) as exc:
+                        failed_dns.add(host)
+                        raise ValueError("DNS_FAILURE") from exc
+                return pins[host]
+
         async def route_public(route):
             nonlocal challenge, pending_redirect
             request = route.request
@@ -331,9 +352,13 @@ class BrowserEngine:
             main = navigation and request.frame == page.main_frame
             if navigation and _CHALLENGE.search(request.url):
                 challenge = challenge_code(request.url)
-            reason = ("DESTINATION_POLICY" if not public_request_allowed(request.url, current_origin, request.method)
-                      else "RESOURCE_TYPE" if category not in {"document", "script", "stylesheet"}
-                      else "DOCUMENT_NOT_SELECTED" if main and request.url != main_destination else None)
+            document_origin = current_origin
+            document_page = page
+            try:
+                host, _ = browser_request_target(request.url, document_origin, request.method, category)
+                reason = "DOCUMENT_NOT_SELECTED" if main and request.url != main_destination else None
+            except ValueError as exc:
+                reason = str(exc)
             if reason:
                 blocked(category, reason)
                 if main:
@@ -347,11 +372,22 @@ class BrowserEngine:
                 return
             result.requests += 1
             try:
+                address = await pin_host(host)
+                # A DNS lookup can finish after navigation or an offline click.
+                if sealed or page is not document_page or current_origin != document_origin:
+                    blocked(category, "INTERACTION_OFFLINE" if sealed else "DOCUMENT_CHANGED")
+                    await route.abort()
+                    return
+                url, method = request.url, request.method
                 status, headers, body = await loop.run_in_executor(
-                    self.workers, self.fetch, request.url, current_origin, request.method,
-                    pins[target(current_origin)[0]]
+                    self.workers, lambda: self.fetch(url, document_origin, method, address,
+                                                    resource_type=category)
                 )
                 result.bytes_received += len(body)
+                if sealed or page is not document_page or current_origin != document_origin:
+                    blocked(category, "INTERACTION_OFFLINE" if sealed else "DOCUMENT_CHANGED")
+                    await route.abort()
+                    return
                 if 300 <= status < 400:
                     if main:
                         try:
@@ -363,6 +399,8 @@ class BrowserEngine:
                     await route.abort()
                     return
                 if status >= 400:
+                    if not main:
+                        blocked(category, http_error(status))
                     fail(http_error(status), status, main=main)
                 elif navigation and headers.get("content-type", "").split(";")[0].lower() not in {
                     "text/html", "application/xhtml+xml",
@@ -371,11 +409,26 @@ class BrowserEngine:
                     fail("NON_HTML_DOCUMENT", main=main)
                     await route.abort()
                     return
+                # Respect the browser's MIME checks and do not execute HTML
+                # error pages returned from JS/CSS endpoints.
+                media_type = headers.get("content-type", "").split(";")[0].strip().lower()
+                if status < 400 and category in {"script", "stylesheet"}:
+                    permitted = ({"text/css"} if category == "stylesheet" else {
+                        "text/javascript", "application/javascript", "application/x-javascript",
+                        "text/ecmascript", "application/ecmascript", "text/jscript",
+                    })
+                    if media_type not in permitted:
+                        blocked(category, "INVALID_ASSET_MIME")
+                        fail("INVALID_ASSET_MIME", main=False)
+                        await route.abort()
+                        return
                 await route.fulfill(status=status, headers=headers, body=body)
+                if 200 <= status < 300:
+                    result.loaded_resources[category] += 1
             except (ssl.SSLError, OSError, HTTPException, ValueError, Error) as exc:
                 code = ("TLS_FAILURE" if isinstance(exc, ssl.SSLError) else
                         "NAVIGATION_TIMEOUT" if isinstance(exc, TimeoutError) else
-                        str(exc) if str(exc) in {"UNSUPPORTED_ENCODING", "RESOURCE_TOO_LARGE"} else
+                        str(exc) if str(exc) in {"UNSUPPORTED_ENCODING", "RESOURCE_TOO_LARGE", "DNS_FAILURE"} else
                         "RESOURCE_UNAVAILABLE")
                 blocked(category, code)
                 fail(code, main=main)
@@ -401,15 +454,11 @@ class BrowserEngine:
                     fail("REDIRECT_LOOP")
                     return None
                 host, _ = target(url)
-                if host not in pins:
-                    try:
-                        addresses = await asyncio.wait_for(
-                            loop.run_in_executor(self.workers, self.resolve, host), timeout=4
-                        )
-                        pins[host] = addresses[0]
-                    except (TimeoutError, OSError, ValueError, IndexError):
-                        fail("DNS_FAILURE")
-                        return None
+                try:
+                    await pin_host(host)
+                except ValueError:
+                    fail("DNS_FAILURE")
+                    return None
                 main_destination = current_origin = url
                 visited.add(url)
                 failure = pending_redirect = None
