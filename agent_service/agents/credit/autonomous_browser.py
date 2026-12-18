@@ -13,6 +13,7 @@ FIELDS = {
     "email": r"e-?mail|correo",
     "phone": r"celular|tel[eé]fono|m[oó]vil",
     "name": r"nombre|apellido",
+    "birth_date": r"fecha de nacimiento|fecha nacimiento|date of birth",
     "income": r"ingreso|sueldo|salario",
     "amount": r"monto|importe|cantidad",
     "term": r"plazo|cuotas|meses",

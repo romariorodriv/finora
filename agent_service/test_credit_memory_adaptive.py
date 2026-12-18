@@ -116,7 +116,7 @@ class MemoryAdaptiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([c.args[0] for c in scan.await_args_list],[URLS[1]])
         self.assertEqual(result["memory_metrics"]["recent_failed_urls_deferred"],1)
         self.assertEqual(result["memory_metrics"]["public_reused"],0)
-        self.assertIn("product_domains",result["research_plan"]["gaps"])
+        self.assertEqual(result["research_plan"]["evidence"]["product_domains"],0)
         self.assertIn("credit_channels",result["research_plan"]["gaps"])
 
     async def test_unverified_amount_or_forms_never_finish_early(self):
@@ -131,7 +131,7 @@ class MemoryAdaptiveTests(unittest.IsolatedAsyncioTestCase):
              patch("agent_service.agents.credit.discovery.inspect",side_effect=scan):
             result=await _discover(None,OBJ)
         self.assertEqual(result["completion"],"PARTIAL")
-        self.assertEqual(set(result["research_plan"]["gaps"]),{"product_domains","credit_channels"})
+        self.assertEqual(set(result["research_plan"]["gaps"]),{"credit_channels"})
         self.assertNotEqual(result["browser_metrics"]["stop_reason"],"EVIDENCE_SUFFICIENT")
 
     def test_structured_memory_and_expired_or_legacy_facts(self):

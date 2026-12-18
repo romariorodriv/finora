@@ -85,12 +85,13 @@ describe('Credit without conversation',()=>{
   it('requires explicit approval and sends only selected channel fields',()=>{
     const credit=fixture.componentInstance;
     credit.job={id:'job',state:'COMPLETED'};
-    const scope={scope_id:'abc',provider:'Demo',action:'CONSULT',fields:['email'],objective:{amount:'1500',term_months:5,purpose:'personal'},product_source:'https://example.invalid',privacy_url:'https://example.invalid/privacy'};
+    const scope={scope_id:'abc',provider:'Demo',action:'CONSULT',fields:['email','amount','term'],objective:{amount:'1500',term_months:5,purpose:'personal'},product_source:'https://example.invalid',privacy_url:'https://example.invalid/privacy'};
     credit.beginEligibility();
     http.expectOne(base+'/credit/jobs/job/application-plan').flush({job_id:'job',entities:[],execution_enabled:true,attempts_supported:true,scopes:[scope]});
     http.expectOne(base+'/credit/jobs/job/application-attempts').flush([]);
     credit.selectApplication(scope,true);
-    credit.applicationProfile={email:'test@example.invalid',dni:'12345678'};
+    expect(credit.applicationFields).toEqual(['email']);
+    credit.applicationProfile={email:'test@example.invalid',dni:'12345678',amount:'99999',term:'99'};
     credit.submitApproved();
     http.expectNone(base+'/credit/jobs/job/application-execute');
     credit.applicationAuthorized=true;

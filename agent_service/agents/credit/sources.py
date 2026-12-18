@@ -85,3 +85,36 @@ def product_source(item):
         kinds = {e.get("kind") for e in item.get("public_evidence", []) if e.get("source") == url}
         return ("amount" in kinds and "term" in kinds, url == origin, len(kinds))
     return max(candidates, key=rank) if candidates else None
+
+
+def linked_form(product, form_source, edges=()):
+    """Observed read-only navigation, not a guessed association or identity proof.
+    Direct product→form links (including same public-site subdomains) are enough.
+    """
+    if not product or not form_source:
+        return False
+    try:
+        if not same_public_site(target(product)[0], target(form_source)[0]):
+            return False
+    except ValueError:
+        return False
+    if product == form_source:
+        return True
+    if not isinstance(edges, (list, tuple)):
+        return False
+    return any(isinstance(edge, dict) and edge.get("from") == product
+               and edge.get("to") == form_source for edge in edges[:20])
+
+
+def consultation_forms(item, product):
+    """Live public purpose only; never grants execution or identity verification."""
+    from .classification import CONSULTATION_FORMS
+    if (item.get("cached") or item.get("memory_reused") or item.get("status") == "ERROR"
+            or item.get("navigation", {}).get("stop_reason") == "USER_ACTION_REQUIRED"):
+        return []
+    edges = item.get("navigation", {}).get("linked_pages", [])
+    return [form for form in item.get("observed_forms", [])
+            if isinstance(form, dict) and form.get("kind") in CONSULTATION_FORMS
+            and form.get("verification_status") == "PUBLIC_PURPOSE_VERIFIED"
+            and form.get("required_fields") and not form.get("requires_intervention")
+            and linked_form(product, form.get("source"), edges)]
