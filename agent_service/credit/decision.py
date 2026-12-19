@@ -6,6 +6,7 @@ import httpx
 
 from .browser import display_url
 from .search import DEFAULT_MODEL
+from .requirements import LABELS
 
 
 ACTIONS = ("FOLLOW_LINK", "PREQUALIFICATION_FOUND", "APPLICATION_FOUND",
@@ -17,10 +18,18 @@ SCHEMA = {
     "properties": {
         "action": {"type": "string", "enum": list(ACTIONS)},
         "link_id": {"type": ["integer", "null"]},
-        "field_ids": {"type": "array", "items": {"type": "integer"}},
+        "fields": {"type": "array", "items": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "integer"},
+                "kind": {"type": "string", "enum": list(LABELS)},
+            },
+            "required": ["id", "kind"],
+            "additionalProperties": False,
+        }},
         "reason": {"type": "string"},
     },
-    "required": ["action", "link_id", "field_ids", "reason"],
+    "required": ["action", "link_id", "fields", "reason"],
     "additionalProperties": False,
 }
 
@@ -47,13 +56,25 @@ def validate_decision(decision, observation):
     if (not isinstance(decision, dict) or set(decision) != set(SCHEMA["required"])
             or decision.get("action") not in ACTIONS
             or not isinstance(decision.get("reason"), str)
-            or not isinstance(decision.get("field_ids"), list)):
+            or not isinstance(decision.get("fields"), list)):
         return False
     action = decision["action"]
-    field_ids = decision["field_ids"]
+    choices = decision["fields"]
     fields = {field["id"]: field for field in observation["fields"]}
-    if (any(type(i) is not int or i not in fields for i in field_ids)
-            or len(set(field_ids)) != len(field_ids)):
+    field_ids = []
+    for choice in choices:
+        if (not isinstance(choice, dict) or set(choice) != {"id", "kind"}
+                or type(choice["id"]) is not int or choice["id"] not in fields
+                or not isinstance(choice["kind"], str) or choice["kind"] not in LABELS):
+            return False
+        field = fields[choice["id"]]
+        if field["type"] == "checkbox" and choice["kind"] not in (
+                "consent", "marketing", "authentication", "other"):
+            return False
+        if choice["kind"] in ("consent", "marketing") and field["type"] not in ("checkbox", "radio"):
+            return False
+        field_ids.append(choice["id"])
+    if len(set(field_ids)) != len(field_ids):
         return False
     if action == "FOLLOW_LINK":
         return (not field_ids and type(decision["link_id"]) is int
@@ -90,9 +111,17 @@ def decide(observation):
         "producto o consulta pública relevante, nunca inicio de sesión, banca por internet, "
         "descargas, publicidad ni enlaces de envío. No sigas enlaces si ya hallaste una consulta. "
         "Si hay CAPTCHA, autenticación o bloqueo, elige USER_INTERVENTION. Si faltan señales "
-        "claras, elige STOP. En una pantalla de consulta, selecciona los field_ids pertinentes, "
-        "incluidos consentimientos observados si pertenecen a la pantalla. No inventes campos. "
-        "Usa link_id null salvo FOLLOW_LINK y field_ids vacío salvo acciones de formulario. "
+        "claras, elige STOP. Para una pantalla de consulta o simulador, devuelve en fields cada "
+        "campo pertinente observado con su id y kind del esquema; incluye los consentimientos y "
+        "casillas promocionales de esa pantalla para distinguirlos, pero omite datos personales "
+        "explícitamente opcionales. Intenta reconocer opciones de "
+        "select sin etiqueta por sus opciones. Clasifica solo lo respaldado por texto y tipo del campo. "
+        "Distingue document_type de document_number, amount en soles y term en meses del objetivo; "
+        "si unidad o significado no son claros, usa other. Clasifica las casillas de privacidad "
+        "como consent y las promocionales como marketing; nunca confundirlas. Claves, PIN, OTP, "
+        "tarjetas, cuentas bancarias y autenticación son authentication, nunca datos a pedir. "
+        "Campos nuevos o ambiguos son other. No inventes campos ni supongas obligatoriedad. "
+        "Usa link_id null salvo FOLLOW_LINK y fields vacío salvo acciones de formulario. "
         "Explica brevemente en español. No recojas datos ni aceptes consentimientos."
     )
     payload = {

@@ -9,8 +9,11 @@
 4. Interpretación: ejecutar `python -m agent_service.credit.flow URL 3000 12`.
    Clasificar la pantalla y seguir solo enlaces observados, con máximo tres páginas.
    Verificar los campos y el destino; no recoger datos personales todavía.
-5. Ejecución: prueba controlada y consulta explícitamente autorizada en un
+5. Identificación de datos faltantes: repetir el flujo con `--available email`
+   para simular el perfil. Revisar `requirements`; no recoger datos reales
+   ni asumir que un campo es obligatorio o autorizado.
+6. Ejecución: prueba controlada y consulta explícitamente autorizada en un
    canal permitido. No superar CAPTCHA/403 ni afirmar aprobaciones no recibidas.
-6. Integración: un flujo de Credit simple; persistencia solo cuando haga falta.
+7. Integración: un flujo de Credit simple; persistencia solo cuando haga falta.
 
 Validar cada etapa antes de ampliar el código. No se necesita una base nueva.

@@ -106,8 +106,20 @@ se aceptan consentimientos. Los candidatos encontrados aún necesitan verificar
 su identidad, requisitos y permiso de ejecución. Sin memoria persistente.
 Sigue siendo una prueba local con URL de confianza; no publicar como endpoint.
 
-Siguiente: validar la decisión real; después identificar datos faltantes y
-diseñar una consulta expresamente autorizada.
+### Prueba de identificación de datos faltantes
+
+```bash
+python -m agent_service.credit.flow https://example.com/ 3000 12 --available email
+```
+
+El nuevo bloque `requirements` clasifica los campos seleccionados en la misma
+decisión de IA: datos candidatos faltantes, disponibles, consentimientos,
+marketing y revisión manual. `--available email` solo simula disponibilidad
+(no introducir valores personales). No se recoge ni se envía información.
+Ver [guía de Credit](agent_service/credit/README.md) para las métricas y límites.
+
+Siguiente: validar la identificación en páginas reales y luego diseñar una
+consulta expresamente autorizada.
 No introducir colas, memoria ni persistencia nueva hasta justificar su necesidad.
 
 - [Operación y limpieza de Credit](docs/OPERACION.md)

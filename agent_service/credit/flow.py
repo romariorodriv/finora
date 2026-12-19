@@ -9,6 +9,7 @@ from playwright.sync_api import Error, sync_playwright
 
 from .browser import display_url, inspect, public_host
 from .decision import FORM_ACTIONS, compact_observation, decide, validate_decision
+from .requirements import PROFILE_KINDS, build_requirements
 
 
 MAX_PAGES = 3
@@ -49,11 +50,14 @@ def available_links(document, scope, visited):
     return links
 
 
-def explore(browser, start_url, amount, term_months):
+def explore(browser, start_url, amount, term_months, available=()):
     """At most three page reads/decisions, stopping at the first consultation candidate."""
     if (type(amount) is not int or type(term_months) is not int
             or not 0 < amount <= 100_000_000 or not 0 < term_months <= 360):
         raise ValueError("Monto o plazo inválido")
+    available = frozenset(available)
+    if not available <= PROFILE_KINDS:
+        raise ValueError("Tipo de dato disponible no reconocido")
     host = public_host(start_url)
     # A manually reviewed www root may refer to its siblings; otherwise stay
     # under the selected host. Never infer permission from a lookalike domain.
@@ -64,6 +68,7 @@ def explore(browser, start_url, amount, term_months):
     stop = "PAGE_LIMIT"
     fields = []
     source = None
+    requirements = None
 
     for _ in range(MAX_PAGES):
         current_key = visit_key(url)
@@ -107,7 +112,9 @@ def explore(browser, start_url, amount, term_months):
             continue
         stop = action
         if action in FORM_ACTIONS:
-            fields = [field for field in observation["fields"] if field["id"] in decision["field_ids"]]
+            field_ids = {choice["id"] for choice in decision["fields"]}
+            fields = [field for field in observation["fields"] if field["id"] in field_ids]
+            requirements = build_requirements(fields, decision["fields"], action, available)
             source = display_url(final_url)
         break
 
@@ -121,6 +128,7 @@ def explore(browser, start_url, amount, term_months):
         "total_tokens": sum(tokens) if all(type(t) is int for t in tokens) else None,
         "source": source,
         "observed_fields": fields,
+        "requirements": requirements,
         "steps": steps,
         "submitted": False,
     }
@@ -131,6 +139,8 @@ def main():
     parser.add_argument("url", help="URL HTTPS inicial revisada por el operador")
     parser.add_argument("amount", type=int)
     parser.add_argument("term_months", type=int)
+    parser.add_argument("--available", action="append", default=[], choices=sorted(PROFILE_KINDS),
+                        help="Simula un tipo de dato disponible en el perfil (sin introducir valores)")
     args = parser.parse_args()
     try:
         public_host(args.url)
@@ -144,7 +154,7 @@ def main():
         except Error:
             parser.exit(1, "ERROR: Chromium no inició con sandbox. No se desactiva automáticamente.\n")
         try:
-            print(json.dumps(explore(browser, args.url, args.amount, args.term_months),
+            print(json.dumps(explore(browser, args.url, args.amount, args.term_months, args.available),
                              ensure_ascii=False, indent=2))
         except ValueError as error:
             parser.exit(1, f"ERROR: {error}\n")

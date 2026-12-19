@@ -8,7 +8,7 @@ from ..flow import available_links, explore, visit_key
 
 
 def model_response(action, link=None, fields=None, status="completed"):
-    decision = {"action": action, "link_id": link, "field_ids": fields or [], "reason": "Prueba"}
+    decision = {"action": action, "link_id": link, "fields": fields or [], "reason": "Prueba"}
     return {"status": status, "model": "test-model",
             "output": [{"type": "message", "content": [{"type": "output_text",
                         "text": json.dumps(decision)}]}],
@@ -41,13 +41,21 @@ class FlowTests(unittest.TestCase):
                               {"text": "Externo", "url": "https://example.com.attacker.invalid/"}]),
             page(consult, fields=[field("", "select-one", options=["DNI", "CE"]),
                                   field("Número de documento"), field("Correo"),
+                                  field("Celular"), field("Privacidad", "checkbox"),
                                   field("Publicidad", "checkbox")], buttons=["Consultar"]),
         ]
         responses = [model_response("FOLLOW_LINK", link=1),
-                     model_response("PREQUALIFICATION_FOUND", fields=[1, 2, 3, 4])]
+                     model_response("PREQUALIFICATION_FOUND", fields=[
+                         {"id": 1, "kind": "document_type"},
+                         {"id": 2, "kind": "document_number"},
+                         {"id": 3, "kind": "email"},
+                         {"id": 4, "kind": "phone"},
+                         {"id": 5, "kind": "consent"},
+                         {"id": 6, "kind": "marketing"},
+                     ])]
         post.side_effect = [MagicMock(**{"json.return_value": response}) for response in responses]
         browser = MagicMock()
-        result = explore(browser, home, 3000, 12)
+        result = explore(browser, home, 3000, 12, available=["email"])
         self.assertEqual(result["status"], "PREQUALIFICATION_FOUND")
         self.assertEqual(result["pages_attempted"], 2)
         self.assertEqual(result["api_requests"], 2)
@@ -56,6 +64,18 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(result["source"], "https://apply.example.com/consult")
         self.assertEqual(result["observed_fields"][0]["options"], ["DNI", "CE"])
         self.assertFalse(result["observed_fields"][0]["html_required"])
+        requirements = result["requirements"]
+        self.assertEqual([f["kind"] for f in requirements["missing_data"]],
+                         ["document_type", "document_number", "phone"])
+        self.assertEqual(requirements["available_data"][0]["kind"], "email")
+        self.assertEqual(requirements["available_data"][0]["source"], "SIMULATED_PROFILE")
+        self.assertEqual(requirements["consents_to_review"][0]["kind"], "consent")
+        self.assertEqual(requirements["ignored_marketing"][0]["kind"], "marketing")
+        self.assertFalse(requirements["execution_enabled"])
+        self.assertEqual(post.call_count, 2)
+        for call in post.call_args_list:
+            self.assertNotIn("available", json.loads(call.kwargs["json"]["input"]))
+            self.assertNotIn("SIMULATED_PROFILE", call.kwargs["json"]["input"])
         self.assertEqual(inspect.call_args_list[1].args, (browser, consult))
         request = post.call_args_list[0].kwargs["json"]
         self.assertNotIn("tools", request)
@@ -74,6 +94,7 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(result["api_requests"], 0)
         self.assertEqual(result["total_tokens"], 0)
         self.assertNotIn("challenge", json.dumps(result))
+        self.assertIsNone(result["requirements"])
         post.assert_not_called()
 
     @patch("agent_service.credit.decision.httpx.post")
@@ -91,7 +112,7 @@ class FlowTests(unittest.TestCase):
     @patch("agent_service.credit.flow.inspect")
     def test_fake_field_and_empty_form_cannot_be_claimed(self, inspect, post):
         inspect.return_value = page("https://example.com/", fields=[field("Correo")], buttons=["Enviar"])
-        post.return_value.json.return_value = model_response("PREQUALIFICATION_FOUND", fields=[2])
+        post.return_value.json.return_value = model_response("PREQUALIFICATION_FOUND", fields=[{"id": 2, "kind": "email"}])
         result = explore(MagicMock(), "https://example.com/", 3000, 12)
         self.assertEqual(result["status"], "INVALID_DECISION")
         self.assertEqual(result["observed_fields"], [])
@@ -138,6 +159,40 @@ class FlowTests(unittest.TestCase):
         post.return_value.json.return_value = model_response("STOP", status="incomplete")
         result = explore(MagicMock(), url, 3000, 12)
         self.assertEqual(result["status"], "MODEL_INCOMPLETE")
+        post.assert_called_once()
+
+    @patch("agent_service.credit.decision.httpx.post")
+    @patch("agent_service.credit.flow.inspect")
+    def test_invalid_classification_stops_before_checklist(self, inspect, post):
+        url = "https://example.com/"
+        inspect.return_value = page(url, fields=[field("Correo"), field("Publicidad", "checkbox")],
+                                    buttons=["Consultar"])
+        for choices in (
+            [{"id": 1, "kind": "invented"}],
+            [{"id": 1, "kind": "email"}, {"id": 1, "kind": "phone"}],
+            [{"id": 2, "kind": "phone"}, {"id": 1, "kind": "email"}],
+            [{"id": 1, "kind": []}],
+        ):
+            with self.subTest(choices=choices):
+                post.return_value.json.return_value = model_response("PREQUALIFICATION_FOUND", fields=choices)
+                result = explore(MagicMock(), url, 3000, 12)
+                self.assertEqual(result["status"], "INVALID_DECISION")
+                self.assertIsNone(result["requirements"])
+
+    @patch("agent_service.credit.decision.httpx.post")
+    @patch("agent_service.credit.flow.inspect")
+    def test_simulator_uses_objective_without_personal_data(self, inspect, post):
+        url = "https://example.com/"
+        inspect.return_value = page(url, fields=[field("Monto", "number"), field("Plazo", "number"),
+                                                 field("Correo")])
+        post.return_value.json.return_value = model_response("SIMULATOR_FOUND", fields=[
+            {"id": 1, "kind": "amount"}, {"id": 2, "kind": "term"}, {"id": 3, "kind": "email"},
+        ])
+        result = explore(MagicMock(), url, 3000, 12)
+        self.assertEqual(result["status"], "SIMULATOR_FOUND")
+        self.assertEqual(result["requirements"]["missing_data"], [])
+        self.assertEqual([f["kind"] for f in result["requirements"]["available_data"]], ["amount", "term"])
+        self.assertEqual(result["requirements"]["manual_review"][0]["kind"], "email")
         post.assert_called_once()
 
     def test_dedup_and_scope(self):

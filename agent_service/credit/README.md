@@ -9,8 +9,9 @@ sin conexión con el frontend, la API de Sarela ni PostgreSQL.
 | `browser.py` | Abre una página con Playwright, lee los elementos visibles y devuelve una observación o un error de acceso. |
 | `decision.py` | Reduce esa observación, pide una decisión a OpenAI y valida los identificadores elegidos. No navega. |
 | `flow.py` | Coordina la navegación: llama al navegador y a la decisión, sigue un enlace observado permitido o termina. |
+| `requirements.py` | Separa datos faltantes, disponibles, consentimientos y campos por revisar, sin otra llamada a la IA. |
 | `__init__.py` | Identifica el paquete Python. No ejecuta el agente. |
-| `tests/` | Pruebas del buscador, navegador y flujo (incluida la decisión). No forman parte de la ejecución del agente. |
+| `tests/` | Pruebas del buscador, navegador, flujo y requisitos. No forman parte de la ejecución del agente. |
 
 ## Orden de lectura y pruebas
 
@@ -31,7 +32,7 @@ flow.py (URL inicial, monto, plazo)
        -> página leída: decision.py (compact_observation, decide)
             -> FOLLOW_LINK: flow.py valida y repite con el enlace observado
             -> PREQUALIFICATION_FOUND / APPLICATION_FOUND / SIMULATOR_FOUND:
-               devolver la fuente y los campos observados
+               requirements.py: devolver la fuente, campos y lista de datos candidatos
             -> USER_INTERVENTION / STOP / error: terminar
 ```
 
@@ -40,6 +41,39 @@ rellenan ni se envían formularios, ni se aceptan consentimientos.
 El flujo registra sus pasos y consumo. Solo usar URLs públicas de confianza
 revisadas por el operador: faltan controles de aislamiento de red antes de
 integrar con la API o desplegar. Ver las limitaciones en el README principal.
+
+## Punto 5: identificar datos faltantes
+
+```bash
+python -m agent_service.credit.flow https://example.com/ 3000 12 --available email
+```
+
+`--available email` simula que el perfil tiene correo. Se puede repetir con otros
+tipos admitidos (consulta `flow --help`); no introducir un correo real, DNI ni
+otros valores. Sin este indicador se considera desconocida la disponibilidad de
+datos de perfil. El objetivo ya aporta monto y plazo. No se conecta al usuario
+autenticado ni se transmite disponibilidad del perfil al modelo.
+
+La misma decisión de IA clasifica los campos observados con un vocabulario
+común (ninguna plantilla por entidad). Python comprueba sus identificadores y
+genera `requirements`:
+
+- `missing_data`: datos candidatos que faltan; no prueba que sean obligatorios.
+- `available_data`: tipos disponibles del objetivo o del perfil simulado.
+  Esto no comprueba validez, compatibilidad con las opciones ni autorización.
+- `consents_to_review`: consentimientos que el usuario tendría que revisar.
+- `manual_review`: campos ambiguos, secretos, archivos, campos deshabilitados
+  o datos de perfil en un simulador; no solicitar desde este flujo.
+- `ignored_marketing`: casillas promocionales no marcadas como requeridas;
+  se dejan sin seleccionar. Si la página las declara requeridas, van a revisión.
+- `execution_enabled: false`: solo diagnóstico, sin recoger ni enviar valores.
+
+Cada campo conserva su id, etiqueta y opciones observadas. Se indica
+`HTML_REQUIRED` solo si el navegador observó ese atributo/señal accesible;
+`UNCONFIRMED` no equivale a opcional. Si no se encuentra un formulario,
+`requirements` es nulo. El plan no verifica requisitos del prestamista ni
+autoriza acciones. No hay llamadas adicionales a OpenAI; la clasificación
+puede añadir algunos tokens a la decisión existente.
 
 ## Pruebas automáticas
 
