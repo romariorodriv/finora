@@ -95,93 +95,108 @@ def observe(page):
     }""")
 
 
-def inspect(browser, url):
-    """Open one manually selected HTTPS page in a fresh context, read, close."""
-    started = monotonic()
-    result = {"url": url, "status": "NOT_OPENED", "http_status": None,
-              "final_url": None, "document": None, "api_requests": 0}
-    try:
-        host = public_host(url)
-    except ValueError as error:
-        return {**result, "status": str(error), "elapsed_ms": 0}
-    failure = check_host(host)
-    if failure:
-        return {**result, "status": failure,
-                "elapsed_ms": round((monotonic() - started) * 1000)}
+class ReadSession:
+    """One disposable read-only browser context/page for a reviewed research run."""
 
-    checked = {host: None}
-    requests = Counter()
-    blocked = Counter()
-    document_block = None
-    context = browser.new_context(service_workers="block", accept_downloads=False)
+    def __init__(self, browser):
+        self.browser = browser
+        self.context = None
+        self.page = None
 
-    def route_request(route):
-        nonlocal document_block
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        if self.context is not None:
+            self.context.close()
+            self.context = None
+            self.page = None
+
+    def _route(self, route):
         request = route.request
-        requests["attempts"] += 1
+        self.requests["attempts"] += 1
         reason = None
-        if requests["attempts"] > 120:
+        if self.requests["attempts"] > 120:
             reason = "REQUEST_LIMIT"
         elif request.method not in ("GET", "HEAD"):
             reason = "NON_READ_METHOD"
         else:
             try:
                 destination = public_host(request.url)
-                if destination not in checked:
-                    checked[destination] = check_host(destination)
-                reason = checked[destination]
+                if destination not in self.checked:
+                    self.checked[destination] = check_host(destination)
+                reason = self.checked[destination]
             except ValueError as error:
                 reason = str(error)
         if reason:
-            blocked[reason] += 1
+            self.blocked[reason] += 1
             if request.is_navigation_request() and request.resource_type == "document":
-                document_block = reason
+                self.document_block = reason
             route.abort()
         else:
-            requests["allowed"] += 1
+            self.requests["allowed"] += 1
             route.continue_()
 
-    def block_socket(ws):
-        blocked["WEBSOCKET"] += 1
+    def _block_socket(self, ws):
+        self.blocked["WEBSOCKET"] += 1
         ws.close()
 
-    try:
-        context.route("**/*", route_request)
-        context.route_web_socket("**/*", block_socket)
-        page = context.new_page()
-        document_response = {}
+    def _response(self, response):
+        if response.request.is_navigation_request() and response.request.resource_type == "document":
+            try:
+                if response.frame == self.page.main_frame:
+                    self.document_response.update(status=response.status,
+                                                  content_type=response.headers.get("content-type", ""))
+            except Error:
+                pass
 
-        def record_response(response):
-            if response.request.is_navigation_request() and response.request.resource_type == "document":
-                try:
-                    if response.frame == page.main_frame:
-                        document_response.update(status=response.status,
-                                                 content_type=response.headers.get("content-type", ""))
-                except Error:
-                    pass
+    def read(self, url):
+        """Read a page without filling fields; reset the existing per-read limits."""
+        started = monotonic()
+        result = {"url": url, "status": "NOT_OPENED", "http_status": None,
+                  "final_url": None, "document": None, "api_requests": 0}
+        try:
+            host = public_host(url)
+        except ValueError as error:
+            return {**result, "status": str(error), "elapsed_ms": 0}
+        failure = check_host(host)
+        if failure:
+            return {**result, "status": failure,
+                    "elapsed_ms": round((monotonic() - started) * 1000)}
 
-        page.on("response", record_response)
+        self.checked = {host: None}
+        self.requests = Counter()
+        self.blocked = Counter()
+        self.document_block = None
+        self.document_response = {}
+        if self.context is None:
+            self.context = self.browser.new_context(service_workers="block", accept_downloads=False)
+            self.context.route("**/*", self._route)
+            self.context.route_web_socket("**/*", self._block_socket)
+            self.page = self.context.new_page()
+            self.page.on("response", self._response)
+        page = self.page
         try:
             response = page.goto(url, wait_until="domcontentloaded", timeout=20_000)
             if response is not None:
-                document_response.update(status=response.status,
+                self.document_response.update(status=response.status,
                                          content_type=response.headers.get("content-type", ""))
             result["final_url"] = page.url
-            if document_response.get("status", 0) >= 400:
-                result["status"] = "HTTP_FORBIDDEN" if document_response["status"] == 403 else "HTTP_ERROR"
-            elif "application/pdf" in document_response.get("content_type", "").lower():
+            if self.document_response.get("status", 0) >= 400:
+                result["status"] = "HTTP_FORBIDDEN" if self.document_response["status"] == 403 else "HTTP_ERROR"
+            elif "application/pdf" in self.document_response.get("content_type", "").lower():
                 result["status"] = "NON_HTML_DOCUMENT"
-            elif document_response.get("content_type") and "html" not in document_response["content_type"].lower():
+            elif self.document_response.get("content_type") and "html" not in self.document_response["content_type"].lower():
                 result["status"] = "NON_HTML_DOCUMENT"
-            elif not document_response.get("status"):
+            elif not self.document_response.get("status"):
                 result["status"] = "NO_DOCUMENT_RESPONSE"
             else:
                 # Bounded settling time for client-rendered fields, not network-idle.
                 page.wait_for_timeout(1200)
                 result["final_url"] = page.url
-                if document_response.get("status", 0) >= 400:
+                if self.document_response.get("status", 0) >= 400:
                     result["status"] = "HTTP_ERROR"
-                elif "pdf" in document_response.get("content_type", "").lower():
+                elif "pdf" in self.document_response.get("content_type", "").lower():
                     result["status"] = "NON_HTML_DOCUMENT"
                 else:
                     result["document"] = observe(page)
@@ -189,25 +204,28 @@ def inspect(browser, url):
         except TimeoutError:
             result["status"] = "NAVIGATION_TIMEOUT"
         except Error as error:
-            if "application/pdf" in document_response.get("content_type", "").lower():
+            if "application/pdf" in self.document_response.get("content_type", "").lower():
                 result["status"] = "NON_HTML_DOCUMENT"
-            elif document_block:
-                result["status"] = document_block
+            elif self.document_block:
+                result["status"] = self.document_block
             elif "ERR_NAME_NOT_RESOLVED" in str(error):
                 result["status"] = "DNS_FAILURE"
             else:
                 result["status"] = "NAVIGATION_ERROR"
-        result["http_status"] = document_response.get("status")
+        result["http_status"] = self.document_response.get("status")
         if result["http_status"] == 403:
             result["status"] = "HTTP_FORBIDDEN"
         result["final_url"] = result["final_url"] or page.url
-    finally:
-        context.close()
+        result["requests"] = dict(self.requests)
+        result["blocked"] = dict(self.blocked)
+        result["elapsed_ms"] = round((monotonic() - started) * 1000)
+        return result
 
-    result["requests"] = dict(requests)
-    result["blocked"] = dict(blocked)
-    result["elapsed_ms"] = round((monotonic() - started) * 1000)
-    return result
+
+def inspect(browser, url):
+    """Stand-alone probe, preserving the one-page disposable context contract."""
+    with ReadSession(browser) as session:
+        return session.read(url)
 
 
 def main():

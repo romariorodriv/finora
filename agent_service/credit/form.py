@@ -14,11 +14,20 @@ FILLABLE = {"text", "email", "tel", "number", "date", "textarea", "select-one"}
 WAIT_MS = 200
 
 
-def _capture(page):
+def capture_document(page):
     """Pin the actual DOM elements and their observed descriptors, not selectors."""
     snapshot = page.evaluate_handle(FIELD_SCAN_JS)
-    document = observe(page)
-    document["fields"] = page.evaluate("(items) => items.map(item => item.field)", snapshot)
+    try:
+        document = observe(page)
+        document["fields"] = page.evaluate("(items) => items.map(item => item.field)", snapshot)
+        return snapshot, document
+    except Exception:
+        snapshot.dispose()
+        raise
+
+
+def _capture(page):
+    snapshot, document = capture_document(page)
     return snapshot, compact_observation(document, [], 3000, 12)
 
 

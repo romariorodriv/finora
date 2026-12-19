@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 
 from playwright.sync_api import TimeoutError, sync_playwright
 
-from ..browser import check_host, inspect, observe, public_host
+from ..browser import ReadSession, check_host, inspect, observe, public_host
 
 
 class BrowserPolicyTests(unittest.TestCase):
@@ -94,6 +94,30 @@ class BrowserPolicyTests(unittest.TestCase):
         self.assertEqual(result["blocked"], {"NON_READ_METHOD": 1})
         route.abort.assert_called_once()
         route.continue_.assert_not_called()
+
+
+    @patch("agent_service.credit.browser.check_host", return_value=None)
+    @patch("agent_service.credit.browser.observe", return_value={"fields": []})
+    def test_session_reuses_context_and_page_then_closes(self, observed, dns):
+        browser = MagicMock()
+        context = browser.new_context.return_value
+        page = context.new_page.return_value
+        page.goto.return_value.status = 200
+        page.goto.return_value.headers = {"content-type": "text/html"}
+        with ReadSession(browser) as session:
+            page.url = "https://example.com/"
+            first = session.read(page.url)
+            page.url = "https://example.com/consult"
+            second = session.read(page.url)
+            self.assertEqual(first["status"], "PAGE_READ")
+            self.assertEqual(second["status"], "PAGE_READ")
+            context.close.assert_not_called()
+        browser.new_context.assert_called_once()
+        context.new_page.assert_called_once()
+        context.route.assert_called_once()
+        page.on.assert_called_once()
+        context.close.assert_called_once()
+        self.assertEqual(page.goto.call_count, 2)
 
 
 class RenderedDocumentTests(unittest.TestCase):

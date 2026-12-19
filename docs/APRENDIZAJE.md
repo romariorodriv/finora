@@ -15,8 +15,11 @@
 6. Rellenado local: ejecutar `python -m agent_service.credit.form all` con
    páginas sintéticas y datos ficticios. Comprobar valores y detenerse ante
    cambios de DOM; mantener cerrado el camino de envío real.
-7. Ejecución: prueba controlada y consulta explícitamente autorizada en un
+7. Integración del recorrido: `python -m agent_service.credit.flow demo 3000 12`
+   (páginas sintéticas, pausa y rellenado); después `flow discover 3000 12`
+   para búsqueda real y lectura de una URL revisada, sin rellenado.
+8. Ejecución: prueba controlada y consulta explícitamente autorizada en un
    canal permitido. No superar CAPTCHA/403 ni afirmar aprobaciones no recibidas.
-8. Integración: un flujo de Credit simple; persistencia solo cuando haga falta.
+9. Integración con la aplicación: un flujo de Credit simple; persistencia solo cuando haga falta.
 
 Validar cada etapa antes de ampliar el código. No se necesita una base nueva.

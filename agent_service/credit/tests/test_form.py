@@ -1,11 +1,12 @@
 """Offline form policy and rendered DOM regression tests."""
 import os
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from playwright.sync_api import sync_playwright
 
 from ..form import DEMOS, DEMO_VALUES, _capture, _fill, run_demo
+from ..flow import run_demo_flow
 
 
 def choice(*kinds):
@@ -54,6 +55,30 @@ class RenderedFormTests(unittest.TestCase):
         snapshot, observation = _capture(self.page)
         self.addCleanup(snapshot.dispose)
         return snapshot, observation
+
+    @patch("httpx.post")
+    def test_integrated_demo_pauses_continues_in_same_document(self, post):
+        def confirm(requirements):
+            self.assertEqual([item["kind"] for item in requirements["missing_data"]],
+                             ["document_type", "document_number"])
+            self.assertEqual(requirements["available_data"][0]["kind"], "email")
+            return True
+        result = run_demo_flow(self.browser, 3000, 12, confirm)
+        self.assertEqual(result["status"], "FILLED_PENDING_REVIEW")
+        self.assertEqual(result["research"]["pages_attempted"], 2)
+        self.assertEqual(len(result["research"]["continuation"]["filled_fields"]), 3)
+        self.assertEqual(result["api_requests"], 0)
+        self.assertEqual(result["total_tokens"], 0)
+        self.assertFalse(result["submitted"])
+        self.assertFalse(result["execution_enabled"])
+        self.assertNotIn(DEMO_VALUES["email"], str(result))
+        post.assert_not_called()
+
+    def test_cancelled_demo_never_fills(self):
+        result = run_demo_flow(self.browser, 3000, 12, lambda _: False)
+        self.assertEqual(result["status"], "CANCELLED")
+        self.assertEqual(result["research"]["continuation"]["filled_fields"], [])
+        self.assertFalse(result["submitted"])
 
     def test_three_demo_scenarios(self):
         for scenario in DEMOS:

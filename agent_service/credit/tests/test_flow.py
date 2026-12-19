@@ -4,7 +4,7 @@ import os
 import unittest
 from unittest.mock import MagicMock, patch
 
-from ..flow import available_links, explore, visit_key
+from ..flow import available_links, discover_and_explore, explore, visit_key
 
 
 def model_response(action, link=None, fields=None, status="completed"):
@@ -31,7 +31,7 @@ def field(label, kind="text", **extra):
 @patch.dict(os.environ, {"OPENAI_API_KEY": "fixture-key", "SARELA_DECISION_MODEL": "test-model"})
 class FlowTests(unittest.TestCase):
     @patch("agent_service.credit.decision.httpx.post")
-    @patch("agent_service.credit.flow.inspect")
+    @patch("agent_service.credit.flow.ReadSession.read")
     def test_home_reaches_observed_prequalification_without_html_form(self, inspect, post):
         home = "https://www.example.com/"
         consult = "https://apply.example.com/consult?utm_source=home"
@@ -76,7 +76,7 @@ class FlowTests(unittest.TestCase):
         for call in post.call_args_list:
             self.assertNotIn("available", json.loads(call.kwargs["json"]["input"]))
             self.assertNotIn("SIMULATED_PROFILE", call.kwargs["json"]["input"])
-        self.assertEqual(inspect.call_args_list[1].args, (browser, consult))
+        self.assertEqual(inspect.call_args_list[1].args, (consult,))
         request = post.call_args_list[0].kwargs["json"]
         self.assertNotIn("tools", request)
         self.assertNotIn("utm_source", request["input"])
@@ -85,7 +85,7 @@ class FlowTests(unittest.TestCase):
         self.assertFalse(request["store"])
 
     @patch("agent_service.credit.decision.httpx.post")
-    @patch("agent_service.credit.flow.inspect")
+    @patch("agent_service.credit.flow.ReadSession.read")
     def test_forbidden_never_calls_model(self, inspect, post):
         url = "https://example.com/"
         inspect.return_value = page(url, status="HTTP_FORBIDDEN", final=url + "?challenge=private")
@@ -98,7 +98,7 @@ class FlowTests(unittest.TestCase):
         post.assert_not_called()
 
     @patch("agent_service.credit.decision.httpx.post")
-    @patch("agent_service.credit.flow.inspect")
+    @patch("agent_service.credit.flow.ReadSession.read")
     def test_unobserved_link_cannot_be_executed(self, inspect, post):
         url = "https://example.com/"
         inspect.return_value = page(url, links=[{"text": "Ver", "url": "https://example.com/loan"}])
@@ -109,7 +109,7 @@ class FlowTests(unittest.TestCase):
         post.assert_called_once()
 
     @patch("agent_service.credit.decision.httpx.post")
-    @patch("agent_service.credit.flow.inspect")
+    @patch("agent_service.credit.flow.ReadSession.read")
     def test_fake_field_and_empty_form_cannot_be_claimed(self, inspect, post):
         inspect.return_value = page("https://example.com/", fields=[field("Correo")], buttons=["Enviar"])
         post.return_value.json.return_value = model_response("PREQUALIFICATION_FOUND", fields=[{"id": 2, "kind": "email"}])
@@ -118,7 +118,7 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(result["observed_fields"], [])
 
     @patch("agent_service.credit.decision.httpx.post")
-    @patch("agent_service.credit.flow.inspect")
+    @patch("agent_service.credit.flow.ReadSession.read")
     def test_page_limit_at_three(self, inspect, post):
         urls = [f"https://example.com/{i}" for i in range(4)]
         inspect.side_effect = [page(urls[i], links=[{"text": "Siguiente", "url": urls[i+1]}])
@@ -131,7 +131,7 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(result["api_requests"], 3)
 
     @patch("agent_service.credit.decision.httpx.post")
-    @patch("agent_service.credit.flow.inspect")
+    @patch("agent_service.credit.flow.ReadSession.read")
     def test_outside_scope_redirect_not_interpreted(self, inspect, post):
         url = "https://example.com/"
         inspect.return_value = page(url, final="https://other.example/")
@@ -140,7 +140,7 @@ class FlowTests(unittest.TestCase):
         post.assert_not_called()
 
     @patch("agent_service.credit.decision.httpx.post")
-    @patch("agent_service.credit.flow.inspect")
+    @patch("agent_service.credit.flow.ReadSession.read")
     def test_redirect_back_does_not_repeat_decision(self, inspect, post):
         home = "https://example.com/"
         next_url = "https://example.com/next"
@@ -152,7 +152,7 @@ class FlowTests(unittest.TestCase):
         post.assert_called_once()
 
     @patch("agent_service.credit.decision.httpx.post")
-    @patch("agent_service.credit.flow.inspect")
+    @patch("agent_service.credit.flow.ReadSession.read")
     def test_incomplete_response_stops_without_retry(self, inspect, post):
         url = "https://example.com/"
         inspect.return_value = page(url)
@@ -162,7 +162,7 @@ class FlowTests(unittest.TestCase):
         post.assert_called_once()
 
     @patch("agent_service.credit.decision.httpx.post")
-    @patch("agent_service.credit.flow.inspect")
+    @patch("agent_service.credit.flow.ReadSession.read")
     def test_invalid_classification_stops_before_checklist(self, inspect, post):
         url = "https://example.com/"
         inspect.return_value = page(url, fields=[field("Correo"), field("Publicidad", "checkbox")],
@@ -180,7 +180,7 @@ class FlowTests(unittest.TestCase):
                 self.assertIsNone(result["requirements"])
 
     @patch("agent_service.credit.decision.httpx.post")
-    @patch("agent_service.credit.flow.inspect")
+    @patch("agent_service.credit.flow.ReadSession.read")
     def test_simulator_uses_objective_without_personal_data(self, inspect, post):
         url = "https://example.com/"
         inspect.return_value = page(url, fields=[field("Monto", "number"), field("Plazo", "number"),
@@ -205,3 +205,54 @@ class FlowTests(unittest.TestCase):
                               {"text": "HTTP", "url": "http://example.com/loan"}]}
         links = available_links(document, "example.com", {visit_key(home)})
         self.assertEqual([link["text"] for link in links], ["A"])
+
+
+class DiscoveryIntegrationTests(unittest.TestCase):
+    def found(self, status="CANDIDATES_FOUND", tokens=100):
+        return {"status": status, "api_requests": 1, "total_tokens": tokens,
+                "candidates": [{"url": "https://example.com/one", "title": "Uno"},
+                               {"url": "https://example.net/two", "title": "Dos"}]}
+
+    def test_one_search_selected_citation_and_combined_cost(self):
+        discover = MagicMock(return_value=self.found())
+        read = MagicMock(return_value=page("https://example.net/two"))
+        judge = MagicMock(return_value={"decision": {"action": "STOP", "link_id": None,
+                          "fields": [], "reason": "Prueba"}, "api_requests": 1, "total_tokens": 50})
+        result = discover_and_explore(MagicMock(), 3000, 12, lambda candidates: 2,
+                                      search_fn=discover, read_page=read, judge=judge)
+        discover.assert_called_once_with(3000, 12)
+        read.assert_called_once_with("https://example.net/two")
+        judge.assert_called_once()
+        self.assertEqual(result["api_requests"], 2)
+        self.assertEqual(result["total_tokens"], 150)
+        self.assertEqual(result["selected_url"], "https://example.net/two")
+        self.assertFalse(result["execution_enabled"])
+
+    def test_partial_search_cancel_and_invalid_selection_never_navigate(self):
+        read, judge = MagicMock(), MagicMock()
+        for status, selection, expected in (
+                ("PROVIDER_INCOMPLETE", 1, "PROVIDER_INCOMPLETE"),
+                ("CANDIDATES_FOUND", None, "CANCELLED"),
+                ("CANDIDATES_FOUND", 999, "INVALID_SELECTION")):
+            with self.subTest(status=status, selection=selection):
+                select = MagicMock(return_value=selection)
+                result = discover_and_explore(MagicMock(), 3000, 12, select,
+                    search_fn=lambda *_: self.found(status), read_page=read, judge=judge)
+                self.assertEqual(result["status"], expected)
+                self.assertIsNone(result["research"])
+                if status == "PROVIDER_INCOMPLETE":
+                    select.assert_not_called()
+        read.assert_not_called()
+        judge.assert_not_called()
+
+    def test_live_flow_rejects_form_callback(self):
+        with self.assertRaises(ValueError):
+            explore(MagicMock(), "https://example.com/", 3000, 12, on_form=MagicMock())
+
+    def test_unknown_token_usage_stays_unknown(self):
+        read = MagicMock(return_value=page("https://example.com/one", status="HTTP_FORBIDDEN"))
+        result = discover_and_explore(MagicMock(), 3000, 12, lambda _: 1,
+                    search_fn=lambda *_: self.found(tokens=None), read_page=read)
+        self.assertEqual(result["status"], "HTTP_FORBIDDEN")
+        self.assertEqual(result["api_requests"], 1)
+        self.assertIsNone(result["total_tokens"])

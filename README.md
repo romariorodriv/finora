@@ -96,6 +96,7 @@ solo enlaces HTTPS de la misma familia de hostname: si el sitio inicial es
 verificación de identidad ni un control de egress. Un redirect fuera de alcance
 detiene la interpretación, no impide que Chromium haya realizado la petición.
 
+Una sesión desechable comparte contexto y pestaña durante el recorrido.
 Máximo tres páginas (dos enlaces adicionales) y una llamada sin herramientas
 a OpenAI por página legible; cero llamadas ante error de acceso. El modelo
 predeterminado es `gpt-6-luna` (configurable con `SARELA_DECISION_MODEL`).
@@ -130,8 +131,27 @@ Los dos primeros deben reportar `FILLED_PENDING_REVIEW`; el último,
 aceptan consentimientos. El comando no acepta URLs externas ni valores reales.
 El flujo público sigue siendo de solo lectura. Ver [guía de Credit](agent_service/credit/README.md).
 
-Siguiente: validar este ensayo y luego diseñar la ejecución autorizada en una
-sesión aislada con destino verificado.
+### Prueba del recorrido integrado
+
+```bash
+python -m agent_service.credit.flow demo 3000 12
+```
+
+Sin red ni OpenAI: búsqueda y decisiones simuladas, navegación real de dos
+páginas sintéticas y pausa para continuar con datos ficticios. Escribir
+`demo` al pedirlo (Enter solo cancela); se espera `FILLED_PENDING_REVIEW`.
+No se introduce ningún dato real ni se envía el formulario.
+
+```bash
+python -m agent_service.credit.flow discover 3000 12 --available email
+```
+
+Búsqueda pública real y lectura de una URL citada elegida por el operador.
+Una búsqueda, hasta tres lecturas en el mismo contexto, métricas agregadas.
+Sin rellenado ni envío real. Ver [guía de Credit](agent_service/credit/README.md).
+
+Siguiente: validar estos recorridos y luego diseñar la ejecución autorizada en
+una sesión aislada con destino verificado.
 No introducir colas, memoria ni persistencia nueva hasta justificar su necesidad.
 
 - [Operación y limpieza de Credit](docs/OPERACION.md)

@@ -8,7 +8,7 @@ sin conexión con el frontend, la API de Sarela ni PostgreSQL.
 | `search.py` | Recibe monto y plazo, busca candidatos citados mediante OpenAI Web Search y devuelve URLs. |
 | `browser.py` | Abre una página con Playwright, lee los elementos visibles y devuelve una observación o un error de acceso. |
 | `decision.py` | Reduce esa observación, pide una decisión a OpenAI y valida los identificadores elegidos. No navega. |
-| `flow.py` | Coordina la navegación: llama al navegador y a la decisión, sigue un enlace observado permitido o termina. |
+| `flow.py` | Coordina búsqueda, selección revisada, navegación y requisitos; en el demo conecta además la pausa y el rellenado. |
 | `requirements.py` | Separa datos faltantes, disponibles, consentimientos y campos por revisar, sin otra llamada a la IA. |
 | `form.py` | Ensayo local de rellenado de controles observados; comprueba identidad, valores y cambios de DOM. No navega a entidades ni envía formularios. |
 | `__init__.py` | Identifica el paquete Python. No ejecuta el agente. |
@@ -23,12 +23,14 @@ instalado:
 2. `python -m agent_service.credit.browser https://example.com/` — prueba la lectura de una URL revisada.
 3. `python -m agent_service.credit.flow https://example.com/ 3000 12` — ejecuta el flujo de una URL revisada.
 
-La búsqueda todavía es independiente: se elige manualmente una de sus URLs.
+También se puede buscar y navegar en el mismo comando (ver integración más
+abajo). En modo público se revisa y elige una URL; las páginas de ese recorrido
+comparten un contexto y pestaña desechables, sin introducir valores.
 El flujo sigue este recorrido:
 
 ```text
 flow.py (URL inicial, monto, plazo)
-  -> browser.py (inspect)
+  -> browser.py (ReadSession.read)
        -> error: terminar sin llamar al modelo
        -> página leída: decision.py (compact_observation, decide)
             -> FOLLOW_LINK: flow.py valida y repite con el enlace observado
@@ -87,7 +89,7 @@ Abre páginas sintéticas incluidas en el código, con un contexto desechable
 sin red, valores ficticios y una decisión simulada que tiene el mismo esquema
 que la IA. La prueba no usa API key ni consume tokens. No admite URL, perfil
 o valores personales. El descubrimiento público (`flow.py`) sigue en modo
-lectura y cierra su contexto; todavía no conecta con el rellenado.
+lectura y cierra su contexto al finalizar; no conecta páginas reales con el rellenado.
 
 El módulo comparte el detector de campos del navegador. Captura los elementos
 de la misma página, compara identidad y metadatos antes y después de cada
@@ -113,6 +115,45 @@ No hay rollback de campos en este diagnóstico: se cierra el contexto.
 `submitted: false`, `execution_enabled: false` en todos los casos.
 No usar esta prueba como ejecutor público o de producción. Falta conectar una
 sesión mantenida, los datos autorizados y una revisión de destino/efectos.
+
+## Punto 7: integrar el recorrido
+
+### Sin red ni IA: ensayo completo
+
+```bash
+python -m agent_service.credit.flow demo 3000 12
+```
+
+Usa búsqueda y decisiones simuladas sobre dos páginas sintéticas (portada y
+formulario nativo). La navegación y el rellenado sí usan Chromium real. El
+coordinador común sigue el enlace de la portada y calcula los datos faltantes
+con el correo ficticio ya disponible. Cuando la consola muestre la pausa,
+escribir exactamente `demo` y pulsar Enter para aportar solo datos ficticios,
+o solo Enter para cancelar. No introducir DNI, correo ni otros valores reales.
+El contexto, la página y los elementos observados permanecen vivos durante la
+pausa. El rellenado vuelve a validar esos elementos; si cambiaron, se detiene.
+Se espera `FILLED_PENDING_REVIEW`, dos páginas, tres campos verificados en
+`research.continuation`, cero llamadas/tokens y ningún envío. La cancelación
+devuelve `CANCELLED` y no rellena campos.
+
+### Búsqueda y navegación pública combinadas
+
+```bash
+python -m agent_service.credit.flow discover 3000 12 --available email
+```
+
+Usa la API key como antes. Ejecuta una búsqueda, presenta hasta seis citas y
+espera que el operador revise y seleccione una URL por número (Enter cancela).
+No navega si la búsqueda fue incompleta o la selección no es válida. La
+selección manual solo autoriza la prueba de lectura; no acredita la identidad
+del prestamista. La URL inicial y hasta dos enlaces adicionales se leen en una
+misma sesión de navegador. El resultado agrega consumo de búsqueda y decisiones
+sin sumar métricas desconocidas como cero. Un 403 o timeout se reporta sin
+interpretar la página ni reintentar; no se investiga otra entidad automáticamente
+en este ensayo. El comando público no invoca el rellenado ni pide o envía datos
+personales. No ejecutar con URLs arbitrarias ni publicar como endpoint; siguen
+pendientes aislamiento de red, canal autorizado y consentimiento antes de una
+consulta real.
 
 ## Pruebas automáticas
 
