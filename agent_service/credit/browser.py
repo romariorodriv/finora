@@ -45,17 +45,17 @@ def check_host(host):
     return None
 
 
-def observe(page):
-    """Read one rendered document; never inspect values entered in fields."""
-    return page.evaluate("""() => {
+# Shared scan: read-only observation and the offline filler use the same order
+# and descriptors. Element handles are never sent to the model.
+FIELD_SCAN_JS = """() => {
         const clean = (s, n = 160) => String(s || '').trim().replace(/\\s+/g, ' ').slice(0, n);
         const visible = el => el.getClientRects().length > 0 &&
             getComputedStyle(el).visibility === 'visible' &&
             getComputedStyle(el).display !== 'none';
         const forms = [...document.forms];
-        const fields = [...document.querySelectorAll('input, select, textarea')]
+        return [...document.querySelectorAll('input, select, textarea')]
             .filter(el => visible(el) && !['hidden','submit','reset','button','image'].includes(el.type))
-            .slice(0, 40).map(el => ({
+            .slice(0, 40).map(el => ({element: el, field: {
                 type: el.type || el.tagName.toLowerCase(),
                 label: clean([...el.labels || []].map(x => x.innerText).join(' ') ||
                     el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.name),
@@ -65,7 +65,19 @@ def observe(page):
                 ...(el.tagName === 'SELECT' ? {
                     options: [...el.options].slice(0, 12).map(option => clean(option.text, 80))
                 } : {})
-            }));
+            }}));
+    }"""
+
+
+def observe(page):
+    """Read one rendered document; never inspect values entered in fields."""
+    return page.evaluate("""() => {
+        const clean = (s, n = 160) => String(s || '').trim().replace(/\\s+/g, ' ').slice(0, n);
+        const visible = el => el.getClientRects().length > 0 &&
+            getComputedStyle(el).visibility === 'visible' &&
+            getComputedStyle(el).display !== 'none';
+        const forms = [...document.forms];
+        const fields = (""" + FIELD_SCAN_JS + """)().map(item => item.field);
         const links = [...document.querySelectorAll('a[href]')]
             .filter(el => visible(el) && el.protocol === 'https:' && clean(el.innerText))
             .slice(0, 40).map(el => ({text: clean(el.innerText), url: el.href}));

@@ -12,8 +12,11 @@
 5. Identificación de datos faltantes: repetir el flujo con `--available email`
    para simular el perfil. Revisar `requirements`; no recoger datos reales
    ni asumir que un campo es obligatorio o autorizado.
-6. Ejecución: prueba controlada y consulta explícitamente autorizada en un
+6. Rellenado local: ejecutar `python -m agent_service.credit.form all` con
+   páginas sintéticas y datos ficticios. Comprobar valores y detenerse ante
+   cambios de DOM; mantener cerrado el camino de envío real.
+7. Ejecución: prueba controlada y consulta explícitamente autorizada en un
    canal permitido. No superar CAPTCHA/403 ni afirmar aprobaciones no recibidas.
-7. Integración: un flujo de Credit simple; persistencia solo cuando haga falta.
+8. Integración: un flujo de Credit simple; persistencia solo cuando haga falta.
 
 Validar cada etapa antes de ampliar el código. No se necesita una base nueva.

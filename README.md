@@ -118,8 +118,20 @@ marketing y revisión manual. `--available email` solo simula disponibilidad
 (no introducir valores personales). No se recoge ni se envía información.
 Ver [guía de Credit](agent_service/credit/README.md) para las métricas y límites.
 
-Siguiente: validar la identificación en páginas reales y luego diseñar una
-consulta expresamente autorizada.
+### Prueba de rellenado local (sin OpenAI)
+
+```bash
+python -m agent_service.credit.form all
+```
+
+Tres escenarios sintéticos sin red: HTML, JavaScript y campos progresivos.
+Los dos primeros deben reportar `FILLED_PENDING_REVIEW`; el último,
+`FORM_CHANGED`. Se comprueban elementos y valores, no se pulsa enviar ni se
+aceptan consentimientos. El comando no acepta URLs externas ni valores reales.
+El flujo público sigue siendo de solo lectura. Ver [guía de Credit](agent_service/credit/README.md).
+
+Siguiente: validar este ensayo y luego diseñar la ejecución autorizada en una
+sesión aislada con destino verificado.
 No introducir colas, memoria ni persistencia nueva hasta justificar su necesidad.
 
 - [Operación y limpieza de Credit](docs/OPERACION.md)

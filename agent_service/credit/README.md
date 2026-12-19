@@ -10,8 +10,9 @@ sin conexión con el frontend, la API de Sarela ni PostgreSQL.
 | `decision.py` | Reduce esa observación, pide una decisión a OpenAI y valida los identificadores elegidos. No navega. |
 | `flow.py` | Coordina la navegación: llama al navegador y a la decisión, sigue un enlace observado permitido o termina. |
 | `requirements.py` | Separa datos faltantes, disponibles, consentimientos y campos por revisar, sin otra llamada a la IA. |
+| `form.py` | Ensayo local de rellenado de controles observados; comprueba identidad, valores y cambios de DOM. No navega a entidades ni envía formularios. |
 | `__init__.py` | Identifica el paquete Python. No ejecuta el agente. |
-| `tests/` | Pruebas del buscador, navegador, flujo y requisitos. No forman parte de la ejecución del agente. |
+| `tests/` | Pruebas del buscador, navegador, flujo, requisitos y rellenado. No forman parte de la ejecución del agente. |
 
 ## Orden de lectura y pruebas
 
@@ -74,6 +75,44 @@ Cada campo conserva su id, etiqueta y opciones observadas. Se indica
 `requirements` es nulo. El plan no verifica requisitos del prestamista ni
 autoriza acciones. No hay llamadas adicionales a OpenAI; la clasificación
 puede añadir algunos tokens a la decisión existente.
+
+## Punto 6: rellenado aislado sin OpenAI
+
+```bash
+python -m agent_service.credit.form all
+```
+
+El comando acepta exclusivamente `all`, `html`, `javascript` o `progressive`.
+Abre páginas sintéticas incluidas en el código, con un contexto desechable
+sin red, valores ficticios y una decisión simulada que tiene el mismo esquema
+que la IA. La prueba no usa API key ni consume tokens. No admite URL, perfil
+o valores personales. El descubrimiento público (`flow.py`) sigue en modo
+lectura y cierra su contexto; todavía no conecta con el rellenado.
+
+El módulo comparte el detector de campos del navegador. Captura los elementos
+de la misma página, compara identidad y metadatos antes y después de cada
+interacción, utiliza `fill` o `select_option` y comprueba el valor escrito.
+No pulsa botones, acepta consentimientos ni reemplaza valores existentes.
+Las opciones ambiguas, controles no soportados, campos desconocidos,
+secretos y duplicados requieren revisión. Solo se prueban elementos nativos de
+la página principal; no widgets personalizados ni iframes.
+
+Resultados esperados:
+- `html`: `FILLED_PENDING_REVIEW`, tres campos verificados; consentimiento
+  y marketing intactos.
+- `javascript`: `FILLED_PENDING_REVIEW`, tres campos renderizados por JS.
+- `progressive`: `FORM_CHANGED`. Aparece un campo nuevo; el resultado
+  incluye `current_fields` (sin valores) y requiere reclasificar. No se continúa
+  usando IDs antiguos, incluso si un elemento reemplazado parece idéntico.
+
+`attempted_fields` muestra las acciones intentadas; `filled_fields` registra
+las que se verificaron en su momento. Si cambia la página o falla una
+verificación final no se considera listo el formulario. La pausa de
+estabilización es acotada, no garantiza detectar cambios arbitrariamente tardíos.
+No hay rollback de campos en este diagnóstico: se cierra el contexto.
+`submitted: false`, `execution_enabled: false` en todos los casos.
+No usar esta prueba como ejecutor público o de producción. Falta conectar una
+sesión mantenida, los datos autorizados y una revisión de destino/efectos.
 
 ## Pruebas automáticas
 
