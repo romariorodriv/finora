@@ -24,8 +24,8 @@ instalado:
 3. `python -m agent_service.credit.flow https://example.com/ 3000 12` — ejecuta el flujo de una URL revisada.
 
 También se puede buscar y navegar en el mismo comando (ver integración más
-abajo). En modo público se revisa y elige una URL; las páginas de ese recorrido
-comparten un contexto y pestaña desechables, sin introducir valores.
+abajo). En modo público se revisa un lote o una URL; cada recorrido de una
+entidad comparte un contexto y pestaña desechables, sin introducir valores.
 El flujo sigue este recorrido:
 
 ```text
@@ -142,18 +142,33 @@ devuelve `CANCELLED` y no rellena campos.
 python -m agent_service.credit.flow discover 3000 12 --available email
 ```
 
-Usa la API key como antes. Ejecuta una búsqueda, presenta hasta seis citas y
-espera que el operador revise y seleccione una URL por número (Enter cancela).
-No navega si la búsqueda fue incompleta o la selección no es válida. La
-selección manual solo autoriza la prueba de lectura; no acredita la identidad
-del prestamista. La URL inicial y hasta dos enlaces adicionales se leen en una
-misma sesión de navegador. El resultado agrega consumo de búsqueda y decisiones
-sin sumar métricas desconocidas como cero. Un 403 o timeout se reporta sin
-interpretar la página ni reintentar; no se investiga otra entidad automáticamente
-en este ensayo. El comando público no invoca el rellenado ni pide o envía datos
-personales. No ejecutar con URLs arbitrarias ni publicar como endpoint; siguen
-pendientes aislamiento de red, canal autorizado y consentimiento antes de una
-consulta real.
+Usa la API key como antes. Se ejecuta una búsqueda enfocada en consultas
+preaprobadas y solicitudes públicas. Se descartan documentos descargables por
+extensión, se eliminan duplicados y se conserva la cita con mejores señales
+por familia aproximada de dominios (no es prueba de identidad ni permiso de
+navegación). El orden se calcula con texto y URL, sin otra llamada a IA. Los
+resultados brutos permanecen en `discovery`, y `ranked_candidates` y
+`excluded_candidates` permiten comprobar el filtro.
+
+Revisa las hasta seis URLs mostradas. Escribe `s` para autorizar las primeras
+tres (o todas si hay menos); un número autoriza solo esa cita; Enter cancela.
+No navega si la búsqueda fue incompleta o la selección no es válida.
+Cada candidato abre una sesión independiente, con hasta tres páginas. Un 403
+se reporta sin interpretación ni reintento y se continúa con el próximo
+candidato autorizado. Se detiene al encontrar una pantalla de consulta o
+solicitud, no confundida con una aprobación. Un simulador se conserva como
+resultado alternativo mientras se busca una consulta. Un error del proveedor
+de IA detiene el lote.
+
+Límites totales: tres candidatos, seis intentos de página y cuatro llamadas
+de decisión, más una petición de búsqueda. `attempts`, `pages_attempted`,
+`decision_requests`, `stop_reason` y `total_tokens` registran el resultado y
+consumo combinado sin sumar usos desconocidos como cero. Si no se confirma
+una consulta en el lote, `NO_ACTIONABLE_CHANNEL` no equivale a un rechazo
+de crédito. Los límites controlan llamadas, no garantizan un coste fijo.
+El comando público no invoca el rellenado ni pide o envía datos personales.
+No ejecutar con URLs arbitrarias ni publicar como endpoint; siguen pendientes
+aislamiento de red, canal autorizado y consentimiento antes de una consulta real.
 
 ## Pruebas automáticas
 

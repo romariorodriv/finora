@@ -146,9 +146,13 @@ No se introduce ningún dato real ni se envía el formulario.
 python -m agent_service.credit.flow discover 3000 12 --available email
 ```
 
-Búsqueda pública real y lectura de una URL citada elegida por el operador.
-Una búsqueda, hasta tres lecturas en el mismo contexto, métricas agregadas.
-Sin rellenado ni envío real. Ver [guía de Credit](agent_service/credit/README.md).
+Búsqueda pública real, ordenada localmente por señales de consulta/solicitud.
+Revisa las URLs y escribe `s` para autorizar las primeras tres (o el número de
+una sola URL). No se navega por las restantes. Si un canal no se puede leer,
+se prueba el siguiente autorizado sin repetir la búsqueda.
+Máximo tres páginas por candidato, seis intentos de página y cuatro llamadas
+de decisión en total, además de la búsqueda. Sin rellenado ni envío real.
+Ver [guía de Credit](agent_service/credit/README.md).
 
 Siguiente: validar estos recorridos y luego diseñar la ejecución autorizada en
 una sesión aislada con destino verificado.

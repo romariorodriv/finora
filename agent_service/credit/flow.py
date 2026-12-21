@@ -3,7 +3,9 @@ import argparse
 import getpass
 import json
 import os
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+import re
+import unicodedata
+from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 from playwright.sync_api import Error, sync_playwright
 
@@ -14,6 +16,75 @@ from .search import search
 
 
 MAX_PAGES = 3
+MAX_CANDIDATES = 6
+MAX_ATTEMPTS = 3
+MAX_TOTAL_PAGES = 6
+MAX_TOTAL_DECISIONS = 4
+DOCUMENT_EXTENSIONS = (".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".zip")
+ACTIONABLE = {"PREQUALIFICATION_FOUND", "APPLICATION_FOUND"}
+
+
+def is_document(url):
+    return unquote(urlsplit(url).path).lower().rstrip("/").endswith(DOCUMENT_EXTENSIONS)
+
+
+def candidate_group(url):
+    """Approximate site grouping for cost only, never a trust or navigation policy."""
+    host = public_host(url).lower().rstrip(".")
+    parts = host.split(".")
+    if len(parts) >= 3 and parts[-1] == "pe" and parts[-2] in (
+            "com", "net", "org", "edu", "gob", "nom", "mil"):
+        return ".".join(parts[-3:])
+    if len(parts) >= 2 and parts[-1] in ("pe", "com", "net", "org"):
+        return ".".join(parts[-2:])
+    return host.removeprefix("www.")
+
+
+def candidate_score(candidate):
+    """Order by observable URL/title clues; this does not validate a form."""
+    raw = unquote(urlsplit(candidate["url"]).path) + " " + str(candidate.get("title", ""))
+    normalized = unicodedata.normalize("NFKD", raw.lower())
+    words = re.sub(r"[^a-z0-9]+", " ", "".join(c for c in normalized if not unicodedata.combining(c)))
+    if re.search(r"pre ?aprob|pre ?calific|pre ?evalu|consult", words):
+        return 3
+    if re.search(r"solicit|pide (tu|un)|pedir|credito en linea|prestamo online", words):
+        return 2
+    if re.search(r"credito personal|prestamo personal|libre disponibilidad|credito|prestamo", words):
+        return 1
+    return 0
+
+
+def rank_candidates(candidates):
+    """Retain the strongest cited page per approximate site, with stable ties."""
+    valid = []
+    seen = set()
+    counts = {"documents": 0, "invalid_urls": 0, "duplicate_urls": 0, "duplicate_sites": 0}
+    for candidate in candidates:
+        url = candidate["url"]
+        try:
+            public_host(url)
+            key = visit_key(url)
+        except ValueError:
+            counts["invalid_urls"] += 1
+            continue
+        if is_document(url):
+            counts["documents"] += 1
+            continue
+        if key in seen:
+            counts["duplicate_urls"] += 1
+            continue
+        seen.add(key)
+        valid.append(candidate)
+    ranked = sorted(valid, key=candidate_score, reverse=True)
+    chosen, groups = [], set()
+    for candidate in ranked:
+        group = candidate_group(candidate["url"])
+        if group in groups:
+            counts["duplicate_sites"] += 1
+            continue
+        groups.add(group)
+        chosen.append(candidate)
+    return chosen[:MAX_CANDIDATES], counts
 
 
 def visit_key(url):
@@ -42,7 +113,7 @@ def available_links(document, scope, visited):
         if not permitted_site(url, scope):
             continue
         key = visit_key(url)
-        if key in seen or urlsplit(url).path.lower().endswith(".pdf"):
+        if key in seen or is_document(url):
             continue
         seen.add(key)
         links.append({"id": len(links) + 1, "text": link["text"][:120], "url": url})
@@ -52,7 +123,7 @@ def available_links(document, scope, visited):
 
 
 def explore(browser, start_url, amount, term_months, available=(), *,
-            read_page=None, judge=None, on_form=None):
+            read_page=None, judge=None, on_form=None, max_pages=MAX_PAGES):
     """Same bounded coordinator for public research and the isolated test."""
     if read_page is None:
         # Live mode always reads only. An offline callback cannot be attached
@@ -61,7 +132,7 @@ def explore(browser, start_url, amount, term_months, available=(), *,
             raise ValueError("El rellenado solo está disponible en la prueba aislada")
         with ReadSession(browser) as session:
             return explore(browser, start_url, amount, term_months, available,
-                           read_page=session.read, judge=judge)
+                           read_page=session.read, judge=judge, max_pages=max_pages)
     judge = decide if judge is None else judge
     if (type(amount) is not int or type(term_months) is not int
             or not 0 < amount <= 100_000_000 or not 0 < term_months <= 360):
@@ -82,7 +153,7 @@ def explore(browser, start_url, amount, term_months, available=(), *,
     requirements = None
     continuation = None
 
-    for _ in range(MAX_PAGES):
+    for _ in range(min(MAX_PAGES, max_pages)):
         current_key = visit_key(url)
         visited.add(current_key)
         page = read_page(url)
@@ -151,46 +222,77 @@ def explore(browser, start_url, amount, term_months, available=(), *,
 
 def discover_and_explore(browser, amount, term_months, select, available=(), *,
                          search_fn=None, read_page=None, judge=None, on_form=None):
-    """Discover once, review one cited URL, then use the existing navigation loop."""
+    """Search once, rank locally, and try only candidates approved by the operator."""
     search_fn = search if search_fn is None else search_fn
     discovered = search_fn(amount, term_months)
-    candidates = []
-    seen = set()
-    # Citations are not proof of the identity or trustworthiness of a provider.
-    if discovered["status"] == "CANDIDATES_FOUND":
-        for candidate in discovered["candidates"]:
-            url = candidate["url"]
-            try:
-                public_host(url)
-                key = visit_key(url)
-            except ValueError:
-                continue
-            if key not in seen:
-                seen.add(key)
-                candidates.append(candidate)
-            if len(candidates) == 6:
-                break
+    candidates, exclusions = rank_candidates(
+        discovered["candidates"] if discovered["status"] == "CANDIDATES_FOUND" else [])
     result = {"status": discovered["status"], "discovery": discovered,
+              "ranked_candidates": candidates, "excluded_candidates": exclusions,
               "selected_url": None, "research": None, "submitted": False,
               "execution_enabled": False, "api_requests": discovered["api_requests"],
-              "total_tokens": discovered["total_tokens"]}
+              "total_tokens": discovered["total_tokens"], "attempts": [],
+              "pages_attempted": 0, "decision_requests": 0,
+              "stop_reason": None}
     if not candidates:
         if discovered["status"] == "CANDIDATES_FOUND":
             result["status"] = "NO_REVIEWABLE_CANDIDATES"
         return result
-    # A human must explicitly choose one of the actual citations (1-based).
-    index = select(candidates)
-    if index is None:
+    # A single number still works (including the offline demo). A batch must
+    # be explicitly approved, bounded and traversed in priority order.
+    selection = select(candidates)
+    if selection is None:
         return {**result, "status": "CANCELLED"}
-    if type(index) is not int or not 1 <= index <= len(candidates):
+    indices = [selection] if type(selection) is int else selection
+    if (not isinstance(indices, (list, tuple)) or not 1 <= len(indices) <= MAX_ATTEMPTS
+            or any(type(i) is not int or not 1 <= i <= len(candidates) for i in indices)
+            or len(set(indices)) != len(indices) or (on_form is not None and len(indices) != 1)):
         return {**result, "status": "INVALID_SELECTION"}
-    chosen = candidates[index - 1]["url"]
-    research = explore(browser, chosen, amount, term_months, available,
-                       read_page=read_page, judge=judge, on_form=on_form)
-    tokens = [result["total_tokens"], research["total_tokens"]]
-    return {**result, "status": research["status"], "selected_url": display_url(chosen),
-            "research": research, "api_requests": result["api_requests"] + research["api_requests"],
-            "total_tokens": sum(tokens) if all(type(t) is int for t in tokens) else None}
+
+    best = None
+    last = None
+    for index in sorted(indices):
+        # A failed document consumes a page attempt but no IA decision.
+        remaining = min(MAX_PAGES, MAX_TOTAL_PAGES - result["pages_attempted"],
+                        MAX_TOTAL_DECISIONS - result["decision_requests"])
+        if remaining <= 0:
+            result["stop_reason"] = "BUDGET_EXHAUSTED"
+            break
+        chosen = candidates[index - 1]["url"]
+        research = explore(browser, chosen, amount, term_months, available,
+                           read_page=read_page, judge=judge, on_form=on_form, max_pages=remaining)
+        last = (display_url(chosen), research)
+        result["attempts"].append({
+            "url": last[0], "status": research["status"], "source": research["source"],
+            "pages_attempted": research["pages_attempted"],
+            "api_requests": research["api_requests"], "total_tokens": research["total_tokens"],
+        })
+        result["pages_attempted"] += research["pages_attempted"]
+        result["decision_requests"] += research["api_requests"]
+        result["api_requests"] += research["api_requests"]
+        tokens = [result["total_tokens"], research["total_tokens"]]
+        result["total_tokens"] = sum(tokens) if all(type(t) is int for t in tokens) else None
+        status = research["status"]
+        if status in ACTIONABLE:
+            best = last
+            result["stop_reason"] = "EVIDENCE_FOUND"
+            break
+        if status == "SIMULATOR_FOUND" and best is None:
+            best = last
+        # Provider/decision errors are not evidence against a lender; do not
+        # spend more calls retrying them against other pages.
+        if (status.startswith("OPENAI_HTTP_") or status in {
+                "MISSING_API_KEY", "MODEL_INCOMPLETE", "MODEL_REQUEST_FAILED",
+                "INVALID_MODEL_RESPONSE", "INVALID_DECISION"}):
+            result["stop_reason"] = "DECISION_ERROR"
+            break
+    if result["stop_reason"] is None:
+        result["stop_reason"] = "CANDIDATES_EXHAUSTED"
+    chosen_url, research = best or last
+    result.update(selected_url=chosen_url, research=research, status=research["status"])
+    if best is None and len(indices) > 1 and result["stop_reason"] != "DECISION_ERROR":
+        result["status"] = "NO_ACTIONABLE_CHANNEL"
+    return result
 
 
 def run_demo_flow(browser, amount, term_months, confirm):
@@ -272,11 +374,15 @@ def run_demo_flow(browser, amount, term_months, confirm):
 
 
 def _select_candidate(candidates):
-    print("\nURLs citadas (aún no verificadas). Revisa el destino antes de abrir:", flush=True)
+    print("\nURLs citadas, ordenadas por posible utilidad (aún no verificadas):", flush=True)
+    batch_size = min(MAX_ATTEMPTS, len(candidates))
     for i, candidate in enumerate(candidates, 1):
         title = "".join(c for c in str(candidate.get("title", "")) if c.isprintable())[:160]
         print(f"{i}. {title} — {candidate['url']}", flush=True)
-    value = input("Elige una URL por número (Enter para cancelar): ").strip()
+    value = input(f"Revisa los destinos 1 a {batch_size}. Escribe s para autorizar ese lote "
+                  "en orden, un número para revisar solo una URL, o Enter para cancelar: ").strip().lower()
+    if value == "s":
+        return list(range(1, batch_size + 1))
     if not value:
         return None
     try:
@@ -293,7 +399,7 @@ def _confirm_demo(requirements):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("url", help="URL HTTPS revisada, discover (buscar y elegir), o demo (sin red ni IA)")
+    parser.add_argument("url", help="URL HTTPS revisada, discover (buscar y revisar candidatos), o demo (sin red ni IA)")
     parser.add_argument("amount", type=int)
     parser.add_argument("term_months", type=int)
     parser.add_argument("--available", action="append", default=[], choices=sorted(PROFILE_KINDS),

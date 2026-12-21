@@ -17,7 +17,11 @@
    cambios de DOM; mantener cerrado el camino de envío real.
 7. Integración del recorrido: `python -m agent_service.credit.flow demo 3000 12`
    (páginas sintéticas, pausa y rellenado); después `flow discover 3000 12`
-   para búsqueda real y lectura de una URL revisada, sin rellenado.
+   para búsqueda real, ranking local sin otra llamada a IA y lectura de un
+   lote revisado de hasta tres candidatos. Confirmar con `s` o elegir un número.
+   Verificar descarte de PDF, intento de siguiente candidato ante un 403,
+   una sola búsqueda y límites agregados de seis páginas y cuatro decisiones,
+   sin rellenado ni envío real.
 8. Ejecución: prueba controlada y consulta explícitamente autorizada en un
    canal permitido. No superar CAPTCHA/403 ni afirmar aprobaciones no recibidas.
 9. Integración con la aplicación: un flujo de Credit simple; persistencia solo cuando haga falta.

@@ -4,7 +4,7 @@ import os
 import unittest
 from unittest.mock import MagicMock, patch
 
-from ..flow import available_links, discover_and_explore, explore, visit_key
+from ..flow import available_links, discover_and_explore, explore, rank_candidates, visit_key, _select_candidate
 
 
 def model_response(action, link=None, fields=None, status="completed"):
@@ -256,3 +256,152 @@ class DiscoveryIntegrationTests(unittest.TestCase):
         self.assertEqual(result["status"], "HTTP_FORBIDDEN")
         self.assertEqual(result["api_requests"], 1)
         self.assertIsNone(result["total_tokens"])
+
+
+class CandidateRankingTests(unittest.TestCase):
+    def test_rank_filter_and_group_without_lender_directory(self):
+        urls = [
+            ("https://www.alpha.com.pe/", "Préstamo personal"),
+            ("https://products.alpha.com.pe/pre-aprobado?utm_source=search", "Consulta tu oferta"),
+            ("https://products.alpha.com.pe/pre-aprobado?utm_source=other", "Consulta tu oferta"),
+            ("https://beta.pe/solicita", "Solicita tu crédito"),
+            ("https://gamma.pe/archivo%2EPDF?download=1", "Consulta preaprobada"),
+            ("https://delta.pe/personal", "Préstamo personal"),
+            ("http://bad.pe/consulta", "Consulta"),
+        ]
+        candidates, counts = rank_candidates([{"url": url, "title": title} for url, title in urls])
+        self.assertEqual([c["url"] for c in candidates], [urls[i][0] for i in (1, 3, 5)])
+        self.assertEqual(counts, {"documents": 1, "invalid_urls": 1,
+                                  "duplicate_urls": 1, "duplicate_sites": 1})
+
+    @patch("builtins.input", return_value="s")
+    @patch("builtins.print")
+    def test_review_menu_approves_only_first_three(self, _print, _input):
+        candidates = [{"url": f"https://entity{i}.pe/"} for i in range(6)]
+        self.assertEqual(_select_candidate(candidates), [1, 2, 3])
+
+
+class BatchFlowTests(unittest.TestCase):
+    def candidates(self, n=3):
+        return {"status": "CANDIDATES_FOUND", "api_requests": 1, "total_tokens": 100,
+                "candidates": [{"url": f"https://entity{i}.pe/consultar",
+                                "title": "Consulta pública"} for i in range(n)]}
+
+    def decision(self, action, link_id=None, choices=None):
+        return {"api_requests": 1, "total_tokens": 50,
+                "decision": {"action": action, "link_id": link_id, "fields": choices or [],
+                             "reason": "Prueba"}}
+
+    def test_forbidden_fallback_and_stop_at_form(self):
+        found = self.candidates()
+        urls = [c["url"] for c in found["candidates"]]
+        discover = MagicMock(return_value=found)
+        read = MagicMock(side_effect=[
+            page(urls[0], status="HTTP_FORBIDDEN"),
+            page(urls[1], fields=[field("Correo")], buttons=["Consultar"]),
+        ])
+        judge = MagicMock(return_value=self.decision("PREQUALIFICATION_FOUND",
+                          choices=[{"id": 1, "kind": "email"}]))
+        result = discover_and_explore(None, 3000, 12, lambda _: [1, 2, 3],
+                                      search_fn=discover, read_page=read, judge=judge)
+        self.assertEqual(result["status"], "PREQUALIFICATION_FOUND")
+        self.assertEqual(result["stop_reason"], "EVIDENCE_FOUND")
+        self.assertEqual(result["selected_url"], urls[1])
+        self.assertEqual([attempt["status"] for attempt in result["attempts"]],
+                         ["HTTP_FORBIDDEN", "PREQUALIFICATION_FOUND"])
+        self.assertEqual(result["pages_attempted"], 2)
+        self.assertEqual(result["decision_requests"], 1)
+        self.assertEqual(result["api_requests"], 2)
+        self.assertEqual(result["total_tokens"], 150)
+        self.assertFalse(result["submitted"])
+        discover.assert_called_once()
+        judge.assert_called_once()
+        self.assertEqual([call.args[0] for call in read.call_args_list], urls[:2])
+
+    def test_simulator_retained_without_claiming_prequalification(self):
+        found = self.candidates(2)
+        urls = [c["url"] for c in found["candidates"]]
+        read = MagicMock(side_effect=[
+            page(urls[0], fields=[field("Monto", "number"), field("Plazo", "number")]),
+            page(urls[1], status="HTTP_FORBIDDEN"),
+        ])
+        judge = MagicMock(return_value=self.decision("SIMULATOR_FOUND", choices=[
+            {"id": 1, "kind": "amount"}, {"id": 2, "kind": "term"}]))
+        result = discover_and_explore(None, 3000, 12, lambda _: [1, 2],
+                        search_fn=lambda *_: found, read_page=read, judge=judge)
+        self.assertEqual(result["status"], "SIMULATOR_FOUND")
+        self.assertEqual(result["selected_url"], urls[0])
+        self.assertEqual(result["stop_reason"], "CANDIDATES_EXHAUSTED")
+        self.assertEqual(len(result["attempts"]), 2)
+        judge.assert_called_once()
+
+    def test_total_decision_budget(self):
+        found = self.candidates()
+        def read(url):
+            return page(url, links=[{"text": "Continuar", "url": url + "/next"}])
+        reader = MagicMock(side_effect=read)
+        judge = MagicMock(return_value=self.decision("FOLLOW_LINK", link_id=1))
+        result = discover_and_explore(None, 3000, 12, lambda _: [1, 2, 3],
+                        search_fn=lambda *_: found, read_page=reader, judge=judge)
+        self.assertEqual(result["status"], "NO_ACTIONABLE_CHANNEL")
+        self.assertEqual(result["stop_reason"], "BUDGET_EXHAUSTED")
+        self.assertEqual([a["pages_attempted"] for a in result["attempts"]], [3, 1])
+        self.assertEqual(result["api_requests"], 5)
+        self.assertEqual(result["decision_requests"], 4)
+        self.assertEqual(result["total_tokens"], 300)
+        self.assertEqual(reader.call_count, 4)
+        self.assertEqual(judge.call_count, 4)
+
+    def test_total_page_budget_includes_failed_loads(self):
+        found = self.candidates()
+        def read(url):
+            if url.endswith("/next"):
+                return page(url, status="HTTP_FORBIDDEN")
+            return page(url, links=[{"text": "Consultar", "url": url + "/next"}])
+        reader = MagicMock(side_effect=read)
+        judge = MagicMock(return_value=self.decision("FOLLOW_LINK", link_id=1))
+        result = discover_and_explore(None, 3000, 12, lambda _: [1, 2, 3],
+                        search_fn=lambda *_: found, read_page=reader, judge=judge)
+        self.assertEqual(result["pages_attempted"], 6)
+        self.assertEqual(result["decision_requests"], 3)
+        self.assertEqual(result["status"], "NO_ACTIONABLE_CHANNEL")
+        self.assertEqual(reader.call_count, 6)
+
+    def test_provider_error_does_not_trigger_fallback(self):
+        found = self.candidates()
+        read = MagicMock(return_value=page(found["candidates"][0]["url"]))
+        judge = MagicMock(return_value={"error": "OPENAI_HTTP_429",
+                                        "api_requests": 1, "total_tokens": None})
+        result = discover_and_explore(None, 3000, 12, lambda _: [1, 2, 3],
+                        search_fn=lambda *_: found, read_page=read, judge=judge)
+        self.assertEqual(result["status"], "OPENAI_HTTP_429")
+        self.assertEqual(result["stop_reason"], "DECISION_ERROR")
+        self.assertIsNone(result["total_tokens"])
+        read.assert_called_once()
+        judge.assert_called_once()
+
+    def test_only_approved_candidates_are_read(self):
+        found = self.candidates()
+        read = MagicMock(side_effect=lambda url: page(url, status="HTTP_FORBIDDEN"))
+        result = discover_and_explore(None, 3000, 12, lambda _: [3, 1],
+                       search_fn=lambda *_: found, read_page=read)
+        self.assertEqual([a["url"] for a in result["attempts"]],
+                         [found["candidates"][i]["url"] for i in (0, 2)])
+        self.assertEqual(result["api_requests"], 1)
+        self.assertEqual(result["status"], "NO_ACTIONABLE_CHANNEL")
+
+    def test_invalid_batch_and_documents_only_do_not_navigate(self):
+        read = MagicMock()
+        for selection in ([1, 1], [1, 2, 3, 4], [True], [], [4]):
+            result = discover_and_explore(None, 3000, 12, lambda _: selection,
+                           search_fn=lambda *_: self.candidates(), read_page=read)
+            self.assertEqual(result["status"], "INVALID_SELECTION")
+        found = self.candidates(0)
+        found["candidates"] = [{"url": "https://example.pe/document.pdf"}]
+        select = MagicMock()
+        result = discover_and_explore(None, 3000, 12, select,
+                       search_fn=lambda *_: found, read_page=read)
+        self.assertEqual(result["status"], "NO_REVIEWABLE_CANDIDATES")
+        self.assertEqual(result["excluded_candidates"]["documents"], 1)
+        select.assert_not_called()
+        read.assert_not_called()
