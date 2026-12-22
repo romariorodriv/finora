@@ -1,4 +1,4 @@
-"""Coordinate public read-only research and the isolated end-to-end demo."""
+"""Coordinate public research and explicitly authorized, synthetic fill probes."""
 import argparse
 import getpass
 import json
@@ -398,6 +398,74 @@ def run_demo_flow(browser, amount, term_months, confirm):
         context.close()
 
 
+def run_public_fill_test(browser, url, amount, term_months, confirm, *, judge=None):
+    """Read a reviewed public URL and test filling the exact observed document.
+
+    The regular research path remains read-only. This opt-in test owns one
+    disposable session, uses a fictitious profile, and never submits.
+    """
+    from .form import capture_document, fill_public_test, _fill_result
+
+    with ReadSession(browser) as session:
+        snapshot = None
+        expected_url = None
+
+        def dispose():
+            nonlocal snapshot
+            if snapshot is not None:
+                try:
+                    snapshot.dispose()
+                except Error:
+                    pass
+                snapshot = None
+
+        def read_page(target):
+            nonlocal snapshot, expected_url
+            dispose()
+            result = session.read(target)
+            if result["status"] != "PAGE_READ":
+                return result
+            expected_url = result["final_url"]
+            if session.page.url != expected_url:
+                return {**result, "status": "FORM_CHANGED", "document": None}
+            try:
+                # The model receives descriptors of the very elements pinned
+                # here, before any pause, and never receives the test values.
+                snapshot, document = capture_document(session.page)
+            except Error:
+                return {**result, "status": "FORM_SNAPSHOT_FAILED", "document": None}
+            if session.page.url != expected_url:
+                dispose()
+                return {**result, "status": "FORM_CHANGED", "document": None}
+            return {**result, "document": document}
+
+        def on_form(observation, decision, requirements):
+            source = display_url(expected_url)
+            if not confirm(source, requirements):
+                return _fill_result("CANCELLED")
+            return fill_public_test(session, expected_url, snapshot, observation, decision,
+                                    amount, term_months)
+
+        try:
+            result = explore(browser, url, amount, term_months, available=["email"],
+                             read_page=read_page, judge=judge, on_form=on_form)
+            continuation = result["continuation"]
+            return {**result, "mode": "PUBLIC_FILL_TEST", "synthetic_data": True,
+                    "research_status": result["status"],
+                    "status": continuation["status"] if continuation is not None else result["status"],
+                    "execution_enabled": False}
+        finally:
+            dispose()
+
+
+def _confirm_public_fill(source, requirements):
+    print("\nFormulario observado en:", source, flush=True)
+    print(json.dumps(requirements, ensure_ascii=False, indent=2), flush=True)
+    print("Solo se usarán datos ficticios con el navegador desconectado. "
+          "No se marcarán casillas ni se enviará la solicitud.", flush=True)
+    return input("Escribe demo para autorizar la prueba (Enter cancela): ").strip() == "demo"
+
+
 def _select_candidate(candidates):
     print("\nURLs citadas, ordenadas por posible utilidad (aún no verificadas):", flush=True)
     batch_size = len(candidates)
@@ -429,7 +497,11 @@ def main():
     parser.add_argument("term_months", type=int)
     parser.add_argument("--available", action="append", default=[], choices=sorted(PROFILE_KINDS),
                         help="Simula un tipo de dato disponible en el perfil (sin introducir valores)")
+    parser.add_argument("--fill-test", action="store_true",
+                        help="Prueba explícita con URL revisada y datos ficticios sin red ni envío durante el rellenado")
     args = parser.parse_args()
+    if args.fill_test and (args.url in ("demo", "discover") or args.available):
+        parser.error("--fill-test requiere una sola URL HTTPS revisada y usa un perfil ficticio fijo")
     if args.url not in ("discover", "demo"):
         try:
             public_host(args.url)
@@ -452,6 +524,9 @@ def main():
             elif args.url == "discover":
                 result = discover_and_explore(browser, args.amount, args.term_months,
                                               _select_candidate, args.available)
+            elif args.fill_test:
+                result = run_public_fill_test(browser, args.url, args.amount, args.term_months,
+                                              _confirm_public_fill)
             else:
                 result = explore(browser, args.url, args.amount, args.term_months, args.available)
             print(json.dumps(result, ensure_ascii=False, indent=2))

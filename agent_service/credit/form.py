@@ -1,4 +1,4 @@
-"""Offline form-filling probe. Only bundled synthetic pages and fictitious data."""
+"""Form-filling probes. Only fictitious data, never submit or consent."""
 import argparse
 import json
 
@@ -31,8 +31,8 @@ def _capture(page):
     return snapshot, compact_observation(document, [], 3000, 12)
 
 
-def _unchanged(page, snapshot):
-    if page.url != "about:blank":
+def _unchanged(page, snapshot, expected_url="about:blank"):
+    if page.url != expected_url:
         return False
     return page.evaluate("""(original) => {
         const current = (""" + FIELD_SCAN_JS + """)();
@@ -81,17 +81,28 @@ def _write(element, field_type, value):
     return None
 
 
+def _fill_result(status="NOT_FILLED"):
+    return {"status": status, "attempted_fields": [], "filled_fields": [], "review_fields": [],
+            "current_fields": [], "api_requests": 0, "total_tokens": 0,
+            "submitted": False, "execution_enabled": False}
+
+
 def _fill(page, snapshot, observation, decision, values):
-    """Internal offline primitive. Never accepts consent or submits anything.
+    """Offline demo entry point; never accept arbitrary live destinations."""
+    if page.url != "about:blank":
+        return _fill_result("OFFLINE_ONLY")
+    return _fill_pinned(page, snapshot, observation, decision, values, "about:blank")
+
+
+def _fill_pinned(page, snapshot, observation, decision, values, expected_url):
+    """Fill pinned controls only after the caller has isolated the session.
 
     A changed element set invalidates the observation, including same-looking
-    replacements. Stop and return fresh descriptors; do not guess new IDs.
+    replacements. Stop and do not guess new IDs.
     """
-    result = {"status": "NOT_FILLED", "attempted_fields": [], "filled_fields": [], "review_fields": [],
-              "current_fields": [], "api_requests": 0, "total_tokens": 0,
-              "submitted": False, "execution_enabled": False}
-    if page.url != "about:blank":
-        return {**result, "status": "OFFLINE_ONLY"}
+    result = _fill_result()
+    if page.url != expected_url:
+        return {**result, "status": "FORM_CHANGED"}
     if (not isinstance(values, dict) or not set(values) <= PROFILE_KINDS | OBJECTIVE_KINDS
             or any(not isinstance(value, str) or not value or len(value) > 200
                    for value in values.values())):
@@ -123,14 +134,15 @@ def _fill(page, snapshot, observation, decision, values):
 
         def changed():
             result["status"] = "FORM_CHANGED"
-            # Only inspect the local synthetic document, never log values.
-            if page.url == "about:blank":
+            # On a real portal the new DOM could echo entered values.
+            # Only expose changed descriptors for the bundled offline demo.
+            if expected_url == "about:blank" and page.url == expected_url:
                 result["current_fields"] = compact_observation(observe(page), [], 3000, 12)["fields"]
             return result
 
         verified = []
         for item in targets:
-            if not _unchanged(page, snapshot):
+            if not _unchanged(page, snapshot, expected_url):
                 return changed()
             field_id, kind = item["field_id"], item["kind"]
             field_type = fields[field_id]["type"]
@@ -140,14 +152,14 @@ def _fill(page, snapshot, observation, decision, values):
             if error:
                 return {**result, "status": error}
             page.wait_for_timeout(WAIT_MS)
-            if not _unchanged(page, snapshot):
+            if not _unchanged(page, snapshot, expected_url):
                 # The action ran, but the new layout must be classified again.
                 return changed()
             if _read(element, field_type) != values[kind]:
                 return {**result, "status": "VALUE_MISMATCH"}
             verified.append((element, field_type, kind))
             result["filled_fields"].append({"field_id": field_id, "kind": kind, "verified": True})
-        if not _unchanged(page, snapshot):
+        if not _unchanged(page, snapshot, expected_url):
             return changed()
         if any(_read(element, field_type) != values[kind] for element, field_type, kind in verified):
             return {**result, "status": "VALUE_MISMATCH"}
@@ -209,6 +221,25 @@ DEMO_VALUES = {
     "email": "demo@example.invalid", "phone": "900000000",
     "amount": "3000", "term": "12",
 }
+
+
+def fill_public_test(session, expected_url, snapshot, observation, decision, amount, term_months):
+    """Only same-document synthetic filling after a successful network freeze.
+
+    No input accepts real profile values. No clicks, consent, submission, or
+    later re-enabling networking. The owner must close the session.
+    """
+    from .decision import decision_rejection
+    if decision_rejection(decision, observation) or decision["action"] not in FORM_ACTIONS:
+        return _fill_result("INVALID_DECISION")
+    if not session.freeze(expected_url):
+        return _fill_result("NETWORK_FREEZE_FAILED")
+    values = {**DEMO_VALUES, "amount": str(amount), "term": str(term_months)}
+    before = session.blocked["FILL_NETWORK_BLOCKED"]
+    result = _fill_pinned(session.page, snapshot, observation, decision, values, expected_url)
+    return {**result, "network_frozen": True,
+            "blocked_during_fill": session.blocked["FILL_NETWORK_BLOCKED"] - before,
+            "synthetic_data": True}
 
 
 def run_demo(browser, scenario):

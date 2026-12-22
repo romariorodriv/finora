@@ -120,6 +120,35 @@ class BrowserPolicyTests(unittest.TestCase):
         self.assertEqual(page.goto.call_count, 2)
 
 
+    @patch("agent_service.credit.browser.check_host", return_value=None)
+    @patch("agent_service.credit.browser.observe", return_value={"fields": []})
+    def test_frozen_session_blocks_all_methods_and_cannot_read_again(self, observed, dns):
+        browser = MagicMock()
+        context = browser.new_context.return_value
+        page = context.new_page.return_value
+        page.url = "https://example.com/consult"
+        page.goto.return_value.status = 200
+        page.goto.return_value.headers = {"content-type": "text/html"}
+        with ReadSession(browser) as session:
+            self.assertEqual(session.read(page.url)["status"], "PAGE_READ")
+            self.assertFalse(session.freeze("https://other.example/"))
+            context.set_offline.assert_not_called()
+            self.assertTrue(session.freeze(page.url))
+            context.set_offline.assert_called_once_with(True)
+            for method in ("GET", "HEAD", "POST"):
+                route = MagicMock()
+                route.request.method = method
+                route.request.is_navigation_request.return_value = False
+                session._route(route)
+                route.abort.assert_called_once()
+                route.continue_.assert_not_called()
+            self.assertEqual(session.blocked["FILL_NETWORK_BLOCKED"], 3)
+            with self.assertRaises(ValueError):
+                session.read(page.url)
+            self.assertFalse(session.freeze(page.url))
+        context.close.assert_called_once()
+
+
 class RenderedDocumentTests(unittest.TestCase):
     def test_dynamic_visible_fields_without_values(self):
         # Synthetic offline fixture only; no internet access or user data.

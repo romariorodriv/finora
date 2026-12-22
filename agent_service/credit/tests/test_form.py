@@ -1,12 +1,14 @@
 """Offline form policy and rendered DOM regression tests."""
 import os
+from collections import Counter
 import unittest
 from unittest.mock import MagicMock, patch
 
 from playwright.sync_api import sync_playwright
 
-from ..form import DEMOS, DEMO_VALUES, _capture, _fill, run_demo
-from ..flow import run_demo_flow
+from ..form import DEMOS, DEMO_VALUES, _capture, _fill, fill_public_test, run_demo
+from ..flow import run_demo_flow, run_public_fill_test
+from ..browser import ReadSession
 
 
 def choice(*kinds):
@@ -30,6 +32,91 @@ class FormPolicyTests(unittest.TestCase):
         result = _fill(page, None, {}, {}, {"consent": "true"})
         self.assertEqual(result["status"], "INVALID_DEMO_VALUES")
         self.assertEqual(page.method_calls, [])
+
+
+    @patch("agent_service.credit.form._fill_pinned")
+    def test_live_test_never_writes_if_network_freeze_fails(self, fill):
+        session = MagicMock()
+        session.freeze.return_value = False
+        observation = {"fields": [{"id": 1, "type": "email", "disabled": False}], "buttons": ["Consultar"]}
+        result = fill_public_test(session, "https://example.com/", None, observation, choice("email"), 3000, 12)
+        self.assertEqual(result["status"], "NETWORK_FREEZE_FAILED")
+        self.assertFalse(result["submitted"])
+        fill.assert_not_called()
+
+    @patch("agent_service.credit.form._fill_pinned", return_value={"status": "FILLED_PENDING_REVIEW"})
+    def test_live_test_only_passes_synthetic_values_after_freeze(self, fill):
+        session = MagicMock()
+        session.freeze.return_value = True
+        session.blocked = Counter()
+        observation = {"fields": [{"id": 1, "type": "email", "disabled": False}], "buttons": ["Consultar"]}
+        url = "https://example.com/"
+        snapshot = object()
+        decision = choice("email")
+
+        def verify(*args):
+            session.freeze.assert_called_once_with(url)
+            self.assertEqual(args, (session.page, snapshot, observation, decision,
+                                    {**DEMO_VALUES, "amount": "3000", "term": "12"}, url))
+            return {"status": "FILLED_PENDING_REVIEW"}
+
+        fill.side_effect = verify
+        result = fill_public_test(session, url, snapshot, observation, decision, 3000, 12)
+        self.assertTrue(result["network_frozen"])
+        self.assertTrue(result["synthetic_data"])
+        fill.assert_called_once()
+
+    @patch("agent_service.credit.form.fill_public_test")
+    @patch("agent_service.credit.form.capture_document")
+    @patch("agent_service.credit.flow.ReadSession")
+    def test_public_mode_cancellation_keeps_same_observation_and_never_fills(self, session_cls, capture, fill):
+        session = session_cls.return_value.__enter__.return_value
+        url = "https://example.com/"
+        session.page.url = url
+        session.read.return_value = {"status": "PAGE_READ", "final_url": url, "http_status": 200}
+        snapshot = MagicMock()
+        document = {"fields": [{"label": "Correo", "type": "email", "required": True, "disabled": False}],
+                    "links": [], "buttons": ["Consultar"]}
+        capture.return_value = snapshot, document
+        judge = MagicMock(return_value={"decision": choice("email"), "api_requests": 1, "total_tokens": 100})
+        confirm = MagicMock(return_value=False)
+        result = run_public_fill_test(None, url, 3000, 12, confirm, judge=judge)
+        self.assertEqual(result["status"], "CANCELLED")
+        self.assertEqual(result["research_status"], "PREQUALIFICATION_FOUND")
+        self.assertFalse(result["submitted"])
+        self.assertFalse(result["execution_enabled"])
+        session.read.assert_called_once_with(url)
+        capture.assert_called_once_with(session.page)
+        snapshot.dispose.assert_called_once()
+        confirm.assert_called_once()
+        fill.assert_not_called()
+        judge.assert_called_once()
+        session_cls.return_value.__exit__.assert_called_once()
+
+    @patch("agent_service.credit.form.fill_public_test", return_value={"status": "FILLED_PENDING_REVIEW"})
+    @patch("agent_service.credit.form.capture_document")
+    @patch("agent_service.credit.flow.ReadSession")
+    def test_public_mode_uses_the_same_pinned_snapshot_after_confirmation(self, session_cls, capture, fill):
+        session = session_cls.return_value.__enter__.return_value
+        url = "https://example.com/"
+        session.page.url = url
+        session.read.return_value = {"status": "PAGE_READ", "final_url": url, "http_status": 200}
+        snapshot = MagicMock()
+        document = {"fields": [{"label": "Correo", "type": "email", "required": True, "disabled": False}],
+                    "links": [], "buttons": ["Consultar"]}
+        capture.return_value = snapshot, document
+        decision = choice("email")
+        judge = MagicMock(return_value={"decision": decision, "api_requests": 1, "total_tokens": 100})
+        confirm = MagicMock(return_value=True)
+        result = run_public_fill_test(None, url, 3000, 12, confirm, judge=judge)
+        self.assertEqual(result["status"], "FILLED_PENDING_REVIEW")
+        self.assertEqual(result["api_requests"], 1)
+        self.assertEqual(result["total_tokens"], 100)
+        self.assertFalse(result["submitted"])
+        fill.assert_called_once_with(session, url, snapshot, judge.call_args.args[0], decision, 3000, 12)
+        session.read.assert_called_once_with(url)
+        snapshot.dispose.assert_called_once()
+        session_cls.return_value.__exit__.assert_called_once()
 
 
 class RenderedFormTests(unittest.TestCase):
@@ -73,6 +160,39 @@ class RenderedFormTests(unittest.TestCase):
         self.assertFalse(result["execution_enabled"])
         self.assertNotIn(DEMO_VALUES["email"], str(result))
         post.assert_not_called()
+
+    @patch("agent_service.credit.browser.check_host", return_value=None)
+    def test_live_https_fixture_fills_only_after_network_freeze(self, dns):
+        url = "https://form-fixture.invalid/"
+        html, kinds = DEMOS["html"]
+        html += """<script>
+          document.querySelector('input[name=identity]').addEventListener('input', () => {
+            fetch('/attempt-get?test=fixture').catch(() => {});
+            fetch('/attempt-post', {method: 'POST', body: 'fixture'}).catch(() => {});
+          });
+        </script>"""
+        original_route = ReadSession._route
+        unexpected = []
+
+        def fixture_route(session, route):
+            if session.frozen:
+                original_route(session, route)
+            elif route.request.url == url and route.request.method == "GET":
+                route.fulfill(status=200, content_type="text/html", body=html)
+            else:
+                unexpected.append(route.request.method)
+                route.abort()
+
+        with patch.object(ReadSession, "_route", autospec=True, side_effect=fixture_route):
+            result = run_public_fill_test(self.browser, url, 3000, 12, lambda *_: True,
+                       judge=lambda _: {"decision": choice(*kinds), "api_requests": 0, "total_tokens": 0})
+        self.assertEqual(result["status"], "FILLED_PENDING_REVIEW")
+        self.assertTrue(result["continuation"]["network_frozen"])
+        self.assertEqual(len(result["continuation"]["filled_fields"]), 3)
+        self.assertFalse(result["submitted"])
+        self.assertFalse(result["execution_enabled"])
+        self.assertNotIn(DEMO_VALUES["email"], str(result))
+        self.assertEqual(unexpected, [])
 
     def test_cancelled_demo_never_fills(self):
         result = run_demo_flow(self.browser, 3000, 12, lambda _: False)

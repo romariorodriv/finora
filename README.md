@@ -129,7 +129,7 @@ Tres escenarios sintéticos sin red: HTML, JavaScript y campos progresivos.
 Los dos primeros deben reportar `FILLED_PENDING_REVIEW`; el último,
 `FORM_CHANGED`. Se comprueban elementos y valores, no se pulsa enviar ni se
 aceptan consentimientos. El comando no acepta URLs externas ni valores reales.
-El flujo público sigue siendo de solo lectura. Ver [guía de Credit](agent_service/credit/README.md).
+El flujo público normal sigue siendo de solo lectura. Ver [guía de Credit](agent_service/credit/README.md).
 
 ### Prueba del recorrido integrado
 
@@ -154,8 +154,26 @@ Máximo tres páginas por candidato, seis intentos de página y cuatro llamadas
 de decisión en total, además de la búsqueda. Sin rellenado ni envío real.
 Ver [guía de Credit](agent_service/credit/README.md).
 
-Siguiente: validar estos recorridos y luego diseñar la ejecución autorizada en
-una sesión aislada con destino verificado.
+### Punto 8: prueba de rellenado en un portal público (sin envío)
+
+```bash
+python -m agent_service.credit.flow https://example.com/ 3000 12 --fill-test
+```
+
+Usar una URL HTTPS de confianza revisada manualmente. El modo explícito
+conserva la misma página y los elementos observados. Revisar la fuente y
+los campos, escribir `demo` para autorizar únicamente datos ficticios
+o Enter para cancelar. Antes de escribir, el contexto se pone offline
+y su interceptor bloquea todas las solicitudes. No se reabre la red ni
+se pulsan botones o casillas; el contexto se descarta. No se admiten
+datos personales, búsqueda masiva ni `--available` en este modo.
+Se espera `FILLED_PENDING_REVIEW` con los campos verificados; cualquier
+cambio, control ambiguo o fallo de desconexión detiene la prueba.
+No implica evaluación del prestamista. No se ejecuta en producción.
+
+Siguiente: validar la prueba con formularios reales en el entorno local.
+La ejecución con datos reales y envío requiere una autorización específica,
+verificación del destino y garantías de aislamiento y privacidad adicionales.
 No introducir colas, memoria ni persistencia nueva hasta justificar su necesidad.
 
 - [Operación y limpieza de Credit](docs/OPERACION.md)

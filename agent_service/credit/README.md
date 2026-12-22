@@ -8,9 +8,9 @@ sin conexión con el frontend, la API de Sarela ni PostgreSQL.
 | `search.py` | Recibe monto y plazo, busca candidatos citados mediante OpenAI Web Search y devuelve URLs. |
 | `browser.py` | Abre una página con Playwright, lee los elementos visibles y devuelve una observación o un error de acceso. |
 | `decision.py` | Reduce esa observación, pide una decisión a OpenAI y valida los identificadores elegidos. No navega. |
-| `flow.py` | Coordina búsqueda, selección revisada, navegación y requisitos; en el demo conecta además la pausa y el rellenado. |
+| `flow.py` | Coordina búsqueda, selección revisada, navegación y requisitos; en los modos de prueba conecta además la pausa y el rellenado. |
 | `requirements.py` | Separa datos faltantes, disponibles, consentimientos y campos por revisar, sin otra llamada a la IA. |
-| `form.py` | Ensayo local de rellenado de controles observados; comprueba identidad, valores y cambios de DOM. No navega a entidades ni envía formularios. |
+| `form.py` | Rellenado de prueba con datos ficticios de controles observados; comprueba identidad, valores y cambios de DOM. No navega a entidades ni envía formularios. |
 | `__init__.py` | Identifica el paquete Python. No ejecuta el agente. |
 | `tests/` | Pruebas del buscador, navegador, flujo, requisitos y rellenado. No forman parte de la ejecución del agente. |
 
@@ -88,8 +88,8 @@ El comando acepta exclusivamente `all`, `html`, `javascript` o `progressive`.
 Abre páginas sintéticas incluidas en el código, con un contexto desechable
 sin red, valores ficticios y una decisión simulada que tiene el mismo esquema
 que la IA. La prueba no usa API key ni consume tokens. No admite URL, perfil
-o valores personales. El descubrimiento público (`flow.py`) sigue en modo
-lectura y cierra su contexto al finalizar; no conecta páginas reales con el rellenado.
+o valores personales. El descubrimiento público normal (`flow.py discover`) sigue
+en modo lectura; el modo explícito del punto 8 es independiente.
 
 El módulo comparte el detector de campos del navegador. Captura los elementos
 de la misma página, compara identidad y metadatos antes y después de cada
@@ -113,8 +113,8 @@ verificación final no se considera listo el formulario. La pausa de
 estabilización es acotada, no garantiza detectar cambios arbitrariamente tardíos.
 No hay rollback de campos en este diagnóstico: se cierra el contexto.
 `submitted: false`, `execution_enabled: false` en todos los casos.
-No usar esta prueba como ejecutor público o de producción. Falta conectar una
-sesión mantenida, los datos autorizados y una revisión de destino/efectos.
+No usar esta prueba como ejecutor público o de producción. El punto 8 reutiliza este rellenador con una sesión de prueba mantenida.
+Los datos reales y la revisión de destino/efectos siguen pendientes.
 
 ## Punto 7: integrar el recorrido
 
@@ -184,9 +184,51 @@ se intentó todo el lote autorizado; `BUDGET_EXHAUSTED` indica que quedaron
 candidatos autorizados sin intentar por falta de presupuesto. Si no se confirma
 una consulta en el lote, `NO_ACTIONABLE_CHANNEL` no equivale a un rechazo
 de crédito. Los límites controlan llamadas, no garantizan un coste fijo.
-El comando público no invoca el rellenado ni pide o envía datos personales.
+El comando público normal no invoca el rellenado ni pide o envía datos personales.
 No ejecutar con URLs arbitrarias ni publicar como endpoint; siguen pendientes
 aislamiento de red, canal autorizado y consentimiento antes de una consulta real.
+
+## Punto 8: prueba pública con rellenado ficticio y red desconectada
+
+```bash
+python -m agent_service.credit.flow https://example.com/ 3000 12 --fill-test
+```
+
+Este modo solo permite una URL HTTPS de confianza revisada por el operador;
+no acepta `discover`, `demo`, `--available` ni valores de perfil reales.
+Se conserva la misma sesión, pestaña y elementos antes de la interpretación.
+Cuando el agente presenta el destino y los datos candidatos faltantes,
+introducir exactamente `demo` para continuar con un perfil ficticio fijo
+(correo disponible, número de documento y teléfono de prueba), o Enter para
+cancelar. No introducir datos personales.
+
+Antes de cualquier escritura, el interceptor bloquea GET, HEAD y cualquier
+otro método, y el contexto se pone offline. WebSockets y service workers
+continúan bloqueados. No se reactiva la red: el contexto se cierra al terminar.
+No es aislamiento de red a nivel de SO; usar exclusivamente datos ficticios.
+Se reutiliza el rellenador de controles nativos: comprueba identidad,
+metadatos, disponibilidad, valores y cambios del DOM. No reemplaza valores
+existentes distintos, ni pulsa botones, confirma consentimientos o acepta
+publicidad. Un valor ya coincidente puede contarse como verificado.
+
+La salida JSON muestra `research_status`, `continuation.status`,
+`filled_fields` verificados y `review_fields` pendientes. No registra
+los valores introducidos, no vuelve a llamar a IA tras rellenar y no observa
+un DOM modificado que pueda reflejar esos valores. `network_frozen: true`
+indica que se activaron los controles de desconexión; `blocked_during_fill`
+cuenta solo solicitudes vistas por el interceptor, no todas las posibles
+actividades de red. No se mantiene abierto el navegador para enviar.
+Estados esperados:
+- `FILLED_PENDING_REVIEW`: campos verificados localmente, no una evaluación real.
+- `CANCELLED`: el operador no autorizó el ensayo.
+- `NETWORK_FREEZE_FAILED`: no se pudieron activar los controles; no se escribe.
+- `FORM_CHANGED`, `FIELD_ALREADY_FILLED`, `MISSING_VALUES` u otro error
+  concreto: detenerse sin adivinar ni reintentar. No se reclasifica después
+  de escribir.
+
+El modo normal sigue siendo solo lectura. La prueba no autoriza el envío
+ni certifica que el prestamista acepte los valores. El envío real, los datos
+personales y la integración con frontend siguen pendientes.
 
 ## Pruebas automáticas
 

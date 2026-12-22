@@ -102,6 +102,7 @@ class ReadSession:
         self.browser = browser
         self.context = None
         self.page = None
+        self.frozen = False
 
     def __enter__(self):
         return self
@@ -116,7 +117,9 @@ class ReadSession:
         request = route.request
         self.requests["attempts"] += 1
         reason = None
-        if self.requests["attempts"] > 120:
+        if self.frozen:
+            reason = "FILL_NETWORK_BLOCKED"
+        elif self.requests["attempts"] > 120:
             reason = "REQUEST_LIMIT"
         elif request.method not in ("GET", "HEAD"):
             reason = "NON_READ_METHOD"
@@ -150,8 +153,27 @@ class ReadSession:
             except Error:
                 pass
 
+    def freeze(self, expected_url):
+        """Irreversibly block routed requests and set this context offline.
+
+        The context is discarded after the synthetic fill test. This is not
+        an OS network isolation boundary and must not be used for real PII.
+        """
+        if self.frozen or self.context is None or self.page is None:
+            return False
+        if self.page.url != expected_url:
+            return False
+        self.frozen = True
+        try:
+            self.context.set_offline(True)
+            return self.page.url == expected_url
+        except Error:
+            return False
+
     def read(self, url):
         """Read a page without filling fields; reset the existing per-read limits."""
+        if self.frozen:
+            raise ValueError("Frozen session cannot navigate")
         started = monotonic()
         result = {"url": url, "status": "NOT_OPENED", "http_status": None,
                   "final_url": None, "document": None, "api_requests": 0}

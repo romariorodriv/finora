@@ -23,8 +23,12 @@
    una sola búsqueda y límites agregados de seis páginas y cuatro decisiones,
    sin rellenado ni envío real. Las supuestas solicitudes sin evidencia suficiente
    se descartan localmente y el lote continúa (sin pedir otra decisión).
-8. Ejecución: prueba controlada y consulta explícitamente autorizada en un
-   canal permitido. No superar CAPTCHA/403 ni afirmar aprobaciones no recibidas.
+8. Rellenado público controlado: ejecutar `flow URL 3000 12 --fill-test`.
+   Revisar el destino y confirmar con `demo`. Mantener los mismos elementos,
+   desconectar la red y probar solo datos ficticios sin pulsar enviar ni
+   marcar casillas. Revisar campos verificados y errores. No superar
+   CAPTCHA/403. Datos reales y envío explícitamente autorizado quedan
+   pendientes hasta validar el aislamiento, privacidad y destino.
 9. Integración con la aplicación: un flujo de Credit simple; persistencia solo cuando haga falta.
 
 Validar cada etapa antes de ampliar el código. No se necesita una base nueva.
