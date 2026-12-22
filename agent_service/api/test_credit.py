@@ -1,0 +1,94 @@
+"""Credit API contract tests. No lender requests, browser or real data."""
+import os
+import unittest
+from unittest.mock import Mock, patch
+
+from fastapi.testclient import TestClient
+
+from .config import Settings
+from .main import create_app
+from .security import random_token
+
+ORIGIN = "http://localhost:4200"
+PROFILE = {"userId": 7, "name": "Test", "email": "test@example.invalid", "role": "USER"}
+OBJECTIVE = {"amount": 3000, "term_months": 12}
+FOUND = {"status": "CANDIDATES_FOUND", "api_requests": 1, "total_tokens": 2000,
+         "candidates": [{"domain": "example.invalid", "title": "Préstamo", "url": "https://example.invalid/"}]}
+
+
+class CreditApiTests(unittest.TestCase):
+    def client(self, *, local=True):
+        origin = ORIGIN if local else "https://sarelaapp.com"
+        redirect = "http://localhost:8080" if local else "https://api.sarelaapp.com"
+        settings = Settings("postgresql://localhost/test", "test", "test", origin,
+                            "client", "secret", redirect + "/api/v1/auth/google/callback",
+                            "test-key", secure_cookies=not local)
+        token = random_token()
+        accounts = Mock()
+        accounts.profile.side_effect = lambda cookie: PROFILE if cookie == token else None
+        db = Mock()
+        with patch.dict(os.environ, {"SARELA_CREDIT_SEARCH": "1", "SARELA_CREDIT_LOCAL_RESEARCH": "1"}):
+            app = create_app(settings, db, accounts, privacy=Mock())
+        client = TestClient(app, base_url=redirect)
+        client.__enter__()
+        self.addCleanup(client.__exit__, None, None, None)
+        self.assertEqual(client.post("/api/v1/credit/search", json=OBJECTIVE,
+                                     headers={"Origin": origin}).status_code, 401)
+        client.cookies.set(settings.cookie("session"), token)
+        client.headers["Origin"] = origin
+        return client, db
+
+    @patch("agent_service.api.credit.search", return_value=FOUND)
+    @patch("agent_service.api.credit.with_browser")
+    def test_search_and_inspect_once_without_user_data(self, browser, search):
+        client, db = self.client()
+        bad = client.post("/api/v1/credit/search", json={**OBJECTIVE, "dni": "secret"})
+        self.assertEqual(bad.status_code, 422)
+        self.assertNotIn("secret", bad.text)
+        self.assertEqual(client.post("/api/v1/credit/search", json=OBJECTIVE,
+                                     headers={"Origin": "https://elsewhere.invalid"}).status_code, 403)
+        result = client.post("/api/v1/credit/search", json=OBJECTIVE).json()
+        search.assert_called_once_with(3000, 12)
+        browser.assert_not_called()
+        ticket = result["search_id"]
+        path = "/api/v1/credit/inspect"
+        self.assertEqual(client.post(path, json={"search_id": ticket, "confirmed": False}).status_code, 422)
+        self.assertEqual(client.post(path, json={"search_id": ticket, "confirmed": True,
+                                                "url": "https://other.invalid/"}).status_code, 422)
+        browser.return_value = {"status": "PREQUALIFICATION_FOUND", "research": {
+            "source": "https://example.invalid/", "requirements": {"missing_data": []}},
+            "attempts": [], "pages_attempted": 1, "api_requests": 2, "total_tokens": 3000}
+        body = {"search_id": ticket, "confirmed": True}
+        self.assertEqual(client.post(path, json=body).json()["status"], "PREQUALIFICATION_FOUND")
+        self.assertEqual(client.post(path, json=body).status_code, 409)
+        self.assertEqual(client.post("/api/v1/credit/search", json=OBJECTIVE).status_code, 429)
+        browser.assert_called_once()
+        db.tx.assert_not_called()
+
+    @patch("agent_service.api.credit.search", return_value=FOUND)
+    @patch("agent_service.api.credit.with_browser")
+    def test_production_cannot_start_browser_even_with_local_flag(self, browser, search):
+        client, _ = self.client(local=False)
+        self.assertIsNone(client.post("/api/v1/credit/search", json=OBJECTIVE).json()["search_id"])
+        self.assertEqual(client.post("/api/v1/credit/inspect", json={
+            "search_id": "a" * 32, "confirmed": True}).status_code, 403)
+        self.assertEqual(client.post("/api/v1/credit/demo", json={
+            **OBJECTIVE, "confirmed": True}).status_code, 403)
+        browser.assert_not_called()
+
+    @patch("agent_service.api.credit.with_browser")
+    def test_demo_only_after_confirm(self, browser):
+        client, _ = self.client()
+        path = "/api/v1/credit/demo"
+        self.assertEqual(client.post(path, json={**OBJECTIVE, "confirmed": False}).status_code, 422)
+        self.assertEqual(client.post(path, json={**OBJECTIVE, "confirmed": True, "phone":"private"}).status_code, 422)
+        browser.assert_not_called()
+        browser.return_value = {"status": "DEMO_RECEIVED", "fixture_submitted": True,
+                                "research": {"continuation": {"filled_fields": []}},
+                                "api_requests": 0, "total_tokens": 0}
+        response = client.post(path, json={**OBJECTIVE, "confirmed": True})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["fixture_submitted"])
+        self.assertFalse(response.json()["submitted"])
+        self.assertTrue(response.json()["synthetic_data"])
+        browser.assert_called_once()

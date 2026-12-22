@@ -222,7 +222,7 @@ def explore(browser, start_url, amount, term_months, available=(), *,
 
 
 def discover_and_explore(browser, amount, term_months, select, available=(), *,
-                         search_fn=None, read_page=None, judge=None, on_form=None):
+                         search_fn=None, read_page=None, judge=None, on_form=None, candidate_runner=None):
     """Search once, rank locally, and try only candidates approved by the operator."""
     search_fn = search if search_fn is None else search_fn
     discovered = search_fn(amount, term_months)
@@ -273,8 +273,10 @@ def discover_and_explore(browser, amount, term_months, select, available=(), *,
             result["stop_reason"] = "BUDGET_EXHAUSTED"
             break
         chosen = candidates[index - 1]["url"]
-        research = explore(browser, chosen, amount, term_months, available,
-                           read_page=read_page, judge=judge, on_form=on_form, max_pages=remaining)
+        research = (candidate_runner(browser, chosen, amount, term_months, remaining)
+                    if candidate_runner is not None else
+                    explore(browser, chosen, amount, term_months, available,
+                            read_page=read_page, judge=judge, on_form=on_form, max_pages=remaining))
         last = (display_url(chosen), research)
         result["attempts"].append({
             "candidate_index": index, "url": last[0], "status": research["status"], "source": research["source"],
@@ -297,7 +299,7 @@ def discover_and_explore(browser, amount, term_months, select, available=(), *,
         result["api_requests"] += research["api_requests"]
         tokens = [result["total_tokens"], research["total_tokens"]]
         result["total_tokens"] = sum(tokens) if all(type(t) is int for t in tokens) else None
-        status = research["status"]
+        status = research.get("research_status", research["status"])
         if status in ACTIONABLE:
             best = last
             result["stop_reason"] = "EVIDENCE_FOUND"
@@ -320,13 +322,14 @@ def discover_and_explore(browser, amount, term_months, select, available=(), *,
     return result
 
 
-def run_demo_flow(browser, amount, term_months, confirm):
+def run_demo_flow(browser, amount, term_months, confirm, *, confirm_submit=None):
     """Actual navigation/DOM/filling orchestration with simulated search and AI.
 
     No network, no user values, and no arbitrary URL. The page, context and
     captured elements remain alive during the deliberate operator pause.
     """
     from .form import DEMOS, DEMO_VALUES, capture_document, _fill
+    from .submission import prepare_demo_submission, submit_demo
 
     home = "https://credit-demo.invalid/"
     target = home + "consultar"
@@ -358,6 +361,8 @@ def run_demo_flow(browser, amount, term_months, confirm):
                 page.set_content(f'<h1>Crédito de prueba</h1><a href="{target}">Consultar</a>')
             elif url == target:
                 page.set_content(html)
+                if confirm_submit is not None:
+                    prepare_demo_submission(page)
             else:
                 return {"status": "DEMO_ROUTE_UNKNOWN", "final_url": url, "http_status": None}
             snapshot, document = capture_document(page)
@@ -383,6 +388,8 @@ def run_demo_flow(browser, amount, term_months, confirm):
                         "filled_fields": []}
             values = {**DEMO_VALUES, "amount": str(amount), "term": str(term_months)}
             result = _fill(page, snapshot, observation, decision, values)
+            if confirm_submit is not None and result["status"] == "FILLED_PENDING_REVIEW":
+                result = submit_demo(page, snapshot, result, confirm_submit)
             return result
 
         result = discover_and_explore(browser, amount, term_months, lambda _: 1,
@@ -391,14 +398,15 @@ def run_demo_flow(browser, amount, term_months, confirm):
         continuation = (result["research"] or {}).get("continuation")
         if continuation is not None:
             result["status"] = continuation["status"]
-        return {"mode": "OFFLINE_DEMO", **result, "blocked_requests": len(blocked)}
+        return {"mode": "OFFLINE_DEMO", **result, "blocked_requests": len(blocked),
+                "fixture_submitted": bool(continuation and continuation.get("fixture_submitted"))}
     finally:
         if snapshot is not None:
             snapshot.dispose()
         context.close()
 
 
-def run_public_fill_test(browser, url, amount, term_months, confirm, *, judge=None):
+def run_public_fill_test(browser, url, amount, term_months, confirm, *, judge=None, max_pages=MAX_PAGES):
     """Read a reviewed public URL and test filling the exact observed document.
 
     The regular research path remains read-only. This opt-in test owns one
@@ -448,7 +456,7 @@ def run_public_fill_test(browser, url, amount, term_months, confirm, *, judge=No
 
         try:
             result = explore(browser, url, amount, term_months, available=["email"],
-                             read_page=read_page, judge=judge, on_form=on_form)
+                             read_page=read_page, judge=judge, on_form=on_form, max_pages=max_pages)
             continuation = result["continuation"]
             return {**result, "mode": "PUBLIC_FILL_TEST", "synthetic_data": True,
                     "research_status": result["status"],
@@ -499,7 +507,11 @@ def main():
                         help="Simula un tipo de dato disponible en el perfil (sin introducir valores)")
     parser.add_argument("--fill-test", action="store_true",
                         help="Prueba explícita con URL revisada y datos ficticios sin red ni envío durante el rellenado")
+    parser.add_argument("--submit-demo", action="store_true",
+                        help="Solo demo offline: permite confirmar el envío a nuestra página ficticia")
     args = parser.parse_args()
+    if args.submit_demo and (args.url != "demo" or args.fill_test):
+        parser.error("--submit-demo solo se admite con demo")
     if args.fill_test and (args.url in ("demo", "discover") or args.available):
         parser.error("--fill-test requiere una sola URL HTTPS revisada y usa un perfil ficticio fijo")
     if args.url not in ("discover", "demo"):
@@ -520,7 +532,10 @@ def main():
             parser.exit(1, "ERROR: Chromium no inició con sandbox. No se desactiva automáticamente.\n")
         try:
             if args.url == "demo":
-                result = run_demo_flow(browser, args.amount, args.term_months, _confirm_demo)
+                result = run_demo_flow(browser, args.amount, args.term_months, _confirm_demo,
+                    confirm_submit=(lambda: input(
+                        "Formulario ficticio rellenado. Escribe enviar-demo para confirmar el envío local: "
+                    ).strip() == "enviar-demo") if args.submit_demo else None)
             elif args.url == "discover":
                 result = discover_and_explore(browser, args.amount, args.term_months,
                                               _select_candidate, args.available)

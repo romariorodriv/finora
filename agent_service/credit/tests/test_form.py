@@ -119,6 +119,33 @@ class FormPolicyTests(unittest.TestCase):
         session_cls.return_value.__exit__.assert_called_once()
 
 
+    def test_fixture_submit_never_clicks_a_public_page_or_without_confirmation(self):
+        from ..submission import submit_demo
+        ready = {"status": "FILLED_PENDING_REVIEW"}
+        page = MagicMock(url="https://example.invalid/")
+        confirm = MagicMock(return_value=True)
+        self.assertEqual(submit_demo(page, None, ready, confirm)["status"], "DEMO_NOT_READY")
+        confirm.assert_not_called()
+        page.locator.assert_not_called()
+        page.url = "about:blank"
+        confirm.return_value = False
+        self.assertEqual(submit_demo(page, None, ready, confirm)["status"], "CANCELLED")
+        page.locator.assert_not_called()
+
+    @patch("agent_service.credit.submission._unchanged", return_value=True)
+    def test_fixture_submit_counts_only_confirmed_receipt(self, unchanged):
+        from ..submission import submit_demo
+        ready = {"status": "FILLED_PENDING_REVIEW"}
+        page = MagicMock(url="about:blank")
+        button = page.locator.return_value
+        button.count.return_value = 1
+        button.is_enabled.return_value = True
+        page.evaluate.return_value = "DEMO_RECEIVED"
+        result = submit_demo(page, None, ready, lambda: True)
+        self.assertTrue(result["fixture_submitted"])
+        self.assertFalse(result["submitted"])
+        button.click.assert_called_once_with(timeout=2000)
+
     def test_phone_verification_only_accepts_identical_digits(self):
         expected = "900000000"
         self.assertTrue(_matches("phone", "(900) 000-000", expected))
@@ -235,6 +262,17 @@ class RenderedFormTests(unittest.TestCase):
         self.assertFalse(result["execution_enabled"])
         self.assertNotIn(DEMO_VALUES["email"], str(result))
         self.assertEqual(unexpected, [])
+
+    def test_offline_demo_submission_requires_second_confirmation(self):
+        for allowed in (False, True):
+            with self.subTest(allowed=allowed):
+                result = run_demo_flow(self.browser, 3000, 12, lambda _: True,
+                                       confirm_submit=lambda: allowed)
+                self.assertEqual(result["status"], "DEMO_RECEIVED" if allowed else "CANCELLED")
+                self.assertEqual(result["fixture_submitted"], allowed)
+                self.assertFalse(result["submitted"])
+                self.assertEqual(result["api_requests"], 0)
+                self.assertEqual(result["blocked_requests"], 0)
 
     def test_cancelled_demo_never_fills(self):
         result = run_demo_flow(self.browser, 3000, 12, lambda _: False)

@@ -5,6 +5,7 @@ import { normalizeDashboard } from '../dashboard.utils';
 import { environment } from '../../../environments/environment';
 import {
   AssistantAnswer,
+  CreditObjective, CreditSearchResult, CreditInspection, CreditDemo,
   CategoryDetailResponse,
   DashboardResponse,
   FeedbackRequest,
@@ -23,6 +24,18 @@ export class ApiService {
   private readonly baseUrl = environment.apiBaseUrl;
 
   constructor(private readonly http: HttpClient) {}
+
+  searchCredit(body: CreditObjective): Observable<CreditSearchResult> {
+    return this.http.post<CreditSearchResult>(this.baseUrl + '/credit/search', body);
+  }
+
+  inspectCredit(search_id: string, fill_test = false): Observable<CreditInspection> {
+    return this.http.post<CreditInspection>(this.baseUrl + '/credit/inspect', {search_id, confirmed: true, fill_test});
+  }
+
+  demoCredit(body: CreditObjective): Observable<CreditDemo> {
+    return this.http.post<CreditDemo>(this.baseUrl + '/credit/demo', {...body, confirmed: true});
+  }
 
   categories(): Observable<string[]> {
     return this.http.get<string[]>(`${this.baseUrl}/categories`);

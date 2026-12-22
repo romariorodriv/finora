@@ -402,6 +402,27 @@ class BatchFlowTests(unittest.TestCase):
         judge.assert_called_once()
         self.assertEqual([call.args[0] for call in read.call_args_list], urls[:2])
 
+    def test_integrated_fill_uses_existing_budget_and_stops_at_form(self):
+        found = self.candidates()
+        urls = [c["url"] for c in found["candidates"]]
+        discover = MagicMock(return_value=found)
+        runner = MagicMock(side_effect=[
+            {"status": "HTTP_FORBIDDEN", "source": None, "pages_attempted": 1,
+             "api_requests": 0, "total_tokens": 0},
+            {"status": "FILLED_PENDING_REVIEW", "research_status": "PREQUALIFICATION_FOUND",
+             "source": urls[1], "pages_attempted": 2, "api_requests": 2, "total_tokens": 500},
+        ])
+        result = discover_and_explore(None, 3000, 12, lambda _: [1, 2, 3],
+                                     search_fn=discover, candidate_runner=runner)
+        self.assertEqual(result["status"], "FILLED_PENDING_REVIEW")
+        self.assertEqual(result["pending_candidate_indices"], [3])
+        self.assertEqual(result["api_requests"], 3)
+        self.assertEqual(result["total_tokens"], 600)
+        self.assertEqual(result["remaining_budget"], {"pages": 3, "decisions": 2})
+        self.assertFalse(result["submitted"])
+        self.assertEqual([call.args[1] for call in runner.call_args_list], urls[:2])
+        discover.assert_called_once()
+
     def test_insufficient_evidence_falls_through_without_retries(self):
         found = self.candidates()
         urls = [c["url"] for c in found["candidates"]]

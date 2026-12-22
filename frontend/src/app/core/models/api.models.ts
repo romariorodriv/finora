@@ -135,3 +135,26 @@ export interface AssistantAnswer {
   mode: string;
 }
 
+
+export interface CreditObjective {amount: number; term_months: number;}
+export interface CreditCandidate {domain: string; title: string; url: string;}
+export interface CreditSearchResult {
+  status: string; candidates: CreditCandidate[]; search_id: string | null;
+  api_requests: number; total_tokens: number | null; submitted: false;
+}
+export interface CreditField {field_id: number; kind: string; label: string; requiredness: string; options?: string[];}
+export interface CreditRequirements {
+  missing_data: CreditField[]; available_data: CreditField[]; consents_to_review: CreditField[];
+  manual_review: CreditField[]; ignored_marketing: CreditField[];
+}
+export interface CreditInspection {
+  status: string; source: string | null; requirements: CreditRequirements | null;
+  attempts: {url: string; status: string}[]; pages_attempted: number;
+  fill_test?: {status: string; filled_fields: {field_id: number; kind: string; verified: boolean}[]; network_frozen: boolean} | null;
+  api_requests: number; total_tokens: number | null; submitted: false;
+}
+export interface CreditDemo {
+  status: string; fixture_submitted: boolean; submitted: false; synthetic_data: true;
+  filled_fields: {field_id: number; kind: string; verified: boolean}[];
+  review_fields: CreditField[]; api_requests: number; total_tokens: number | null;
+}

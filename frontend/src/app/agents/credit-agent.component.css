@@ -65,3 +65,9 @@
 @media(max-width:480px){.credit-dashboard .credit-results{padding:14px}.credit-compact-option>summary{gap:6px}.credit-compact-option .credit-tag{font-size:10px}}
 
 .credit-intake{display:grid;gap:16px;border:1px solid #e0e7e2;border-radius:16px;padding:24px;background:white;min-width:0}.credit-intake p{margin:0}.credit-intake button{justify-self:start}.credit-intake input,.credit-intake select{min-width:0;max-width:100%}
+
+.credit-results {display:grid;gap:12px;min-width:0}
+.credit-results h2,.credit-entity h2 {font-size:18px;margin:0}
+.credit-entity ul {margin:0;padding-left:20px;font-size:14px}
+.credit-entity summary {cursor:pointer;font-weight:650}
+.credit-intake input:focus-visible,.credit-primary:focus-visible,.credit-entity a:focus-visible {outline:3px solid #00a86b;outline-offset:2px}

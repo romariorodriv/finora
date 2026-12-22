@@ -2,8 +2,8 @@
 
 Esta rama experimental conserva Angular, autenticación Google, sesión, cuenta,
 privacidad y feedback. Retira el motor anterior de crédito, incluida la cola,
-memoria, investigación, ejecutores y su historial. Credit está deshabilitado
-hasta reconstruirlo y probarlo paso a paso. No se ha desplegado esta rama.
+memoria, investigación, ejecutores y su historial. Credit tiene una integración experimental de búsqueda, revisión local
+y envío ficticio. No se ha desplegado esta rama; la consulta real sigue pendiente.
 
 ## Estructura
 - `frontend/`: interfaz Angular existente.
@@ -11,10 +11,10 @@ hasta reconstruirlo y probarlo paso a paso. No se ha desplegado esta rama.
 - `agent_service/api/`: única API Python (FastAPI), acceso y privacidad.
 - `backend/sql/`: esquema existente y limpieza manual del agente retirado.
 
-No hay worker de IA, memoria ni tablas nuevas. El navegador de diagnóstico
-solo se ejecuta manualmente y separado de la API. El descubrimiento
-de páginas con OpenAI se prueba por consola, separado de la aplicación. Usamos una
-sola base PostgreSQL. Se mantienen las tablas ajenas a Credit y sus permisos de
+No hay worker de IA, memoria persistente ni tablas nuevas. El navegador de
+diagnóstico se puede ejecutar por consola o mediante la API local explícitamente
+habilitada. La búsqueda puede conectarse al frontend; no ejecuta Chromium en
+producción. Usamos una sola base PostgreSQL. Se mantienen las tablas ajenas a Credit y sus permisos de
 privacidad; sus funciones financieras antiguas no se reactivan.
 
 ## Desarrollo

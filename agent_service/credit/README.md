@@ -1,7 +1,8 @@
 # Credit — guía del código
 
-Esta carpeta contiene el agente mínimo en construcción. Se ejecuta por consola,
-sin conexión con el frontend, la API de Sarela ni PostgreSQL.
+Esta carpeta contiene el agente mínimo en construcción. Sus pruebas por consola
+no requieren PostgreSQL. La API de cuenta ofrece una integración experimental
+para el frontend, descrita en los puntos 9 y 10.
 
 | Archivo | Responsabilidad |
 | --- | --- |
@@ -11,6 +12,7 @@ sin conexión con el frontend, la API de Sarela ni PostgreSQL.
 | `flow.py` | Coordina búsqueda, selección revisada, navegación y requisitos; en los modos de prueba conecta además la pausa y el rellenado. |
 | `requirements.py` | Separa datos faltantes, disponibles, consentimientos y campos por revisar, sin otra llamada a la IA. |
 | `form.py` | Rellenado de prueba con datos ficticios de controles observados; comprueba identidad, valores y cambios de DOM. No navega a entidades ni envía formularios. |
+| `submission.py` | Recibe un evento de envío únicamente en nuestra página ficticia; comprueba la respuesta local. |
 | `__init__.py` | Identifica el paquete Python. No ejecuta el agente. |
 | `tests/` | Pruebas del buscador, navegador, flujo, requisitos y rellenado. No forman parte de la ejecución del agente. |
 
@@ -245,3 +247,68 @@ python -m unittest discover -t . -s agent_service/credit/tests -v
 
 Se usan respuestas simuladas y páginas sintéticas; no se gastan créditos de
 OpenAI. Las pruebas reales de Chromium requieren el navegador y su sandbox.
+
+## Puntos 9 y 10: autorización, envío de prueba e integración local
+
+El punto 9 todavía **no permite enviar una solicitud real**. Se prueba el
+evento de envío de un formulario propio sin red mediante una segunda
+confirmación explícita:
+
+```cmd
+python -m agent_service.credit.flow demo 3000 12 --submit-demo
+```
+
+Escribir `demo` para rellenar los datos ficticios y luego `enviar-demo`
+para pulsar el botón del formulario de prueba. El receptor local intercepta
+el evento y muestra una respuesta ficticia. Esperado: `DEMO_RECEIVED`,
+`fixture_submitted: true`, `submitted: false`, cero tokens. No representa
+una petición HTTP a un prestamista. Cancelar la segunda confirmación no pulsa
+el botón. No se aceptan datos reales ni se marcan consentimientos.
+
+El punto 10 conecta Angular con la API autenticada existente y el motor:
+
+- `POST /api/v1/credit/search`: recibe solo monto/plazo. Una búsqueda, devuelve
+  candidatas citadas; no presupone identidad del prestamista ni elegibilidad.
+- `POST /api/v1/credit/inspect`: solo diagnóstico local. El usuario revisa
+  los destinos; un identificador de búsqueda de un solo uso, ligado a la cuenta
+  y vigente por cinco minutos, permite revisar el lote. Reutiliza la búsqueda,
+  navegador y presupuesto existente. Opcionalmente prueba el rellenado ficticio
+  en la sesión desconectada, sin otra llamada de IA.
+- `POST /api/v1/credit/demo`: ensayo ficticio local, con autorización explícita
+  y sin datos del perfil ni envío a terceros.
+
+No se agregan tablas ni cola. Solo se conserva temporalmente la búsqueda local
+en memoria; un proceso, máximo 32 búsquedas pendientes, una operación a la vez
+y diez segundos como mínimo entre búsquedas. Sin reintentos automáticos.
+El servidor comprueba sesión, origen, confirmaciones y tipos de las solicitudes.
+En producción solo existe la salida a enlaces de las fuentes si se habilita
+la búsqueda; la inspección y el demo devuelven 403 incluso si se configura
+la bandera local con cookies seguras.
+
+### Ejecutar en Windows
+
+Usar una configuración de desarrollo ya funcional de PostgreSQL y Google
+OAuth (ver `agent_service/api/README.md` y `.env.example`), nunca secretos
+ni base de producción. Instalar Chromium y configurar la clave de OpenAI en
+las variables privadas del proceso, no en Angular:
+
+```cmd
+set SARELA_CREDIT_SEARCH=1
+set SARELA_CREDIT_LOCAL_RESEARCH=1
+python -m uvicorn agent_service.api.main:create_app --factory --host 127.0.0.1 --port 8080 --no-access-log
+```
+
+En otra terminal, `cd frontend`, `npm ci`, `npm start`.
+Iniciar sesión en http://localhost:4200, abrir Credit, ingresar monto/plazo,
+buscar, revisar los dominios, marcar la autorización de inspección y, si se
+desea, la prueba de rellenado ficticio. La sección «Prueba local de envío»
+es independiente y no consume IA. No usar la configuración local en AWS.
+Las inspecciones se limitan a URLs citadas que el operador considere de
+confianza; el sandbox/interceptor no aíslan la red privada o metadata del SO.
+Usar un entorno local de prueba sin acceso a redes privadas sensibles.
+
+Para pruebas reales, el usuario abre la página de la entidad y consulta allí
+personalmente. No se recogen DNI/teléfono ni se envían datos reales desde Sarela.
+El envío automático real queda pendiente de una vía autorizada por la entidad
+y un entorno de ejecución aislado, con revisión de datos y consentimiento
+antes de la transmisión. No se afirma que la entidad haya evaluado al usuario.

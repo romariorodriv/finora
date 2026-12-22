@@ -1,14 +1,81 @@
 <section class="credit-v2 credit-simple">
   <header class="credit-header"><div><small>SARELA CREDIT</small><h1>Encuentra opciones de crédito</h1></div></header>
   <div class="credit-work">
-    <div class="credit-intake">
-      <p role="status">Estamos preparando el nuevo agente. Las búsquedas están temporalmente desactivadas.</p>
+    <form class="credit-intake" (ngSubmit)="search()">
       <div class="credit-fields">
-        <label for="credit-amount">¿Cuánto dinero necesitas? (S/)<input id="credit-amount" type="number" disabled /></label>
-        <label for="credit-term">¿En cuántos meses?<input id="credit-term" type="number" disabled /></label>
-        <label for="credit-purpose">Destino<select id="credit-purpose" disabled><option>Personal</option></select></label>
+        <label for="credit-amount">¿Cuánto dinero necesitas? (S/)
+          <input id="credit-amount" name="amount" type="number" min="1" max="100000000" step="1" required [(ngModel)]="amount" [disabled]="busy" />
+        </label>
+        <label for="credit-term">¿En cuántos meses?
+          <input id="credit-term" name="term" type="number" min="1" max="360" step="1" required [(ngModel)]="term" [disabled]="busy" />
+        </label>
       </div>
-      <button class="credit-primary" type="button" disabled>Buscar préstamos</button>
-    </div>
+      <button class="credit-primary" type="submit" [disabled]="!valid || busy">Buscar préstamos</button>
+    </form>
+    @if (status) { <p role="status" class="credit-note">{{status}}</p> }
+    @if (error) { <p role="alert" class="credit-error">{{error}}</p> }
+    @if (result; as found) {
+      <section class="credit-results">
+        <div class="credit-objective">
+          <small>Tu objetivo</small><strong>S/ {{objective?.amount}} · {{objective?.term_months}} meses</strong>
+        </div>
+        <h2>Páginas encontradas ({{found.candidates.length}})</h2>
+        <p class="credit-note">Son fuentes citadas, no ofertas verificadas ni recomendaciones de crédito. Comprueba que el sitio pertenece a la entidad antes de introducir datos.</p>
+        @for (candidate of found.candidates; track candidate.url) {
+          <article class="credit-entity">
+            <strong>{{candidate.title || candidate.domain}}</strong><span>{{candidate.domain}}</span>
+            <a [href]="candidate.url" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Abrir página de la entidad</a>
+          </article>
+        }
+        @if (found.search_id) {
+          <div class="credit-approval">
+            <label><input type="checkbox" [(ngModel)]="reviewed" [disabled]="busy" />He revisado los destinos y autorizo su inspección local, sin introducir datos personales.</label>
+            <label><input type="checkbox" [(ngModel)]="testFill" [disabled]="busy" />Probar también el rellenado con datos ficticios y sin conexión.</label>
+            <button class="credit-primary" type="button" (click)="inspect()" [disabled]="!reviewed || busy">Inspeccionar páginas</button>
+          </div>
+        }
+        <p class="credit-note">Búsqueda: {{found.api_requests}} llamada · {{found.total_tokens ?? '—'}} tokens reportados.</p>
+      </section>
+    }
+    @if (inspection; as checked) {
+      <section class="credit-entity">
+        <h2>Resultado de la inspección</h2>
+        @if (checked.requirements; as req) {
+          <h3>Datos que la página solicita</h3>
+          <ul>
+            @for (field of req.missing_data; track field.field_id) { <li>{{field.label}}</li> }
+            @for (field of req.available_data; track field.field_id) { <li>{{field.label}} (dato disponible en la prueba)</li> }
+          </ul>
+          @for (field of req.consents_to_review; track field.field_id) { <p>Revisar consentimiento: {{field.label}}</p> }
+          @for (field of req.manual_review; track field.field_id) { <p>Revisión manual: {{field.label}}</p> }
+          @for (field of req.ignored_marketing; track field.field_id) { <p>Publicidad no seleccionada: {{field.label}}</p> }
+          @if (checked.source) {
+            <a [href]="checked.source" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Continuar personalmente en la página de la entidad</a>
+          }
+        } @else { <p>No se confirmó un canal de consulta. Esto no significa que se haya rechazado tu crédito.</p> }
+        @if (checked.fill_test; as fill) {
+          <p><strong>{{fill.filled_fields.length}} campos verificados con datos ficticios.</strong></p>
+          <p>Resultado: {{fill.status}}. Ninguna consulta real enviada.</p>
+        }
+        <details><summary>Detalles técnicos</summary>
+          @for (attempt of checked.attempts; track attempt.url) { <p>{{attempt.url}} · {{attempt.status}}</p> }
+          <p>{{checked.pages_attempted}} páginas intentadas · {{checked.total_tokens ?? '—'}} tokens reportados (incluida la búsqueda)</p>
+        </details>
+      </section>
+    }
+    @if (localDemo) {
+      <details class="credit-entity">
+        <summary>Prueba local de envío (demo)</summary>
+        <div class="credit-approval">
+          <p>Usa el formulario ficticio de Sarela (documento, correo y tipo de documento de prueba). El navegador está desconectado y ninguna entidad recibe datos.</p>
+          <label><input type="checkbox" [(ngModel)]="demoAuthorized" [disabled]="busy" />Autorizo el envío exclusivamente a la página de prueba.</label>
+          <button class="credit-secondary" type="button" (click)="runDemo()" [disabled]="!valid || busy || !demoAuthorized">Ejecutar envío de prueba</button>
+          @if (demo; as test) {
+            <p><strong>{{test.fixture_submitted ? 'Formulario ficticio recibido' : 'Recepción no confirmada'}}</strong></p>
+            <p>{{test.filled_fields.length}} campos verificados · {{test.total_tokens}} tokens · Ningún envío real</p>
+          }
+        </div>
+      </details>
+    }
   </div>
 </section>
