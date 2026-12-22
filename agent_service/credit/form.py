@@ -112,7 +112,8 @@ def _write(element, field_type, value, kind=None):
         # Telephone masks often handle keyboard events instead of a bulk
         # input event. Use ordinary bounded key entry, not a validation bypass.
         if kind == "phone":
-            element.press_sequentially(value, delay=30, timeout=4000)
+            # ElementHandle.type preserves the pinned element identity.
+            element.type(value, delay=30, timeout=4000)
         else:
             element.fill(value, timeout=2000)
     return None

@@ -2,9 +2,9 @@
 import os
 from collections import Counter
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, create_autospec, patch
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import ElementHandle, sync_playwright
 
 from ..form import DEMOS, DEMO_VALUES, _capture, _fill, _matches, _mismatch, _write, fill_public_test, run_demo
 from ..flow import run_demo_flow, run_public_fill_test
@@ -133,15 +133,18 @@ class FormPolicyTests(unittest.TestCase):
         self.assertNotIn(expected, str(diagnostic))
 
     def test_phone_uses_keyboard_events_only_for_empty_control(self):
-        element = MagicMock()
+        element = create_autospec(ElementHandle, instance=True, spec_set=True)
+        element.is_visible.return_value = True
+        element.is_enabled.return_value = True
+        element.is_editable.return_value = True
         element.input_value.return_value = ""
         self.assertIsNone(_write(element, "tel", DEMO_VALUES["phone"], "phone"))
-        element.press_sequentially.assert_called_once_with(DEMO_VALUES["phone"], delay=30, timeout=4000)
+        element.type.assert_called_once_with(DEMO_VALUES["phone"], delay=30, timeout=4000)
         element.fill.assert_not_called()
         element.reset_mock()
         element.input_value.return_value = "123456789"
         self.assertEqual(_write(element, "tel", DEMO_VALUES["phone"], "phone"), "FIELD_ALREADY_FILLED")
-        element.press_sequentially.assert_not_called()
+        element.type.assert_not_called()
 
     def test_nonempty_select_changes_only_if_html_default(self):
         for default in (True, False):
