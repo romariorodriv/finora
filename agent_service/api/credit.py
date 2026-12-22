@@ -4,6 +4,7 @@ from collections import OrderedDict
 from threading import Lock
 from time import monotonic
 from uuid import uuid4
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
@@ -48,10 +49,13 @@ def with_browser(operation, *, public=False):
                             "TZ", "TMPDIR", "XDG_CACHE_HOME", "SYSTEMROOT", "TEMP", "USERPROFILE")
                             if key in os.environ}
                 with PublicProxy() as proxy:
+                    # Exclude the actual proxy endpoint from the DNS deny rule,
+                    # without allowing websites to bypass the proxy.
+                    proxy_host = urlsplit(proxy).hostname
                     return launch(proxy={"server": proxy, "bypass": "<-loopback>"},
                                   args=["--disable-quic", "--disable-background-networking",
                                         "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-                                        "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost"],
+                                        f"--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE {proxy_host}"],
                                   env=safe_env)
             return launch()
     except (Error, OSError):

@@ -1,7 +1,7 @@
 """Offline tests of the public network boundary and form-group evidence."""
 import socket
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.parse import urlsplit
 
 from ..decision import compact_observation, decision_rejection
@@ -9,6 +9,24 @@ from ..public_proxy import PublicProxy
 
 
 class PublicTransportTests(unittest.TestCase):
+    @patch("agent_service.api.credit.sync_playwright")
+    @patch("agent_service.api.credit.PublicProxy")
+    def test_browser_can_resolve_only_its_proxy_endpoint(self, proxy, playwright):
+        from agent_service.api.credit import with_browser
+        proxy.return_value.__enter__.return_value = "http://127.0.0.1:43210"
+        launch = playwright.return_value.__enter__.return_value.chromium.launch
+        operation = Mock(return_value="ok")
+        self.assertEqual(with_browser(operation, public=True), "ok")
+        options = launch.call_args.kwargs
+        self.assertTrue(options["chromium_sandbox"])
+        self.assertEqual(options["proxy"], {"server": "http://127.0.0.1:43210",
+                                            "bypass": "<-loopback>"})
+        self.assertIn("--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+                      options["args"])
+        self.assertNotIn("--no-sandbox", options["args"])
+        operation.assert_called_once_with(launch.return_value)
+        launch.return_value.close.assert_called_once()
+
     def request(self, target):
         with PublicProxy() as url:
             with socket.socket() as client:
