@@ -1,6 +1,7 @@
 """Form-filling probes. Only fictitious data, never submit or consent."""
 import argparse
 import json
+import re
 
 from playwright.sync_api import Error, sync_playwright
 
@@ -53,7 +54,24 @@ def _read(element, field_type):
     return element.input_value(timeout=2000)
 
 
-def _write(element, field_type, value):
+def _matches(kind, actual, expected):
+    """Exact values, except harmless presentation separators in phone numbers."""
+    if actual == expected:
+        return True
+    return (kind == "phone" and isinstance(actual, str)
+            and re.fullmatch(r"[0-9 ()\u00a0.-]+", actual) is not None
+            and "".join(c for c in actual if c.isascii() and c.isdigit()) == expected)
+
+
+def _mismatch(field_id, kind, actual, expected):
+    # Lengths only: no display of a value read from the page.
+    return {"field_id": field_id, "kind": kind, "expected_length": len(expected),
+            "observed_length": len(actual) if isinstance(actual, str) else None,
+            "observed_digits": sum(c.isascii() and c.isdigit() for c in actual)
+            if isinstance(actual, str) and kind == "phone" else None}
+
+
+def _write(element, field_type, value, kind=None):
     if not element.is_visible() or not element.is_enabled():
         return "FIELD_UNAVAILABLE"
     if field_type == "select-one":
@@ -66,18 +84,37 @@ def _write(element, field_type, value):
         }""", value)
         if index < 0:
             return "OPTION_UNAVAILABLE"
-        # Do not replace a pre-existing selection except a blank placeholder.
+        # The fresh synthetic test may change a native HTML default or a
+        # disabled placeholder, but never a non-default pre-existing selection.
         existing = element.input_value(timeout=2000)
         if existing:
-            return None if _read(element, field_type) == value else "FIELD_ALREADY_FILLED"
+            if _read(element, field_type) == value:
+                return None
+            default_selection = element.evaluate("""el => {
+                const selected = el.selectedOptions[0];
+                if (!selected) return false;
+                const options = [...el.options];
+                const defaults = options.filter(option => option.defaultSelected);
+                const initial = defaults.length ? defaults[defaults.length - 1] :
+                    options.find(option => !option.disabled && !option.closest('optgroup')?.disabled);
+                return selected === initial || selected.disabled ||
+                    !!selected.closest('optgroup')?.disabled;
+            }""")
+            if not default_selection:
+                return "FIELD_ALREADY_FILLED"
         element.select_option(index=index, timeout=2000)
     else:
         if not element.is_editable():
             return "FIELD_UNAVAILABLE"
         existing = element.input_value(timeout=2000)
         if existing:
-            return None if existing == value else "FIELD_ALREADY_FILLED"
-        element.fill(value, timeout=2000)
+            return None if _matches(kind, existing, value) else "FIELD_ALREADY_FILLED"
+        # Telephone masks often handle keyboard events instead of a bulk
+        # input event. Use ordinary bounded key entry, not a validation bypass.
+        if kind == "phone":
+            element.press_sequentially(value, delay=30, timeout=4000)
+        else:
+            element.fill(value, timeout=2000)
     return None
 
 
@@ -148,21 +185,26 @@ def _fill_pinned(page, snapshot, observation, decision, values, expected_url):
             field_type = fields[field_id]["type"]
             element = _element(snapshot, field_id)
             result["attempted_fields"].append({"field_id": field_id, "kind": kind})
-            error = _write(element, field_type, values[kind])
+            error = _write(element, field_type, values[kind], kind)
             if error:
                 return {**result, "status": error}
             page.wait_for_timeout(WAIT_MS)
             if not _unchanged(page, snapshot, expected_url):
                 # The action ran, but the new layout must be classified again.
                 return changed()
-            if _read(element, field_type) != values[kind]:
-                return {**result, "status": "VALUE_MISMATCH"}
-            verified.append((element, field_type, kind))
+            actual = _read(element, field_type)
+            if not _matches(kind, actual, values[kind]):
+                return {**result, "status": "VALUE_MISMATCH",
+                        "mismatch": _mismatch(field_id, kind, actual, values[kind])}
+            verified.append((element, field_type, kind, field_id))
             result["filled_fields"].append({"field_id": field_id, "kind": kind, "verified": True})
         if not _unchanged(page, snapshot, expected_url):
             return changed()
-        if any(_read(element, field_type) != values[kind] for element, field_type, kind in verified):
-            return {**result, "status": "VALUE_MISMATCH"}
+        for element, field_type, kind, field_id in verified:
+            actual = _read(element, field_type)
+            if not _matches(kind, actual, values[kind]):
+                return {**result, "status": "VALUE_MISMATCH",
+                        "mismatch": _mismatch(field_id, kind, actual, values[kind])}
         return {**result, "status": "FILLED_PENDING_REVIEW"}
     except Error:
         # Playwright errors may include input values; do not echo them.

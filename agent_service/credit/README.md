@@ -94,7 +94,8 @@ en modo lectura; el modo explícito del punto 8 es independiente.
 El módulo comparte el detector de campos del navegador. Captura los elementos
 de la misma página, compara identidad y metadatos antes y después de cada
 interacción, utiliza `fill` o `select_option` y comprueba el valor escrito.
-No pulsa botones, acepta consentimientos ni reemplaza valores existentes.
+No pulsa botones ni acepta consentimientos. Admite cambiar una selección
+HTML inicial o deshabilitada en la prueba ficticia; no reemplaza otros valores existentes.
 Las opciones ambiguas, controles no soportados, campos desconocidos,
 secretos y duplicados requieren revisión. Solo se prueban elementos nativos de
 la página principal; no widgets personalizados ni iframes.
@@ -207,9 +208,15 @@ otro método, y el contexto se pone offline. WebSockets y service workers
 continúan bloqueados. No se reactiva la red: el contexto se cierra al terminar.
 No es aislamiento de red a nivel de SO; usar exclusivamente datos ficticios.
 Se reutiliza el rellenador de controles nativos: comprueba identidad,
-metadatos, disponibilidad, valores y cambios del DOM. No reemplaza valores
-existentes distintos, ni pulsa botones, confirma consentimientos o acepta
-publicidad. Un valor ya coincidente puede contarse como verificado.
+metadatos, disponibilidad, valores y cambios del DOM. Solo permite cambiar
+una opción inicial nativa o un marcador deshabilitado a una opción inequívoca
+en la prueba ficticia; no reemplaza otros valores existentes distintos.
+Para teléfonos, usa eventos normales de teclado y verifica los mismos
+dígitos en el mismo orden (puede ignorar separadores de presentación, nunca
+dígitos adicionales, eliminados o cambiados). No pulsa botones, confirma
+consentimientos o acepta publicidad. Un valor ya coincidente puede contarse
+como verificado. Si devuelve `VALUE_MISMATCH`, `mismatch` identifica el
+campo y las longitudes observadas sin mostrar sus valores.
 
 La salida JSON muestra `research_status`, `continuation.status`,
 `filled_fields` verificados y `review_fields` pendientes. No registra

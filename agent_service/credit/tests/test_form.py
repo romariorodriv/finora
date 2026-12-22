@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 
 from playwright.sync_api import sync_playwright
 
-from ..form import DEMOS, DEMO_VALUES, _capture, _fill, fill_public_test, run_demo
+from ..form import DEMOS, DEMO_VALUES, _capture, _fill, _matches, _mismatch, _write, fill_public_test, run_demo
 from ..flow import run_demo_flow, run_public_fill_test
 from ..browser import ReadSession
 
@@ -117,6 +117,45 @@ class FormPolicyTests(unittest.TestCase):
         session.read.assert_called_once_with(url)
         snapshot.dispose.assert_called_once()
         session_cls.return_value.__exit__.assert_called_once()
+
+
+    def test_phone_verification_only_accepts_identical_digits(self):
+        expected = "900000000"
+        self.assertTrue(_matches("phone", "(900) 000-000", expected))
+        self.assertTrue(_matches("phone", "900 000 000", expected))
+        self.assertFalse(_matches("phone", "+51 900000000", expected))
+        self.assertFalse(_matches("phone", "900000001", expected))
+        self.assertFalse(_matches("phone", "90000000", expected))
+        self.assertFalse(_matches("document_number", "900 000 000", expected))
+        diagnostic = _mismatch(4, "phone", "90000000", expected)
+        self.assertEqual(diagnostic, {"field_id": 4, "kind": "phone", "expected_length": 9,
+                                     "observed_length": 8, "observed_digits": 8})
+        self.assertNotIn(expected, str(diagnostic))
+
+    def test_phone_uses_keyboard_events_only_for_empty_control(self):
+        element = MagicMock()
+        element.input_value.return_value = ""
+        self.assertIsNone(_write(element, "tel", DEMO_VALUES["phone"], "phone"))
+        element.press_sequentially.assert_called_once_with(DEMO_VALUES["phone"], delay=30, timeout=4000)
+        element.fill.assert_not_called()
+        element.reset_mock()
+        element.input_value.return_value = "123456789"
+        self.assertEqual(_write(element, "tel", DEMO_VALUES["phone"], "phone"), "FIELD_ALREADY_FILLED")
+        element.press_sequentially.assert_not_called()
+
+    def test_nonempty_select_changes_only_if_html_default(self):
+        for default in (True, False):
+            with self.subTest(default=default):
+                element = MagicMock()
+                element.input_value.return_value = "0"
+                element.evaluate.side_effect = [1, "Inicial", default]
+                result = _write(element, "select-one", "DNI", "document_type")
+                if default:
+                    self.assertIsNone(result)
+                    element.select_option.assert_called_once_with(index=1, timeout=2000)
+                else:
+                    self.assertEqual(result, "FIELD_ALREADY_FILLED")
+                    element.select_option.assert_not_called()
 
 
 class RenderedFormTests(unittest.TestCase):
@@ -273,6 +312,44 @@ class RenderedFormTests(unittest.TestCase):
         self.assertEqual(result["status"], "AMBIGUOUS_DUPLICATE_KIND")
         self.assertEqual(self.page.locator("input").first.input_value(), "")
 
+    def test_native_select_with_nonempty_default_can_be_changed(self):
+        snapshot, observation = self.load("""<select aria-label="Tipo documento">
+          <option value="0" selected>Tipo documento</option>
+          <option value="1">DNI</option><option value="2">RUC</option>
+        </select><button>Consultar</button>""")
+        result = _fill(self.page, snapshot, observation, choice("document_type"), DEMO_VALUES)
+        self.assertEqual(result["status"], "FILLED_PENDING_REVIEW")
+        self.assertEqual(self.page.locator("select").input_value(), "1")
+
+    def test_nondefault_select_is_not_overwritten(self):
+        snapshot, observation = self.load("""<select aria-label="Tipo documento">
+          <option value="0" selected>Tipo documento</option>
+          <option value="1">DNI</option><option value="2">RUC</option>
+        </select><button>Consultar</button>
+        <script>document.querySelector('select').value = '2';</script>""")
+        result = _fill(self.page, snapshot, observation, choice("document_type"), DEMO_VALUES)
+        self.assertEqual(result["status"], "FIELD_ALREADY_FILLED")
+        self.assertEqual(self.page.locator("select").input_value(), "2")
+
+    def test_phone_mask_observes_keyboard_events_and_preserves_digits(self):
+        snapshot, observation = self.load("""<input type="tel" aria-label="Celular">
+          <button>Consultar</button><script>
+          const phone = document.querySelector('input');
+          let keys = 0;
+          phone.addEventListener('keydown', () => keys++);
+          phone.addEventListener('input', () => {
+            if (keys === 0) { phone.value = ''; return; }
+            if (phone.value.length === 9) {
+              phone.value = phone.value.slice(0, 3) + ' ' + phone.value.slice(3, 6)
+                            + ' ' + phone.value.slice(6);
+            }
+          });
+          </script>""")
+        result = _fill(self.page, snapshot, observation, choice("phone"), DEMO_VALUES)
+        self.assertEqual(result["status"], "FILLED_PENDING_REVIEW")
+        self.assertEqual(self.page.locator("input").input_value(), "900 000 000")
+        self.assertTrue(result["filled_fields"][0]["verified"])
+
     def test_value_changed_after_fill_is_not_success(self):
         snapshot, observation = self.load("""<input aria-label="Correo" id="mail">
           <button>Consultar</button><script>
@@ -283,3 +360,6 @@ class RenderedFormTests(unittest.TestCase):
         result = _fill(self.page, snapshot, observation, choice("email"), DEMO_VALUES)
         self.assertEqual(result["status"], "VALUE_MISMATCH")
         self.assertEqual(result["filled_fields"], [])
+        self.assertEqual(result["mismatch"]["kind"], "email")
+        self.assertEqual(result["mismatch"]["observed_length"], len("altered"))
+        self.assertNotIn("altered", str(result))
