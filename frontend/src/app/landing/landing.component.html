@@ -12,8 +12,8 @@
       <p>Sarela busca páginas de entidades financieras y reúne las fuentes en un solo lugar para que revises sus condiciones.</p>
       <form (ngSubmit)="start()" class="hero-actions">
         <div class="fields">
-          <label>Monto en soles<input type="number" name="amount" placeholder="Ej. 3000" min="1" max="100000000" step="1" [(ngModel)]="amount"></label>
-          <label>Plazo en meses<input type="number" name="term" placeholder="Ej. 12" min="1" max="360" step="1" [(ngModel)]="term"></label>
+          <label>Monto en soles<input type="number" id="goal-amount" [ngModelOptions]="{standalone:true}" placeholder="Ej. 3000" min="1" max="100000000" step="1" [(ngModel)]="amount"></label>
+          <label>Plazo en meses<input type="number" id="goal-term" [ngModelOptions]="{standalone:true}" placeholder="Ej. 12" min="1" max="360" step="1" [(ngModel)]="term"></label>
         </div>
         @if (invalid) { <p role="alert">Usa montos enteros de 1 a 100 000 000 soles y plazos de 1 a 360 meses.</p> }
         <button class="primary" type="submit">Buscar alternativas de crédito <app-icon name="arrow" [size]="18"/></button>
@@ -65,7 +65,7 @@
     <div class="resources"><a href="/comparar-prestamos.html">Comparar préstamos en Perú ↗</a><a href="/tea-tcea.html">Diferencia entre TEA y TCEA ↗</a><a href="/calcular-cuota.html">Calcular una cuota ↗</a><a href="/guia-salir-de-deudas-peru.html">Organizar tus deudas ↗</a><a href="/guia-donde-se-va-mi-dinero.html">Identificar tus gastos ↗</a><a href="/aprende.html">Todas las guías ↗</a></div>
   </section>
   <section class="band final-cta"><div class="wrap"><h2>Empieza con tu monto y plazo</h2>
-    <button class="primary" (click)="start()">Buscar alternativas de crédito →</button>
+    <a class="jump" href="#inicio">Definir monto y plazo ↑</a>
     <p class="pilot-price-note">Acceso piloto. El precio se anunciará antes de cualquier cobro.</p></div></section>
 </main>
 <footer class="wrap"><strong>Sarela · Tu dinero, más claro</strong>

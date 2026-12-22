@@ -1,0 +1,169 @@
+"""Offline browser regression against the production bundle. No real HTTP traffic."""
+import json
+import mimetypes
+import os
+from pathlib import Path
+from urllib.parse import urlsplit
+from xml.etree import ElementTree
+
+from playwright.sync_api import sync_playwright, expect
+
+ROOT = Path(__file__).resolve().parents[1] / "dist/frontend/browser"
+WIDTHS = [360, 390, 768, 1024, 1440]
+HOME = "https://sarelaapp.com/"
+API = "https://api.sarelaapp.com/api/v1/"
+mimetypes.add_type("text/javascript", ".js")
+
+
+def run(browser):
+    context = browser.new_context(service_workers="block", offline=True)
+    session = {"role": None, "mode": "ok"}
+    events, searches, ratings, errors = [], [], [], []
+
+    def respond(route):
+        req = route.request
+        path = urlsplit(req.url).path
+        if req.url.startswith(HOME):
+            file = (ROOT / (path.lstrip("/") or "index.html")).resolve()
+            if ROOT in file.parents and file.is_file():
+                route.fulfill(path=file, content_type=mimetypes.guess_type(str(file))[0] or "application/octet-stream")
+                return
+        if not req.url.startswith(API):
+            errors.append(path)
+            return route.abort()
+        headers = {"access-control-allow-origin":HOME[:-1], "access-control-allow-credentials":"true",
+                   "access-control-allow-methods":"GET, POST", "access-control-allow-headers":"content-type"}
+        def reply(data, status=200):
+            route.fulfill(status=status, headers=headers, json=data)
+        if req.method == "OPTIONS":
+            return reply({})
+        name = req.url[len(API):]
+        if name == "account":
+            return reply({"role":session["role"], "userId":7, "name":"QA"}, 200 if session["role"] else 401)
+        if name == "auth/google/start":
+            session["role"] = "USER"
+            return reply({"authorizationUrl": HOME+"?auth=connected"})
+        if name == "credit/events":
+            if set(req.post_data_json) != {"event"} or "referer" in req.headers:
+                errors.append("unexpected event metadata")
+            events.append(req.post_data_json["event"])
+            return reply({})
+        if name == "credit/search":
+            searches.append(req.post_data_json)
+            if session["mode"] == "error":
+                return reply({"code":"CREDIT_SEARCH_FAILED","research_id":"case3"}, 502)
+            ok = session["mode"] == "ok"
+            return reply({"status":"CANDIDATES_FOUND" if ok else "NO_CITATIONS",
+                          "research_id":"case1" if ok else "case2", "search_id":"ticket" if ok else None,
+                          "candidates":[{"domain":"example.invalid", "url":"https://example.invalid/",
+                                         "title":"Prueba"}] if ok else [],"api_requests":0})
+        if name == "credit/inspect":
+            assert req.post_data_json == {"search_id":"ticket", "confirmed":True, "fill_test":False}
+            return reply({"status":"HTTP_FORBIDDEN","attempts":[],"pages_attempted":1})
+        if name == "credit/feedback":
+            ratings.append(req.post_data_json)
+            return reply({})
+        if name == "credit/metrics" and session["role"] == "ADMIN":
+            return reply({"summary":{"total":4,"positive":1,"negative":1,"failed":1,"average_ms":100},
+                          "reasons":[{"reason":"slow","hits":1}],"days":[],"events":[]})
+        errors.append(name)
+        route.abort()
+
+    context.route("**/*", respond)
+    page = context.new_page()
+    page.set_default_timeout(6000)
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    problems = []
+
+    def layout(name):
+        for width in WIDTHS:
+            page.set_viewport_size({"width":width, "height":880})
+            size = page.evaluate("document.documentElement.scrollWidth")
+            if size > width + 1:
+                problems.append((name, width, size))
+            if os.getenv("SARELA_QA_SHOTS") and width in (390,1440) and name in ("home","auth","feedback"):
+                page.screenshot(path=Path(os.environ["SARELA_QA_SHOTS"])/f"{name}-{width}.png")
+
+    urls = [e.text for e in ElementTree.parse(ROOT/"sitemap.xml").iterfind(".//{*}loc")]
+    assert len(urls) == len(set(urls)) == 30
+    titles, descriptions = set(), set()
+    for url in urls:
+        assert url.startswith(HOME)
+        page.goto(url)
+        assert page.locator("html").get_attribute("lang") == "es-PE"
+        assert page.locator("h1").count() == 1, url
+        assert page.locator('link[rel="canonical"]').get_attribute("href") == url
+        assert not page.locator("img:not([alt])").count()
+        assert page.locator('meta[property="og:url"]').get_attribute("content") == url
+        assert page.locator('meta[name="twitter:title"]').get_attribute("content") == page.title()
+        titles.add(page.title())
+        descriptions.add(page.locator('meta[name="description"]').get_attribute("content"))
+        for data in page.locator('script[type="application/ld+json"]').all_text_contents():
+            assert json.loads(data)["@graph"]
+        layout("home" if url == HOME else url.split("/")[-1])
+    assert len(titles) == len(descriptions) == len(urls)
+    print("public checks",len(urls)*len(WIDTHS), "overflow",problems, flush=True)
+    page.goto(HOME)
+    assert page.evaluate("Array.from(new FormData(document.querySelector('.hero-actions'))).length") == 0
+    page.keyboard.press("Tab")
+    expect(page.locator(".skip")).to_be_focused()
+    page.locator(".sample").scroll_into_view_if_needed()
+    page.wait_for_timeout(250)
+    page.locator('#goal-amount').fill("3210")
+    page.locator('#goal-term').fill("18")
+    page.locator(".hero-actions .primary").press("Enter")
+    expect(page.locator(".google-access")).to_be_visible()
+    layout("auth")
+    assert "3210" not in page.url
+    page.locator(".google-access").click()
+    expect(page.locator("#credit-amount")).to_have_value("3210")
+    expect(page.locator("#credit-term")).to_have_value("18")
+    assert "3210" not in page.url and not searches
+    assert not page.get_by_text("Métricas de Credit",exact=True).count()
+    assert page.evaluate("sessionStorage.getItem('sarela.credit.pending')") is None
+    layout("credit")
+    search = page.get_by_role("button", name="Buscar préstamos")
+    search.click()
+    expect(page.get_by_text("¿Esta búsqueda te ayudó?")).to_be_visible()
+    expect(page.get_by_text("sin verificar",exact=False).first).to_be_visible()
+    page.locator(".credit-entity a").first.evaluate("(a)=>{a.addEventListener('click',e=>e.preventDefault());a.click()}")
+    inspect = page.get_by_role("button", name="Inspeccionar páginas")
+    expect(inspect).to_be_disabled()
+    page.locator(".credit-approval input").first.check()
+    inspect.click()
+    expect(page.get_by_text("Resultado de la inspección")).to_be_visible()
+    page.locator(".rating input").last.check()
+    page.locator(".rating select").select_option("incorrect")
+    page.locator(".rating textarea").fill("Ejemplo de QA")
+    layout("feedback")
+    page.locator(".rating button").click()
+    expect(page.locator(".rating")).to_contain_text("Gracias")
+    assert ratings == [dict(research_id="case1",helpful=False,reason="incorrect",comment="Ejemplo de QA")]
+    session["mode"]="empty"
+    search.click()
+    expect(page.get_by_text("No encontré páginas",exact=False)).to_be_visible()
+    assert not page.locator(".rating textarea").count()
+    session["mode"]="error"
+    search.click()
+    expect(page.locator(".credit-error")).to_be_visible()
+    assert searches == [dict(amount=3210,term_months=18)]*3
+    session["role"]="ADMIN"
+    page.goto(HOME)
+    page.get_by_text("Métricas de Credit",exact=True).click()
+    expect(page.get_by_text("Completadas · 75.0%")).to_be_visible()
+    layout("admin")
+    expected = set("landing_view credit_cta_click credit_demo_view signup_started signup_completed credit_search_started credit_search_completed credit_search_failed credit_source_clicked credit_feedback_submitted credit_repeat_search".split())
+    assert set(events) == expected, expected-set(events)
+    assert not errors, errors
+    assert not problems, problems
+    print("PASS: private views, keyboard, simulated sign-in, goal, search, inspection, feedback, admin, 11 events")
+    context.close()
+
+
+if __name__ == "__main__":
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            run(browser)
+        finally:
+            browser.close()

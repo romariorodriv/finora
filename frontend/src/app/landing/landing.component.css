@@ -21,7 +21,7 @@ p{font-size:17px;color:#465560;line-height:1.62;margin:12px 0 22px;max-width:60c
 .hint,.pilot-price-note,.sample p{font-size:14px}.hero-actions{font-size:14px}
 .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;gap:12px}
 label{font-weight:650}input{width:100%;padding:12px;font-size:16px;border-radius:10px;border:1px solid #879898;margin-top:6px;background:white;color:#101820}
-figure{margin:0;position:relative}img{display:block;object-fit:cover;width:100%;height:auto;aspect-ratio:4/5;border-radius:26px}
+figure{margin:0;position:relative}img{display:block;object-fit:cover;width:100%;height:auto;aspect-ratio:1/1;border-radius:26px}
 figcaption{position:absolute;bottom:22px;left:5%;right:5%;background:white;padding:18px;border-radius:14px;font-size:15px;font-weight:650;gap:10px;flex-wrap:nowrap}
 .band,.limits{background:#eff8f4}.sample,.limits{padding:clamp(22px,3vw,42px);border-radius:20px}.sample{background:white;border:1px solid #c7dfd5}
 dl{display:grid;grid-template-columns:1fr auto;gap:12px;font-size:15px;border-block:1px solid #dde9e3;padding:18px 0}
@@ -29,6 +29,6 @@ dd{margin:0;text-align:right;font-weight:700}
 .three,.resources{display:grid;gap:28px;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:36px}
 .three div,.resources a{padding:18px 0;border-top:2px solid #b5e4d2}
 b{font-size:18px}details{border-bottom:1px solid #d4e3db}summary{cursor:pointer;font-size:18px;font-weight:650;padding:20px 0}
-.final-cta{text-align:center}.final-cta button,.final-cta p{margin:18px auto 0}
+.final-cta{text-align:center}.jump{display:inline-block;padding:15px 22px;background:#0c1a30;color:white;border-radius:12px;text-decoration:none}.final-cta p{margin:18px auto 0}
 @media(max-width:950px){header nav{display:none}.hero,.duo{gap:30px}.hero-actions{gap:12px}.hero{grid-template-columns:1.4fr 1fr}.three,.resources{gap:16px}}
 @media(max-width:760px){.hero,.duo,.three,.resources{grid-template-columns:1fr}.hero,.block,.band{padding:38px 0}.hero{padding-top:14px}.hero-actions button{width:100%}.hero-actions a{margin:auto}img{aspect-ratio:5/3;object-position:center 38%}figcaption{font-size:13px;padding:12px;bottom:12px}h1{font-size:clamp(34px,8.5vw,48px)}.resources,.three{gap:0}.nav-google{padding:8px 12px;font-size:14px}.fields{font-size:13px}.wordmark{font-size:25px}.hint{text-align:center}header{gap:8px}dl{font-size:14px}footer nav{gap:14px}}

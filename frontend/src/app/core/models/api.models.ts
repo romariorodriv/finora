@@ -168,7 +168,7 @@ export const ratingReasons = {
   irrelevant:'Las alternativas no eran relevantes',
   slow:'La búsqueda tardó demasiado',
   different:'Esperaba otro resultado',
-  incorrect:'Reportar un resultado incorrecto',
+  incorrect:'Resultado incorrecto',
   other:'Otro motivo'
 };
 export interface ResearchSummary {

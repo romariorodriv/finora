@@ -40,7 +40,7 @@
         @if (found.discovery_source === 'MEMORY' || inspection) {
           <button class="credit-secondary" type="button" (click)="search(true)" [disabled]="busy || !valid">Buscar nuevas páginas</button>
         }
-        <p class="credit-note">Búsqueda: {{found.api_requests}} llamada · {{found.total_tokens ?? '—'}} tokens reportados.</p>
+        <p class="credit-note">Búsqueda: {{found.api_requests}} {{found.api_requests === 1 ? "llamada" : "llamadas"}} · {{found.total_tokens ?? '—'}} tokens reportados.</p>
       </section>
     }
     @if (inspection; as checked) {
@@ -80,7 +80,7 @@
               <label><input type="radio" name="helpful" [(ngModel)]="helpful" [value]="false"> No</label>
             </fieldset>
             @if (helpful !== null) {
-              <label>Motivo (opcional)
+              <label>Motivo o reporte de error (opcional)
                 <select name="reason" [(ngModel)]="reason"><option [ngValue]="null">Seleccionar</option>
                   @for (item of reasons; track item[0]) { <option [value]="item[0]">{{item[1]}}</option> }
                 </select>

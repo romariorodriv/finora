@@ -3,6 +3,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { of, EMPTY, throwError } from 'rxjs';
+import { saveGoal, takeGoal } from '../core/services/credit-context';
 import { AppComponent } from '../app.component';
 import { ApiService } from '../core/services/api.service';
 import { AuthService } from '../core/services/auth.service';
@@ -24,6 +25,16 @@ describe('Public Sarela landing and access flow', () => {
     fixture=TestBed.createComponent(AppComponent);fixture.detectChanges();
   });
   afterEach(()=>{sessionStorage.removeItem("sarela.credit.pending");history.replaceState({},'',previousUrl);});
+  it('validates the tab goal, consumes it once and rejects expiration', () => {
+    expect(saveGoal(1.5, 12)).toBeFalse();
+    expect(saveGoal(3000, 361)).toBeFalse();
+    expect(saveGoal(3000, 12)).toBeTrue();
+    expect(takeGoal()).toEqual({amount:3000,term:12});
+    expect(takeGoal()).toBeNull();
+    saveGoal(4000, 24);
+    spyOn(Date, 'now').and.returnValue(Date.now()+601000);
+    expect(takeGoal()).toBeNull();
+  });
   it('shows the landing before access and does not request private data',()=>{
     expect(root().querySelector('app-landing')).not.toBeNull();expect(root().querySelector('.auth')).toBeNull();
     expect(root().querySelector('h1')?.textContent).toContain('Investiga alternativas de préstamos');

@@ -88,6 +88,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   openAccess(mode: 'login' | 'register'): void {
+    if (mode === 'login') takeGoal();
     this.authMode = mode;
     this.publicView = 'access';
     this.error = '';

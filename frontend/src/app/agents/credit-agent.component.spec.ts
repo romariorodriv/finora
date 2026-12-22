@@ -1,13 +1,35 @@
 import { TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { ApiService } from '../core/services/api.service';
 import { CreditAgentComponent } from './credit-agent.component';
 
 describe('Credit MVP', () => {
   let api: jasmine.SpyObj<ApiService>;
   beforeEach(() => {
-    api = jasmine.createSpyObj('ApiService', ['searchCredit', 'inspectCredit', 'demoCredit']);
+    api = jasmine.createSpyObj('ApiService', ['searchCredit', 'inspectCredit', 'demoCredit', 'rateCredit']);
     TestBed.configureTestingModule({providers: [{provide: ApiService, useValue: api}]});
+  });
+
+  it('hides voting until completion and sends one optional rating without the goal', () => {
+    const search = new Subject<import('../core/models/api.models').CreditSearchResult>();
+    api.searchCredit.and.returnValue(search);
+    api.rateCredit.and.returnValue(of(undefined));
+    const fixture = TestBed.createComponent(CreditAgentComponent);
+    const component = fixture.componentInstance;
+    component.goal = {amount: 3000, term: 12};
+    component.search();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.rating')).toBeNull();
+    search.next({research_id:'test',search_id:null,candidates:[],status:'NO_CITATIONS',
+      api_requests:1,total_tokens:null,submitted:false});
+    search.complete();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.rating')).not.toBeNull();
+    component.helpful = false;
+    component.sendRating();
+    component.sendRating();
+    expect(api.rateCredit).toHaveBeenCalledOnceWith('test',false,null,'');
+    expect(component.rated).toBeTrue();
   });
 
   it('requires an objective and renders cited links without promising approval', () => {
