@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const slugs = [
+  'comparar-prestamos','calcular-cuota','tea-tcea','antes-de-solicitar','fraudes-prestamos','metodologia','observatorio-credito',
   'sarela-credit','mis-finanzas','suscripciones','calculadoras','aprende',
   'como-funciona','seguridad','guia-control-de-gastos',
   'calculadora-gastos-hormiga','calculadora-presupuesto',
@@ -49,10 +50,10 @@ for (const target of publicLandingLinks) {
 for (const id of ['productos','como-funciona','aprende']) {
   if (!landing.includes('id="'+id+'"')) problems.push('Landing anchor missing #'+id);
 }
-for (const marker of ['landing-process-grid','landing-learn-grid','landing-learn-card','landing-card-link']) {
+for (const marker of ['class="three"','class="sample"','class="resources"','/metodologia.html','/observatorio-credito.html','fetchpriority="high"']) {
   if (!landing.includes(marker)) problems.push('Landing content missing '+marker);
 }
-for (const image of ['images/sarela-hero.webp','images/sarela-credit.webp','images/sarela-purpose.webp','images/blog-deudas.webp','images/blog-gastos.webp']) {
+for (const image of ['images/sarela-hero.webp']) {
   if (!landing.includes(image) || !existsSync(resolve(root,'public',image))) problems.push('Landing image missing '+image);
 }
 const staticInternalLinks = new Set(['/','/#registro']);
