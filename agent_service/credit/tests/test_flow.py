@@ -184,26 +184,68 @@ class FlowTests(unittest.TestCase):
     def test_unsupported_form_claims_never_build_requirements(self, inspect, post):
         url = "https://example.com/"
         cases = [
-            ([field("Clave", "password")], ["Consultar"], "authentication"),
-            ([field("Clave", "password")], ["Consultar"], "email"),
-            ([field("DNI")], ["Iniciar sesión"], "document_number"),
-            ([field("Correo")], ["Suscribirse"], "email"),
-            ([field("Correo")], ["Enviar mensaje"], "email"),
-            ([field("Correo")], ["Consultar"], "other"),
-            ([field("Correo", disabled=True)], ["Consultar"], "email"),
-            ([field("Correo")], [], "email"),
-            ([field("Correo")], ["Consultar"], "email"),
+            ([field("Clave", "password")], ["Consultar"], "authentication", "AUTHENTICATION_PRESENT"),
+            ([field("Clave", "password")], ["Consultar"], "email", "AUTHENTICATION_PRESENT"),
+            ([field("Código")], ["Continuar"], "authentication", "AUTHENTICATION_PRESENT"),
+            ([field("DNI"), field("Clave", "password")], ["Ingresar"], "document_number", "AUTHENTICATION_PRESENT"),
+            ([field("Correo")], ["Consultar"], "other", "NO_USABLE_FIELDS"),
+            ([field("Correo", disabled=True)], ["Consultar"], "email", "NO_USABLE_FIELDS"),
+            ([field("Documento", "file")], ["Consultar"], "document_number", "NO_USABLE_FIELDS"),
+            ([field("Buscar", "search")], ["Consultar"], "document_number", "NO_USABLE_FIELDS"),
+            ([field("Correo")], [], "email", "NO_VISIBLE_BUTTON"),
         ]
-        for fields, buttons, kind in cases:
+        for fields, buttons, kind, problem in cases:
             with self.subTest(fields=fields, buttons=buttons, kind=kind):
-                result_page = page(url, fields=fields, buttons=buttons)
-                result_page["document"]["text_excerpt"] = "Información sobre créditos"
-                inspect.return_value = result_page
+                inspect.return_value = page(url, fields=fields, buttons=buttons)
                 post.return_value.json.return_value = model_response(
                     "PREQUALIFICATION_FOUND", fields=[{"id": 1, "kind": kind}])
                 result = explore(MagicMock(), url, 3000, 12)
                 self.assertEqual(result["status"], "INSUFFICIENT_FORM_EVIDENCE")
                 self.assertIsNone(result["source"])
+                self.assertIsNone(result["requirements"])
+                self.assertEqual(result["api_requests"], 1)
+                model = result["steps"][0]["model"]
+                self.assertNotIn("decision", model)
+                self.assertEqual(model["evidence_error"], problem)
+                self.assertEqual(model["rejected_decision"]["reason"], "Prueba")
+
+    @patch("agent_service.credit.decision.httpx.post")
+    @patch("agent_service.credit.flow.ReadSession.read")
+    def test_prequalification_with_unlisted_button_label(self, inspect, post):
+        # Synthetic labels and the same field types as the previously observed
+        # prequalification flow. No dependency on a particular live lender.
+        url = "https://example.com/"
+        inspect.return_value = page(url, fields=[
+            field("", "select-one", options=["DNI", "RUC", "C.E."]),
+            field("Nro de documento"), field("Ingresa tu correo", "email"),
+            field("Ingresa tu celular", "tel"), field("Política de publicidad", "checkbox"),
+        ], buttons=["Ver mi oferta"])
+        post.return_value.json.return_value = model_response("PREQUALIFICATION_FOUND", fields=[
+            {"id": 1, "kind": "document_type"}, {"id": 2, "kind": "document_number"},
+            {"id": 3, "kind": "email"}, {"id": 4, "kind": "phone"}, {"id": 5, "kind": "marketing"},
+        ])
+        result = explore(MagicMock(), url, 3000, 12, available=["email"])
+        self.assertEqual(result["status"], "PREQUALIFICATION_FOUND")
+        self.assertEqual([f["kind"] for f in result["requirements"]["missing_data"]],
+                         ["document_type", "document_number", "phone"])
+        self.assertEqual(result["requirements"]["available_data"][0]["kind"], "email")
+        self.assertEqual(result["requirements"]["ignored_marketing"][0]["kind"], "marketing")
+        self.assertFalse(result["submitted"])
+        self.assertEqual(result["api_requests"], 1)
+        post.assert_called_once()
+
+    @patch("agent_service.credit.decision.httpx.post")
+    @patch("agent_service.credit.flow.ReadSession.read")
+    def test_model_stop_on_noncredit_form_is_not_overridden(self, inspect, post):
+        url = "https://example.com/"
+        for button in ("Suscribirse", "Enviar mensaje", "Iniciar sesión"):
+            with self.subTest(button=button):
+                result_page = page(url, fields=[field("Correo")], buttons=[button])
+                result_page["document"]["text_excerpt"] = "Información general"
+                inspect.return_value = result_page
+                post.return_value.json.return_value = model_response("STOP")
+                result = explore(MagicMock(), url, 3000, 12)
+                self.assertEqual(result["status"], "STOP")
                 self.assertIsNone(result["requirements"])
                 self.assertEqual(result["api_requests"], 1)
 
@@ -381,6 +423,10 @@ class BatchFlowTests(unittest.TestCase):
         self.assertEqual(result["decision_requests"], 2)
         self.assertEqual(result["total_tokens"], 200)
         self.assertEqual(result["pending_candidate_indices"], [3])
+        diag = result["attempts"][0]["diagnostic"]
+        self.assertEqual(diag["evidence_error"], "AUTHENTICATION_PRESENT")
+        self.assertEqual(diag["rejected_decision"]["action"], "APPLICATION_FOUND")
+        self.assertEqual(diag["rejected_decision"]["reason"], "Prueba")
         self.assertEqual(read.call_count, 2)
         self.assertFalse(result["submitted"])
 

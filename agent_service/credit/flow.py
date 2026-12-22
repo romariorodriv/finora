@@ -10,7 +10,7 @@ from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 from playwright.sync_api import Error, sync_playwright
 
 from .browser import ReadSession, display_url, public_host
-from .decision import FORM_ACTIONS, compact_observation, decide, decision_error
+from .decision import FORM_ACTIONS, compact_observation, decide, decision_rejection
 from .requirements import PROFILE_KINDS, build_requirements
 from .search import search
 
@@ -183,9 +183,10 @@ def explore(browser, start_url, amount, term_months, available=(), *,
             break
         decision = judged["decision"]
         # Check again at the navigation boundary before using any model choice.
-        error = decision_error(decision, observation)
-        if error:
-            stop = error
+        rejected = decision_rejection(decision, observation)
+        if rejected:
+            step["model"] = {k: v for k, v in judged.items() if k != "decision"} | rejected
+            stop = rejected["error"]
             break
         action = decision["action"]
         if action == "FOLLOW_LINK":
@@ -280,6 +281,12 @@ def discover_and_explore(browser, amount, term_months, select, available=(), *,
             "pages_attempted": research["pages_attempted"],
             "api_requests": research["api_requests"], "total_tokens": research["total_tokens"],
         })
+        if research["status"] == "INSUFFICIENT_FORM_EVIDENCE":
+            diagnostic = research["steps"][-1].get("model", {})
+            result["attempts"][-1]["diagnostic"] = {
+                key: diagnostic[key] for key in ("evidence_error", "rejected_decision")
+                if key in diagnostic
+            }
         result["pages_attempted"] += research["pages_attempted"]
         result["decision_requests"] += research["api_requests"]
         budget["pages"] -= research["pages_attempted"]

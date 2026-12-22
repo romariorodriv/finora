@@ -157,16 +157,20 @@ Cada candidato abre una sesión independiente, con hasta tres páginas. Un 403
 se reporta sin interpretación ni reintento y se continúa con el próximo
 candidato autorizado. Se detiene al encontrar una pantalla de consulta o
 solicitud, no confundida con una aprobación. Un simulador se conserva como
-resultado alternativo mientras se busca una consulta. Antes de aceptar una
-decisión de formulario se comprueba localmente que haya campos pertinentes
-visibles, contexto crediticio y un botón compatible con una consulta o
-solicitud (los simuladores requieren un campo de monto/plazo y contexto).
-Una contraseña visible, autenticación o falta de señales suficientes devuelve
+resultado alternativo mientras se busca una consulta. La IA interpreta el
+significado de los campos y botones; Python solo comprueba identificadores,
+tipos, existencia de campos pertinentes habilitados y algún botón observado
+para consulta/solicitud (los simuladores requieren un campo de monto/plazo).
+No hay listas de palabras obligatorias ni reglas por entidad.
+Una contraseña visible, autenticación o falta de evidencia estructural devuelve
 `INSUFFICIENT_FORM_EVIDENCE` y pasa al siguiente candidato autorizado sin
-reintentar la interpretación. El filtro es conservador y puede descartar
-algunos formularios válidos; no verifica que un botón pertenezca a un campo
-en particular ni que la entidad sea legítima. Un error del proveedor o una
-decisión estructuralmente inválida detiene el lote. No hay otra llamada de IA.
+reintentar la interpretación. `evidence_error` explica la causa local y
+`rejected_decision` conserva la propuesta y razón de la IA para diagnóstico
+(también en `attempts[].diagnostic` si se continúa con otro candidato).
+Una decisión semántica puede estar equivocada: el filtro no verifica la
+relación entre botones y campos ni la legitimidad de la entidad. Un error
+del proveedor o una decisión estructuralmente inválida detiene el lote.
+No hay otra llamada de IA.
 
 Límites totales: hasta seis candidatos autorizados, seis intentos de página y
 cuatro llamadas de decisión, más una petición de búsqueda. Cada candidato

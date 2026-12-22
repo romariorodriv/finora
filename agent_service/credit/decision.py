@@ -1,8 +1,6 @@
 """Interpret a compact page observation with OpenAI and validate the decision."""
 import json
 import os
-import re
-import unicodedata
 
 import httpx
 
@@ -101,58 +99,46 @@ def validate_decision(decision, observation):
                   (decision["action"] == "SIMULATOR_FOUND" or bool(observation["buttons"])))))
 
 
-def _normalized(text):
-    return "".join(c for c in unicodedata.normalize("NFD", text.lower())
-                   if not unicodedata.combining(c))
+def decision_rejection(decision, observation):
+    """Check observable structure, not the semantic purpose of a page.
 
-
-def decision_error(decision, observation):
-    """Reject unsupported form claims locally, without another model call.
-
-    This is a conservative evidence gate, not proof of ownership, eligibility,
-    or a complete understanding of the form. Site-specific rules are absent.
+    The model interprets public text and controls; this gate checks that the
+    proposed form has usable evidence and no observed authentication blocker.
+    Neither is permission to fill or submit a real form.
     """
     if not _valid_structure(decision, observation):
-        return "INVALID_DECISION"
+        return {"error": "INVALID_DECISION"}
     action = decision["action"]
     if action not in FORM_ACTIONS:
         return None
 
-    # A selected authentication field or a visible password is a handoff,
-    # including when the model mislabels it as regular profile data.
-    if (any(field["type"] == "password" and not field["disabled"]
-            for field in observation["fields"])
-            or any(choice["kind"] == "authentication" for choice in decision["fields"])):
-        return "INSUFFICIENT_FORM_EVIDENCE"
-
     kinds = {kind for field, kind in _visible_data(decision, observation)
              if field["type"] not in ("file", "password", "search")
              and kind in PROFILE_KINDS | OBJECTIVE_KINDS}
-    context = _normalized(observation["title"] + " " + observation["text"])
-    if action == "SIMULATOR_FOUND":
-        return (None if kinds & OBJECTIVE_KINDS and
-                re.search(r"credit|prestam|financiamient|simulador|cuota", context)
-                else "INSUFFICIENT_FORM_EVIDENCE")
 
-    buttons = [_normalized(button) for button in observation["buttons"]]
-    # Generic controls such as "Enviar" are not evidence by themselves.
-    useful = [button for button in buttons
-              if re.search(r"\b(?:consult\w*|solicit\w*|evalu\w*|verific\w*|continu\w*|siguiente|enviar|empez\w*|pide|pedir|obtener|comenz\w*|quiero|comprob\w*)\b", button)
-              and not re.search(r"iniciar sesion|inicia sesion|suscri|enviar mensaje|contact|publicidad|registrarse|login", button)]
-    credit = r"(?:credit\w*|prestam\w*|financiamient\w*)"
-    purpose = r"(?:consult\w*|solicit\w*|evalu\w*|pide|pedir)"
-    explicit = (r"preaprob\w*|precalific\w*|\b" + purpose + r"\b.{0,55}\b" + credit
-                + r"\b|\b" + credit + r"\b.{0,55}\b" + purpose)
-    strong = kinds & {"document_number", "document_type", "income", "employment", "amount", "term"}
-    has_credit_context = re.search(credit + r"|preaprob\w*|precalific\w*", context + " " + " ".join(useful))
-    if (not kinds or not useful or not has_credit_context
-            or (not strong and not any(re.search(explicit, part) for part in [context, *useful]))):
-        return "INSUFFICIENT_FORM_EVIDENCE"
-    return None
+    # Keep the authentication handoff even if a password was misclassified.
+    if (any(field["type"] == "password" and not field["disabled"]
+            for field in observation["fields"])
+            or any(choice["kind"] == "authentication" for choice in decision["fields"])):
+        problem = "AUTHENTICATION_PRESENT"
+    elif not kinds:
+        problem = "NO_USABLE_FIELDS"
+    elif action == "SIMULATOR_FOUND" and not kinds & OBJECTIVE_KINDS:
+        problem = "SIMULATOR_WITHOUT_OBJECTIVE"
+    elif action != "SIMULATOR_FOUND" and not observation["buttons"]:
+        problem = "NO_VISIBLE_BUTTON"
+    else:
+        return None
+
+    return {
+        "error": "INSUFFICIENT_FORM_EVIDENCE",
+        "evidence_error": problem,
+        "rejected_decision": {**decision, "reason": decision["reason"][:240]},
+    }
 
 
 def decide(observation):
-    """One tool-free model request. Invalid or incomplete responses stop the probe."""
+    """One tool-free model request, with local structural and evidence checks."""
     model = os.environ.get("SARELA_DECISION_MODEL", DEFAULT_MODEL)
     key = os.environ.get("OPENAI_API_KEY")
     if not key:
@@ -179,7 +165,9 @@ def decide(observation):
         "si unidad o significado no son claros, usa other. Clasifica las casillas de privacidad "
         "como consent y las promocionales como marketing; nunca confundirlas. Claves, PIN, OTP, "
         "tarjetas, cuentas bancarias y autenticación son authentication, nunca datos a pedir. "
-        "Un formulario con solo contacto requiere un propósito crediticio explícito; no confundas inicio de sesión con solicitud. "
+        "Un formulario con solo contacto requiere un propósito crediticio explícito. "
+        "No confundas menús, botones de navegación, inicio de sesión o formularios sin relación con la consulta. "
+        "Si la página es informativa y ofrece un enlace observado hacia una consulta, elige FOLLOW_LINK. "
         "Campos nuevos o ambiguos son other. No inventes campos ni supongas obligatoriedad. "
         "Usa link_id null salvo FOLLOW_LINK y fields vacío salvo acciones de formulario. "
         "Explica brevemente en español. No recojas datos ni aceptes consentimientos."
@@ -213,9 +201,9 @@ def decide(observation):
                  for content in item.get("content", [])
                  if content.get("type") == "output_text"]
         decision = json.loads("".join(texts))
-        error = decision_error(decision, observation)
-        if error:
-            return {**metrics, "error": error}
+        rejected = decision_rejection(decision, observation)
+        if rejected:
+            return {**metrics, **rejected}
         decision["reason"] = decision["reason"][:240]
         return {**metrics, "decision": decision}
     except httpx.HTTPStatusError as error:
