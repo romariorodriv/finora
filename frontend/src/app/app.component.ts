@@ -1,3 +1,4 @@
+import { countEvent } from './core/services/events';
 import { takeGoal } from './core/services/credit-context';
 import { CommonModule } from '@angular/common';
 import { Component, HostListener, OnDestroy, OnInit } from '@angular/core';
@@ -64,6 +65,10 @@ export class AppComponent implements OnInit, OnDestroy {
   continueWithGoogle(): void {
     if (this.authSubmitting) return;
     this.authSubmitting = true; this.error = '';
+    if (this.authMode === 'register') {
+      countEvent('signup_started');
+      try { sessionStorage.setItem('sarela.registration', String(Date.now() + 600000)); } catch {}
+    }
     this.auth.googleStart().pipe(finalize(() => this.authSubmitting = false)).subscribe({
       next: result => location.assign(result.authorizationUrl),
       error: error => this.error = this.message(error)
@@ -92,6 +97,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   returnToLanding(): void {
     takeGoal();
+    try { sessionStorage.removeItem('sarela.registration'); } catch {}
     this.publicView = 'landing';
     this.error = '';
     history.replaceState({}, '', location.pathname + location.search);
@@ -114,6 +120,13 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   private completeSessionSetup(): void {
+    if (this.googleConnected) {
+      try {
+        const expires = Number(sessionStorage.getItem('sarela.registration'));
+        sessionStorage.removeItem('sarela.registration');
+        if (expires > Date.now()) countEvent('signup_completed');
+      } catch {}
+    }
     this.auth.refreshCurrent().subscribe({
       next: () => {
         if (new URLSearchParams(location.search).get('returnUrl') === '/admin' && this.auth.isAdmin) {

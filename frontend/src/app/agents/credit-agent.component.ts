@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 import { environment } from '../../environments/environment';
+import { countEvent } from '../core/services/events';
 import { ApiService } from '../core/services/api.service';
 import { ratingReasons, CreditDemo, CreditInspection, CreditObjective, CreditSearchResult } from '../core/models/api.models';
 
@@ -38,6 +39,7 @@ export class CreditAgentComponent {
       Number.isInteger(this.term) && this.term! > 0 && this.term! <= 360;
   }
 
+  sourceClicked() { countEvent('credit_source_clicked'); }
   readonly reasons = Object.entries(ratingReasons);
   researchId: string | null = null;
   helpful: boolean | null = null;
@@ -56,6 +58,7 @@ export class CreditAgentComponent {
       takeUntilDestroyed(this.destroy), finalize(() => { if (id === this.researchId) this.saving = false; })
     ).subscribe({
       next: () => {
+        countEvent('credit_feedback_submitted');
         if (id === this.researchId) { this.rated = true; this.comment = ''; }
       },
       error: error => {
@@ -67,6 +70,8 @@ export class CreditAgentComponent {
 
   search(fresh = false) {
     if (!this.valid || this.busy) return;
+    if (this.objective) countEvent('credit_repeat_search');
+    countEvent('credit_search_started');
     this.researchId = this.helpful = this.reason = null;
     this.rated = this.saving = false;
     this.comment = this.ratingError = '';
@@ -77,6 +82,8 @@ export class CreditAgentComponent {
       takeUntilDestroyed(this.destroy), finalize(() => this.busy = false)
     ).subscribe({
       next: result => {
+        countEvent(['PROVIDER_INCOMPLETE', 'NO_COMPLETED_SEARCH'].includes(result.status)
+          ? 'credit_search_failed' : 'credit_search_completed');
         this.researchId = result.research_id ?? null;
         this.result = result; this.status = result.candidates.length
         ? (result.discovery_source === 'MEMORY'
@@ -85,7 +92,7 @@ export class CreditAgentComponent {
         : ['PROVIDER_INCOMPLETE','NO_COMPLETED_SEARCH'].includes(result.status)
           ? 'El proveedor no completó la búsqueda. Inténtalo más tarde.'
           : 'No encontré páginas utilizables en esta búsqueda.'; },
-      error: err => { this.researchId = err.error?.research_id ?? null; this.failed(err); }
+      error: err => { countEvent('credit_search_failed'); this.researchId = err.error?.research_id ?? null; this.failed(err); }
     });
   }
 
