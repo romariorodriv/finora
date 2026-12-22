@@ -18,7 +18,7 @@ def model_response(action, link=None, fields=None, status="completed"):
 def page(url, *, links=None, fields=None, buttons=None, status="PAGE_READ", final=None):
     return {"url": url, "status": status, "http_status": 200 if status == "PAGE_READ" else 403,
             "final_url": final or url, "elapsed_ms": 10,
-            "document": {"title": "Crédito", "text_excerpt": "Página pública de crédito",
+            "document": {"title": "Crédito", "text_excerpt": "Consulta de crédito preaprobado",
                          "html_forms": 0, "links": links or [], "fields": fields or [],
                          "buttons": buttons or []} if status == "PAGE_READ" else None}
 
@@ -181,6 +181,48 @@ class FlowTests(unittest.TestCase):
 
     @patch("agent_service.credit.decision.httpx.post")
     @patch("agent_service.credit.flow.ReadSession.read")
+    def test_unsupported_form_claims_never_build_requirements(self, inspect, post):
+        url = "https://example.com/"
+        cases = [
+            ([field("Clave", "password")], ["Consultar"], "authentication"),
+            ([field("Clave", "password")], ["Consultar"], "email"),
+            ([field("DNI")], ["Iniciar sesión"], "document_number"),
+            ([field("Correo")], ["Suscribirse"], "email"),
+            ([field("Correo")], ["Enviar mensaje"], "email"),
+            ([field("Correo")], ["Consultar"], "other"),
+            ([field("Correo", disabled=True)], ["Consultar"], "email"),
+            ([field("Correo")], [], "email"),
+            ([field("Correo")], ["Consultar"], "email"),
+        ]
+        for fields, buttons, kind in cases:
+            with self.subTest(fields=fields, buttons=buttons, kind=kind):
+                result_page = page(url, fields=fields, buttons=buttons)
+                result_page["document"]["text_excerpt"] = "Información sobre créditos"
+                inspect.return_value = result_page
+                post.return_value.json.return_value = model_response(
+                    "PREQUALIFICATION_FOUND", fields=[{"id": 1, "kind": kind}])
+                result = explore(MagicMock(), url, 3000, 12)
+                self.assertEqual(result["status"], "INSUFFICIENT_FORM_EVIDENCE")
+                self.assertIsNone(result["source"])
+                self.assertIsNone(result["requirements"])
+                self.assertEqual(result["api_requests"], 1)
+
+    @patch("agent_service.credit.decision.httpx.post")
+    @patch("agent_service.credit.flow.ReadSession.read")
+    def test_empty_form_or_contact_as_simulator_is_insufficient(self, inspect, post):
+        url = "https://example.com/"
+        inspect.return_value = page(url, fields=[field("Correo")], buttons=["Consultar"])
+        for action, fields in [
+            ("APPLICATION_FOUND", []),
+            ("SIMULATOR_FOUND", [{"id": 1, "kind": "email"}]),
+        ]:
+            post.return_value.json.return_value = model_response(action, fields=fields)
+            result = explore(MagicMock(), url, 3000, 12)
+            self.assertEqual(result["status"], "INSUFFICIENT_FORM_EVIDENCE")
+            self.assertIsNone(result["requirements"])
+
+    @patch("agent_service.credit.decision.httpx.post")
+    @patch("agent_service.credit.flow.ReadSession.read")
     def test_simulator_uses_objective_without_personal_data(self, inspect, post):
         url = "https://example.com/"
         inspect.return_value = page(url, fields=[field("Monto", "number"), field("Plazo", "number"),
@@ -317,6 +359,43 @@ class BatchFlowTests(unittest.TestCase):
         discover.assert_called_once()
         judge.assert_called_once()
         self.assertEqual([call.args[0] for call in read.call_args_list], urls[:2])
+
+    def test_insufficient_evidence_falls_through_without_retries(self):
+        found = self.candidates()
+        urls = [c["url"] for c in found["candidates"]]
+        read = MagicMock(side_effect=[
+            page(urls[0], fields=[field("Clave", "password")], buttons=["Ingresar"]),
+            page(urls[1], fields=[field("Número documento"), field("Correo")], buttons=["Consultar"]),
+        ])
+        judge = MagicMock(side_effect=[
+            self.decision("APPLICATION_FOUND", choices=[{"id": 1, "kind": "authentication"}]),
+            self.decision("PREQUALIFICATION_FOUND", choices=[
+                {"id": 1, "kind": "document_number"}, {"id": 2, "kind": "email"}]),
+        ])
+        result = discover_and_explore(None, 3000, 12, lambda _: [1, 2, 3],
+                        search_fn=lambda *_: found, read_page=read, judge=judge)
+        self.assertEqual(result["status"], "PREQUALIFICATION_FOUND")
+        self.assertEqual(result["stop_reason"], "EVIDENCE_FOUND")
+        self.assertEqual([attempt["status"] for attempt in result["attempts"]],
+                         ["INSUFFICIENT_FORM_EVIDENCE", "PREQUALIFICATION_FOUND"])
+        self.assertEqual(result["decision_requests"], 2)
+        self.assertEqual(result["total_tokens"], 200)
+        self.assertEqual(result["pending_candidate_indices"], [3])
+        self.assertEqual(read.call_count, 2)
+        self.assertFalse(result["submitted"])
+
+    def test_invalid_structure_stops_entire_batch(self):
+        found = self.candidates()
+        url = found["candidates"][0]["url"]
+        read = MagicMock(return_value=page(url, fields=[field("Correo")], buttons=["Consultar"]))
+        judge = MagicMock(return_value=self.decision("APPLICATION_FOUND",
+                          choices=[{"id": 99, "kind": "email"}]))
+        result = discover_and_explore(None, 3000, 12, lambda _: [1, 2, 3],
+                        search_fn=lambda *_: found, read_page=read, judge=judge)
+        self.assertEqual(result["status"], "INVALID_DECISION")
+        self.assertEqual(result["stop_reason"], "DECISION_ERROR")
+        read.assert_called_once()
+        judge.assert_called_once()
 
     def test_simulator_retained_without_claiming_prequalification(self):
         found = self.candidates(2)

@@ -157,8 +157,16 @@ Cada candidato abre una sesión independiente, con hasta tres páginas. Un 403
 se reporta sin interpretación ni reintento y se continúa con el próximo
 candidato autorizado. Se detiene al encontrar una pantalla de consulta o
 solicitud, no confundida con una aprobación. Un simulador se conserva como
-resultado alternativo mientras se busca una consulta. Un error del proveedor
-de IA detiene el lote.
+resultado alternativo mientras se busca una consulta. Antes de aceptar una
+decisión de formulario se comprueba localmente que haya campos pertinentes
+visibles, contexto crediticio y un botón compatible con una consulta o
+solicitud (los simuladores requieren un campo de monto/plazo y contexto).
+Una contraseña visible, autenticación o falta de señales suficientes devuelve
+`INSUFFICIENT_FORM_EVIDENCE` y pasa al siguiente candidato autorizado sin
+reintentar la interpretación. El filtro es conservador y puede descartar
+algunos formularios válidos; no verifica que un botón pertenezca a un campo
+en particular ni que la entidad sea legítima. Un error del proveedor o una
+decisión estructuralmente inválida detiene el lote. No hay otra llamada de IA.
 
 Límites totales: hasta seis candidatos autorizados, seis intentos de página y
 cuatro llamadas de decisión, más una petición de búsqueda. Cada candidato

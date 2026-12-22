@@ -162,6 +162,7 @@ def _fill(page, snapshot, observation, decision, values):
 DEMOS = {
     "html": (
         """
+        <h1>Consulta de crédito preaprobado (demo)</h1>
         <form action="https://example.invalid/never-send" method="post">
           <label>Tipo documento <select required>
             <option value="">Elige</option><option value="d1">DNI</option>

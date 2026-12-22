@@ -10,7 +10,7 @@ from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 from playwright.sync_api import Error, sync_playwright
 
 from .browser import ReadSession, display_url, public_host
-from .decision import FORM_ACTIONS, compact_observation, decide, validate_decision
+from .decision import FORM_ACTIONS, compact_observation, decide, decision_error
 from .requirements import PROFILE_KINDS, build_requirements
 from .search import search
 
@@ -183,8 +183,9 @@ def explore(browser, start_url, amount, term_months, available=(), *,
             break
         decision = judged["decision"]
         # Check again at the navigation boundary before using any model choice.
-        if not validate_decision(decision, observation):
-            stop = "INVALID_DECISION"
+        error = decision_error(decision, observation)
+        if error:
+            stop = error
             break
         action = decision["action"]
         if action == "FOLLOW_LINK":

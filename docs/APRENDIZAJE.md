@@ -21,7 +21,8 @@
    lote revisado de hasta seis candidatos. Confirmar con `s` o elegir un número.
    Verificar descarte de PDF, intento de siguiente candidato ante un 403,
    una sola búsqueda y límites agregados de seis páginas y cuatro decisiones,
-   sin rellenado ni envío real.
+   sin rellenado ni envío real. Las supuestas solicitudes sin evidencia suficiente
+   se descartan localmente y el lote continúa (sin pedir otra decisión).
 8. Ejecución: prueba controlada y consulta explícitamente autorizada en un
    canal permitido. No superar CAPTCHA/403 ni afirmar aprobaciones no recibidas.
 9. Integración con la aplicación: un flujo de Credit simple; persistencia solo cuando haga falta.
