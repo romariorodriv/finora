@@ -1,3 +1,4 @@
+import { takeGoal } from './core/services/credit-context';
 import { CommonModule } from '@angular/common';
 import { Component, HostListener, OnDestroy, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -42,6 +43,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.linkRequired = authResult === 'link_required';
     this.googleConnected = authResult === 'connected';
     this.gmailResult = gmailResult;
+    if (authResult === 'failed' || authResult === 'cancelled') takeGoal();
     if (this.linkRequired || authResult === 'failed' || authResult === 'cancelled') this.publicView = 'access';
     if (authResult === 'failed') this.error = 'No pudimos verificar el acceso con Google. Intenta nuevamente.';
     if (authResult === 'cancelled') this.error = 'No autorizaste el acceso. Puedes intentarlo cuando quieras.';
@@ -89,6 +91,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   returnToLanding(): void {
+    takeGoal();
     this.publicView = 'landing';
     this.error = '';
     history.replaceState({}, '', location.pathname + location.search);

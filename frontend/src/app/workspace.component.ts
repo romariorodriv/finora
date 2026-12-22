@@ -1,3 +1,4 @@
+import { takeGoal } from './core/services/credit-context';
 import { Meta } from '@angular/platform-browser';
 import { CreditAgentComponent } from './agents/credit-agent.component';
 import { Router, RouterOutlet, NavigationEnd } from '@angular/router';
@@ -109,6 +110,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     this.robots = this.meta.getTag('name=robots')?.content;
     this.meta.updateTag({name:'robots',content:'noindex,nofollow'});
     this.syncAdminView(this.router.url === '/' ? location.pathname : this.router.url);
+    if (this.goal) this.startCredit();
     this.onboardingRequested = this.googleConnected;
     this.autoOpenSummary = this.gmailResult === 'connected';
     if (this.gmailRolloutEnabled) this.pendingGmailResult = this.gmailResult;
@@ -141,6 +143,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
 
   openAdmin(): void { if(this.otherProductsEnabled) void this.router.navigateByUrl('/admin'); }
 
+  readonly goal = takeGoal();
   creditOpened = false;
   startCredit() { this.go('credit'); }
 

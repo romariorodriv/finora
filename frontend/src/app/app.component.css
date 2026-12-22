@@ -103,3 +103,7 @@ main:focus { outline: 0; }
 .import-counts dt{font-size:.8rem;color:#52665d}.import-counts dd{margin:.3rem 0;font-size:1.5rem;font-weight:700}
 .import-notice{padding:1rem;line-height:1.6}.gmail-review li{overflow-wrap:anywhere;margin:.7rem 0}
 @media(max-width:600px){.import-counts{grid-template-columns:repeat(2,minmax(0,1fr))}.gmail-consent,.gmail-job,.gmail-review,.privacy-actions{padding:1rem}}
+
+.auth .auth-copy h1{font-size:clamp(34px,4.5vw,60px);line-height:1.07;letter-spacing:-.04em;overflow-wrap:anywhere}
+.auth .login-card .primary{background:#0c1a30;color:white}
+@media(max-width:760px){.auth .login-card{min-width:0;max-width:100%}.auth .auth-copy{min-width:0}}

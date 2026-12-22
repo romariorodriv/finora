@@ -36,7 +36,7 @@
       </article>
     </section>
     <section *ngIf="creditOpened" [hidden]="view!=='credit'" class="view credit-product">
-      <app-credit-agent />
+      <app-credit-agent [goal]="goal" />
     </section>
     <section *ngIf="view==='activity'" class="view"><section class="panel"><h2>Mis trabajos</h2><p>Todavía no hay trabajos en el nuevo agente.</p></section></section>
     <section *ngIf="view === 'dashboard' && otherProductsEnabled && !waitingForImport()" class="view dashboard-view finora-home sarela-home-v4">

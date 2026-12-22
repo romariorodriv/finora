@@ -19,7 +19,7 @@ const checks = [
   ['Angular client bundle remains available', /<script\b[^>]*src="main-[^"]+\.js"/i.test(index)],
   ['anonymous-only snapshot', !/<app-admin\b|class="[^"]*\bgoogle-access\b|class="[^"]*\bdashboard-view\b|__Host-/i.test(root)],
   ['no legacy expense demo or Gmail promotion', !/<app-landing-preview\b|Gmail|notificaciones bancarias|importación automática/i.test(root)],
-  ['distinct landing photos', ['sarela-hero.webp','sarela-credit.webp','sarela-purpose.webp','blog-deudas.webp','blog-gastos.webp'].every(name=>root.includes(name))],
+  ['editorial example and source', root.includes('viabcp.com/') && root.includes('observatorio-credito.html')],
   ['new product hero', /sarela-hero\.webp/i.test(root)],
   ['no private transfer state', !/<ng-state\b|<script\b/i.test(root)],
   ['component styles in initial HTML', /<style\b[^>]*>[\s\S]*?<\/style>/i.test(index)]

@@ -1,4 +1,4 @@
-import { Component, DestroyRef, inject } from '@angular/core';
+import { Component, DestroyRef, inject, Input } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
@@ -19,6 +19,9 @@ export class CreditAgentComponent {
   readonly localDemo = !('production' in environment && environment.production);
   amount: number | null = null;
   term: number | null = null;
+  @Input() set goal(value: {amount: number | null; term: number | null} | null) {
+    if (value) { this.amount = value.amount; this.term = value.term; }
+  }
   busy = false;
   status = '';
   error = '';
