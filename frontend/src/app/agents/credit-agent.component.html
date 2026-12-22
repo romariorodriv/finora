@@ -29,8 +29,10 @@
         }
         @if (found.search_id) {
           <div class="credit-approval">
-            <label><input type="checkbox" [(ngModel)]="reviewed" [disabled]="busy" />He revisado los destinos y autorizo su inspección local, sin introducir datos personales.</label>
-            <label><input type="checkbox" [(ngModel)]="testFill" [disabled]="busy" />Probar también el rellenado con datos ficticios y sin conexión.</label>
+            <label><input type="checkbox" [(ngModel)]="reviewed" [disabled]="busy" />Autorizo revisar estas páginas públicas, sin compartir mis datos personales.</label>
+            @if (localDemo) {
+              <label><input type="checkbox" [(ngModel)]="testFill" [disabled]="busy" />Probar también el rellenado con datos ficticios y sin conexión.</label>
+            }
             <button class="credit-primary" type="button" (click)="inspect()" [disabled]="!reviewed || busy">Inspeccionar páginas</button>
           </div>
         }
@@ -41,16 +43,17 @@
       <section class="credit-entity">
         <h2>Resultado de la inspección</h2>
         @if (checked.requirements; as req) {
-          <h3>Datos que la página solicita</h3>
+          <h3>Campos identificados en la página</h3>
+          <p class="credit-note">Los requisitos y las condiciones finales deben confirmarse con la entidad. Sarela no recopila ni envía estos datos.</p>
           <ul>
             @for (field of req.missing_data; track field.field_id) { <li>{{field.label}}</li> }
-            @for (field of req.available_data; track field.field_id) { <li>{{field.label}} (dato disponible en la prueba)</li> }
+            @for (field of req.available_data; track field.field_id) { <li>{{field.label}} (dato disponible)</li> }
           </ul>
           @for (field of req.consents_to_review; track field.field_id) { <p>Revisar consentimiento: {{field.label}}</p> }
           @for (field of req.manual_review; track field.field_id) { <p>Revisión manual: {{field.label}}</p> }
           @for (field of req.ignored_marketing; track field.field_id) { <p>Publicidad no seleccionada: {{field.label}}</p> }
           @if (checked.source) {
-            <a [href]="checked.source" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Continuar personalmente en la página de la entidad</a>
+            <a [href]="checked.source" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Continuar en la página de la entidad</a>
           }
         } @else { <p>No se confirmó un canal de consulta. Esto no significa que se haya rechazado tu crédito.</p> }
         @if (checked.fill_test; as fill) {
@@ -79,3 +82,4 @@
     }
   </div>
 </section>
+

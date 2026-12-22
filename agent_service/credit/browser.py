@@ -21,7 +21,16 @@ def public_host(url):
             raise ValueError
     except ValueError:
         raise ValueError("INVALID_PUBLIC_HTTPS_URL") from None
-    return parts.hostname
+    hostname = parts.hostname
+    try:
+        literal = ipaddress.ip_address(hostname)
+    except ValueError:
+        if hostname.rstrip(".").lower().endswith(".localhost") or "." not in hostname:
+            raise ValueError("NON_PUBLIC_DESTINATION") from None
+    else:
+        if not literal.is_global or literal.is_multicast:
+            raise ValueError("NON_PUBLIC_DESTINATION")
+    return hostname
 
 
 def display_url(url):
@@ -30,29 +39,64 @@ def display_url(url):
     return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
 
 
-def check_host(host):
-    """Reject DNS failures and non-public addresses before allowing a request."""
+def resolve_public(host):
+    """Resolve once and return only a fully public address set."""
     try:
         addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     except OSError:
-        return "DNS_FAILURE"
+        raise ValueError("DNS_FAILURE") from None
     if not addresses:
-        return "DNS_FAILURE"
+        raise ValueError("DNS_FAILURE")
+    resolved = []
     for address in addresses:
         ip = ipaddress.ip_address(address[4][0])
         if not ip.is_global or ip.is_multicast:
-            return "NON_PUBLIC_DESTINATION"
+            raise ValueError("NON_PUBLIC_DESTINATION")
+        resolved.append(str(ip))
+    return tuple(dict.fromkeys(resolved))
+
+
+def check_host(host):
+    """Reject DNS failures and non-public addresses before allowing a request."""
+    try:
+        resolve_public(host)
+    except ValueError as error:
+        return str(error)
     return None
 
 
 # Shared scan: read-only observation and the offline filler use the same order
 # and descriptors. Element handles are never sent to the model.
+GROUP_JS = """
+        const nodes = [...document.querySelectorAll('*')];
+        const controlSelector = 'input:not([type=hidden]):not([type=submit]), select, textarea';
+        const buttonSelector = 'button, input[type=submit], [role=button]';
+        const group = el => {
+            if (el.form) return 'form:' + forms.indexOf(el.form);
+            const explicit = el.closest('form, [role=form]');
+            if (explicit) return explicit.tagName === 'FORM' ?
+                'form:' + forms.indexOf(explicit) : 'dom:' + nodes.indexOf(explicit);
+            // A JS form must have a bounded common container. Never group
+            // separate native forms or the whole page as a single form.
+            for (let parent = el.parentElement, depth = 0;
+                 parent && parent !== document.body && depth < 7;
+                 parent = parent.parentElement, depth++) {
+                if (parent.querySelector('form, [role=form]')) return null;
+                if ([...parent.querySelectorAll(controlSelector)].some(visible) &&
+                    [...parent.querySelectorAll(buttonSelector)].some(visible))
+                    return 'dom:' + nodes.indexOf(parent);
+            }
+            return null;
+        };
+"""
+
 FIELD_SCAN_JS = """() => {
         const clean = (s, n = 160) => String(s || '').trim().replace(/\\s+/g, ' ').slice(0, n);
         const visible = el => el.getClientRects().length > 0 &&
             getComputedStyle(el).visibility === 'visible' &&
             getComputedStyle(el).display !== 'none';
         const forms = [...document.forms];
+        """ + GROUP_JS + """
         return [...document.querySelectorAll('input, select, textarea')]
             .filter(el => visible(el) && !['hidden','submit','reset','button','image'].includes(el.type))
             .slice(0, 40).map(el => ({element: el, field: {
@@ -62,6 +106,7 @@ FIELD_SCAN_JS = """() => {
                 required: el.required || el.getAttribute('aria-required') === 'true',
                 disabled: el.disabled,
                 form_index: el.form ? forms.indexOf(el.form) : null,
+                group_id: group(el),
                 ...(el.tagName === 'SELECT' ? {
                     options: [...el.options].slice(0, 12).map(option => clean(option.text, 80))
                 } : {})
@@ -77,19 +122,21 @@ def observe(page):
             getComputedStyle(el).visibility === 'visible' &&
             getComputedStyle(el).display !== 'none';
         const forms = [...document.forms];
+        """ + GROUP_JS + """
         const fields = (""" + FIELD_SCAN_JS + """)().map(item => item.field);
         const links = [...document.querySelectorAll('a[href]')]
             .filter(el => visible(el) && el.protocol === 'https:' && clean(el.innerText))
             .slice(0, 40).map(el => ({text: clean(el.innerText), url: el.href}));
-        const buttons = [...document.querySelectorAll('button, input[type=submit], [role=button]')]
-            .filter(visible).slice(0, 30).map(el => clean(el.innerText ||
-                el.getAttribute('aria-label') || (el.type === 'submit' ? el.value : '')))
-            .filter(Boolean);
+        const button_groups = [...document.querySelectorAll(buttonSelector)]
+            .filter(visible).slice(0, 30).map(el => ({label: clean(el.innerText ||
+                el.getAttribute('aria-label') || (el.type === 'submit' ? el.value : '')),
+                group_id: group(el)})).filter(item => item.label);
+        const buttons = button_groups.map(item => item.label);
         return {
             title: clean(document.title),
             text_excerpt: (document.body?.innerText || '').trim().slice(0, 6000),
             html_forms: forms.length,
-            fields, links, buttons,
+            fields, links, buttons, button_groups,
             iframes: document.querySelectorAll('iframe').length
         };
     }""")
@@ -275,3 +322,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

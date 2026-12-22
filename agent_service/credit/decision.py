@@ -38,6 +38,7 @@ def compact_observation(document, links, amount, term_months):
     """Send only the bounded public observation, never raw HTML or field values."""
     fields = [{"id": i, "type": field["type"], "label": field["label"],
                "html_required": field["required"], "disabled": field["disabled"],
+               **({"group_id": field["group_id"]} if "group_id" in field else {}),
                **({"options": field["options"]} if "options" in field else {})}
               for i, field in enumerate(document.get("fields", []), 1)]
     return {
@@ -46,6 +47,7 @@ def compact_observation(document, links, amount, term_months):
         "text": document.get("text_excerpt", "")[:2500],
         "fields": fields,
         "buttons": document.get("buttons", [])[:20],
+        **({"button_groups": document["button_groups"][:20]} if "button_groups" in document else {}),
         "links": [{"id": link["id"], "text": link["text"],
                    "destination": display_url(link["url"])[:180]} for link in links],
     }
@@ -115,6 +117,8 @@ def decision_rejection(decision, observation):
     kinds = {kind for field, kind in _visible_data(decision, observation)
              if field["type"] not in ("file", "password", "search")
              and kind in PROFILE_KINDS | OBJECTIVE_KINDS}
+    groups = {field.get("group_id") for field in observation["fields"]
+              if any(choice["id"] == field["id"] for choice in decision["fields"])}
 
     # Keep the authentication handoff even if a password was misclassified.
     if (any(field["type"] == "password" and not field["disabled"]
@@ -127,6 +131,10 @@ def decision_rejection(decision, observation):
         problem = "SIMULATOR_WITHOUT_OBJECTIVE"
     elif action != "SIMULATOR_FOUND" and not observation["buttons"]:
         problem = "NO_VISIBLE_BUTTON"
+    elif action != "SIMULATOR_FOUND" and "button_groups" in observation and (
+            len(groups) != 1 or None in groups
+            or not any(button.get("group_id") in groups for button in observation["button_groups"])):
+        problem = "FORM_GROUP_UNVERIFIED"
     else:
         return None
 
@@ -150,8 +158,10 @@ def decide(observation):
         "Identifica una pantalla de consulta preaprobada, solicitud o simulador por textos, "
         "campos y botones observados; si es una pantalla de datos de evaluación o consulta, "
         "elige PREQUALIFICATION_FOUND o APPLICATION_FOUND según su propósito. No confundas "
-        "un ejemplo, publicidad, buscador o formulario de contacto con evaluación. No afirmes "
-        "aprobación, compatibilidad personal ni requisitos que la página no demuestre. "
+        "un ejemplo, publicidad, buscador o formulario de contacto con evaluación. "
+        "Si hay group_id, para una consulta o solicitud elige campos de una sola agrupación "
+        "con botón del mismo grupo. No mezcles formularios ni uses grupos nulos. "
+        "No afirmes aprobación, compatibilidad personal ni requisitos que la página no demuestre. "
         "Si hace falta navegar, selecciona exclusivamente un link_id observado hacia un "
         "producto o consulta pública relevante, nunca inicio de sesión, banca por internet, "
         "descargas, publicidad ni enlaces de envío. No sigas enlaces si ya hallaste una consulta. "
@@ -212,3 +222,4 @@ def decide(observation):
         return {**metrics, "error": "MODEL_REQUEST_FAILED"}
     except (ValueError, TypeError, KeyError):
         return {**metrics, "error": "INVALID_MODEL_RESPONSE"}
+

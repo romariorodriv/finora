@@ -57,11 +57,11 @@ export class CreditAgentComponent {
     this.result = {...this.result, search_id: null};
     this.reviewed = false;
     this.begin('Revisando las páginas públicas autorizadas…');
-    this.api.inspectCredit(id, this.testFill).pipe(takeUntilDestroyed(this.destroy),
+    this.api.inspectCredit(id, this.localDemo && this.testFill).pipe(takeUntilDestroyed(this.destroy),
       finalize(() => this.busy = false)).subscribe({
       next: result => { this.inspection = result; this.status = result.fill_test?.status === 'FILLED_PENDING_REVIEW'
         ? 'Formulario rellenado con datos ficticios y verificado sin conexión.'
-        : result.requirements ? 'Encontré campos para revisar. No se ha enviado una consulta.'
+        : result.requirements ? 'Encontré campos para revisar. Puedes continuar en la página de la entidad.'
         : 'No pude confirmar un formulario utilizable en esta revisión.'; },
       error: err => this.failed(err)
     });
@@ -88,8 +88,10 @@ export class CreditAgentComponent {
     this.error = err.status === 429 ? 'Hay otra consulta en curso o acabas de buscar. Espera unos segundos.'
       : code === 'CREDIT_SEARCH_DISABLED' ? 'La búsqueda aún no está habilitada en este servidor.'
       : code === 'CREDIT_SEARCH_EXPIRED' ? 'La revisión venció. Realiza una nueva búsqueda.'
+      : code === 'CREDIT_RESEARCH_DISABLED' ? 'La inspección de páginas aún no está habilitada en este servidor.'
       : code === 'LOCAL_RESEARCH_DISABLED' ? 'Esta prueba solo está disponible en el servidor local habilitado.'
-      : code === 'CREDIT_BROWSER_UNAVAILABLE' ? 'No se pudo iniciar el navegador de prueba.'
+      : code === 'CREDIT_BROWSER_UNAVAILABLE' ? 'No se pudo iniciar el navegador. Puedes abrir las páginas encontradas directamente.'
       : 'No se pudo completar la operación. No se ha enviado ninguna solicitud real.';
   }
 }
+

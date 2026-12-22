@@ -187,6 +187,8 @@ class RenderedDocumentTests(unittest.TestCase):
                 self.assertEqual([f["form_index"] for f in result["fields"]], [0, 0, None])
                 self.assertTrue(all(f["required"] for f in result["fields"]))
                 self.assertEqual(result["buttons"], ["Consultar"])
+                self.assertEqual([f["group_id"] for f in result["fields"]], ["form:0", "form:0", None])
+                self.assertEqual(result["button_groups"], [{"label": "Consultar", "group_id": "form:0"}])
                 self.assertEqual(result["links"], [{"text": "Ver producto", "url": "https://example.com/credit"}])
                 self.assertEqual(result["fields"][0]["options"], ["DNI", "CE"])
                 self.assertNotIn("PRIVATE_VALUE", str(result))
@@ -195,3 +197,4 @@ class RenderedDocumentTests(unittest.TestCase):
                 self.assertNotIn("hidden_css", str(result))
             finally:
                 browser.close()
+

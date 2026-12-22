@@ -2,8 +2,8 @@
 
 Esta rama experimental conserva Angular, autenticación Google, sesión, cuenta,
 privacidad y feedback. Retira el motor anterior de crédito, incluida la cola,
-memoria, investigación, ejecutores y su historial. Credit tiene una integración experimental de búsqueda, revisión local
-y envío ficticio. No se ha desplegado esta rama; la consulta real sigue pendiente.
+memoria, investigación, ejecutores y su historial. Credit integra búsqueda pública, revisión de páginas y un ensayo de envío ficticio local.
+El usuario continúa en el sitio de la entidad; no se envían datos reales.
 
 ## Estructura
 - `frontend/`: interfaz Angular existente.
@@ -13,9 +13,28 @@ y envío ficticio. No se ha desplegado esta rama; la consulta real sigue pendien
 
 No hay worker de IA, memoria persistente ni tablas nuevas. El navegador de
 diagnóstico se puede ejecutar por consola o mediante la API local explícitamente
-habilitada. La búsqueda puede conectarse al frontend; no ejecuta Chromium en
-producción. Usamos una sola base PostgreSQL. Se mantienen las tablas ajenas a Credit y sus permisos de
+habilitada. La API de producción permite activar la investigación pública de
+solo lectura de manera independiente, sin habilitar el rellenado de prueba. Usamos una sola base PostgreSQL. Se mantienen las tablas ajenas a Credit y sus permisos de
 privacidad; sus funciones financieras antiguas no se reactivan.
+
+## Investigación en producción
+
+Conservar la autenticación y el único backend. Configurar en el servidor
+`SARELA_CREDIT_SEARCH=1`, `SARELA_CREDIT_LOCAL_RESEARCH=0` y, tras comprobar
+el sandbox y el acceso de red pública, `SARELA_CREDIT_PUBLIC_RESEARCH=1`.
+Instalar Chromium para Playwright si aún no está instalado. Mantener cookies
+seguras y la API en loopback detrás de Nginx.
+
+Buscar desde Angular, revisar los enlaces encontrados, autorizar la inspección
+y verificar la lista de campos o los errores de navegación. La inspección
+reutiliza la búsqueda; nunca recibe valores personales, ni rellena ni envía
+formularios reales. Si Chromium no puede arrancar, se conservan los enlaces
+para que el usuario continúe directamente.
+
+La navegación pública usa el sandbox de Chromium y un proxy HTTPS local
+efímero que valida todas las direcciones DNS y conecta a una IP pública
+literal. Es defensa en profundidad; no equivale al aislamiento de egreso por
+el sistema operativo contra un proceso comprometido.
 
 ## Desarrollo
 Node 20/22, Python 3.11 y PostgreSQL existente con esquema compatible.
@@ -182,3 +201,4 @@ No introducir colas, memoria ni persistencia nueva hasta justificar su necesidad
 - [Seguridad](docs/SEGURIDAD.md)
 
 La versión previa permanece en Git: commit `49137760fe413bcee870da49760a18bef03d94e7`.
+

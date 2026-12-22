@@ -269,21 +269,25 @@ El punto 10 conecta Angular con la API autenticada existente y el motor:
 
 - `POST /api/v1/credit/search`: recibe solo monto/plazo. Una búsqueda, devuelve
   candidatas citadas; no presupone identidad del prestamista ni elegibilidad.
-- `POST /api/v1/credit/inspect`: solo diagnóstico local. El usuario revisa
+- `POST /api/v1/credit/inspect`: investigación pública de solo lectura o diagnóstico local. El usuario revisa
   los destinos; un identificador de búsqueda de un solo uso, ligado a la cuenta
   y vigente por cinco minutos, permite revisar el lote. Reutiliza la búsqueda,
-  navegador y presupuesto existente. Opcionalmente prueba el rellenado ficticio
+  navegador y presupuesto existente. Solo en local prueba opcionalmente el rellenado ficticio
   en la sesión desconectada, sin otra llamada de IA.
 - `POST /api/v1/credit/demo`: ensayo ficticio local, con autorización explícita
   y sin datos del perfil ni envío a terceros.
 
-No se agregan tablas ni cola. Solo se conserva temporalmente la búsqueda local
+No se agregan tablas ni cola. Solo se conserva temporalmente la búsqueda
 en memoria; un proceso, máximo 32 búsquedas pendientes, una operación a la vez
 y diez segundos como mínimo entre búsquedas. Sin reintentos automáticos.
 El servidor comprueba sesión, origen, confirmaciones y tipos de las solicitudes.
-En producción solo existe la salida a enlaces de las fuentes si se habilita
-la búsqueda; la inspección y el demo devuelven 403 incluso si se configura
-la bandera local con cookies seguras.
+En producción, la inspección se activa explícitamente con
+`SARELA_CREDIT_PUBLIC_RESEARCH=1` y cookies seguras. El demo y el rellenado
+continúan prohibidos. La investigación usa Chromium con sandbox y un proxy
+CONNECT HTTPS efímero que comprueba el DNS y conecta a direcciones públicas
+literales. No es aislamiento de egreso a nivel del SO. El operador debe
+verificar el sandbox y la conectividad segura del entorno antes de habilitarlo.
+No se agregan servicios ni almacenamiento persistente.
 
 ### Ejecutar en Windows
 
@@ -312,3 +316,4 @@ personalmente. No se recogen DNI/teléfono ni se envían datos reales desde Sare
 El envío automático real queda pendiente de una vía autorizada por la entidad
 y un entorno de ejecución aislado, con revisión de datos y consentimiento
 antes de la transmisión. No se afirma que la entidad haya evaluado al usuario.
+

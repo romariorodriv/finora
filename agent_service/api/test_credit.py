@@ -17,7 +17,7 @@ FOUND = {"status": "CANDIDATES_FOUND", "api_requests": 1, "total_tokens": 2000,
 
 
 class CreditApiTests(unittest.TestCase):
-    def client(self, *, local=True):
+    def client(self, *, local=True, public=False):
         origin = ORIGIN if local else "https://sarelaapp.com"
         redirect = "http://localhost:8080" if local else "https://api.sarelaapp.com"
         settings = Settings("postgresql://localhost/test", "test", "test", origin,
@@ -27,7 +27,8 @@ class CreditApiTests(unittest.TestCase):
         accounts = Mock()
         accounts.profile.side_effect = lambda cookie: PROFILE if cookie == token else None
         db = Mock()
-        with patch.dict(os.environ, {"SARELA_CREDIT_SEARCH": "1", "SARELA_CREDIT_LOCAL_RESEARCH": "1"}):
+        with patch.dict(os.environ, {"SARELA_CREDIT_SEARCH": "1", "SARELA_CREDIT_LOCAL_RESEARCH": "1",
+                                    "SARELA_CREDIT_PUBLIC_RESEARCH": "1" if public else "0"}):
             app = create_app(settings, db, accounts, privacy=Mock())
         client = TestClient(app, base_url=redirect)
         client.__enter__()
@@ -50,6 +51,7 @@ class CreditApiTests(unittest.TestCase):
         result = client.post("/api/v1/credit/search", json=OBJECTIVE).json()
         search.assert_called_once_with(3000, 12)
         browser.assert_not_called()
+
         ticket = result["search_id"]
         path = "/api/v1/credit/inspect"
         self.assertEqual(client.post(path, json={"search_id": ticket, "confirmed": False}).status_code, 422)
@@ -63,6 +65,35 @@ class CreditApiTests(unittest.TestCase):
         self.assertEqual(client.post(path, json=body).status_code, 409)
         self.assertEqual(client.post("/api/v1/credit/search", json=OBJECTIVE).status_code, 429)
         browser.assert_called_once()
+        db.tx.assert_not_called()
+
+    @patch("agent_service.api.credit.search", return_value=FOUND)
+    @patch("agent_service.api.credit.with_browser")
+    def test_production_review_enabled_read_only_and_one_use(self, browser, search):
+        client, db = self.client(local=False, public=True)
+        result = client.post("/api/v1/credit/search", json=OBJECTIVE).json()
+        ticket = result["search_id"]
+        self.assertIsNotNone(ticket)
+        path = "/api/v1/credit/inspect"
+        body = {"search_id": ticket, "confirmed": True}
+        self.assertEqual(client.post(path, json={**body, "confirmed": False}).status_code, 422)
+        self.assertEqual(client.post(path, json={**body, "fill_test": True}).status_code, 403)
+        self.assertEqual(client.post(path, json={**body, "document_number": "secret"}).status_code, 422)
+        self.assertEqual(client.post("/api/v1/credit/demo", json={
+            **OBJECTIVE, "confirmed": True}).status_code, 403)
+        browser.assert_not_called()
+        browser.return_value = {"status": "APPLICATION_FOUND", "research": {
+            "source": "https://example.invalid/form", "requirements": {"missing_data": []}},
+            "attempts": [], "pages_attempted": 1, "api_requests": 2, "total_tokens": 3000}
+        response = client.post(path, json=body)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "APPLICATION_FOUND")
+        self.assertFalse(response.json()["submitted"])
+        self.assertFalse(response.json()["execution_enabled"])
+        self.assertIsNone(response.json()["fill_test"])
+        self.assertTrue(browser.call_args.kwargs["public"])
+        self.assertEqual(client.post(path, json=body).status_code, 409)
+        search.assert_called_once_with(3000, 12)
         db.tx.assert_not_called()
 
     @patch("agent_service.api.credit.search", return_value=FOUND)
@@ -92,3 +123,4 @@ class CreditApiTests(unittest.TestCase):
         self.assertFalse(response.json()["submitted"])
         self.assertTrue(response.json()["synthetic_data"])
         browser.assert_called_once()
+

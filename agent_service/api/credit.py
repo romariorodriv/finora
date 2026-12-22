@@ -1,4 +1,4 @@
-"""Minimal Credit API. Public search; local-only reviewed read and fixture tests."""
+"""Minimal Credit API. Public search and reviewed read; synthetic fills stay local."""
 import os
 from collections import OrderedDict
 from threading import Lock
@@ -11,6 +11,7 @@ from playwright.sync_api import Error, sync_playwright
 
 from ..credit.flow import discover_and_explore, rank_candidates, run_demo_flow, run_public_fill_test
 from ..credit.search import search
+from ..credit.public_proxy import PublicProxy
 
 
 class Objective(BaseModel):
@@ -30,22 +31,39 @@ class Demo(Objective):
     confirmed: StrictBool
 
 
-def with_browser(operation):
+def with_browser(operation, *, public=False):
     try:
         with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True, chromium_sandbox=True)
-            try:
-                return operation(browser)
-            finally:
-                browser.close()
-    except Error:
+            def launch(**options):
+                browser = p.chromium.launch(headless=True, chromium_sandbox=True, **options)
+                try:
+                    return operation(browser)
+                finally:
+                    browser.close()
+            if public:
+                # Public research never inherits the backend's database or IA
+                # credentials into Chromium. Require the public-only proxy,
+                # including for loopback destinations; no direct fallback.
+                safe_env = {key: os.environ[key] for key in ("PATH", "HOME", "LANG", "LC_ALL",
+                            "TZ", "TMPDIR", "XDG_CACHE_HOME", "SYSTEMROOT", "TEMP", "USERPROFILE")
+                            if key in os.environ}
+                with PublicProxy() as proxy:
+                    return launch(proxy={"server": proxy, "bypass": "<-loopback>"},
+                                  args=["--disable-quic", "--disable-background-networking",
+                                        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+                                        "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost"],
+                                  env=safe_env)
+            return launch()
+    except (Error, OSError):
         raise HTTPException(503, "CREDIT_BROWSER_UNAVAILABLE") from None
 
 
 def router(settings, current, origin):
     api = APIRouter(prefix="/api/v1/credit")
-    # Local browser diagnosis is deliberately impossible with production cookies.
+    # Synthetic tests remain separate from public read-only research.
     local = not settings.secure_cookies and os.getenv("SARELA_CREDIT_LOCAL_RESEARCH") == "1"
+    public = settings.secure_cookies and os.getenv("SARELA_CREDIT_PUBLIC_RESEARCH") == "1"
+    research_enabled = local or public
     enabled = os.getenv("SARELA_CREDIT_SEARCH") == "1"
     lock = Lock()
     last_search = float("-inf")
@@ -72,7 +90,7 @@ def router(settings, current, origin):
                 raise HTTPException(502, "CREDIT_SEARCH_FAILED") from None
             candidates, _ = rank_candidates(found["candidates"] if found["status"] == "CANDIDATES_FOUND" else [])
             ticket = None
-            if local and candidates:
+            if research_enabled and candidates:
                 # Only URLs from this user's actual search; one-use, short-lived,
                 # no arbitrary URL input and no personal values.
                 owner = profile["userId"]
@@ -90,7 +108,9 @@ def router(settings, current, origin):
 
     @api.post("/inspect", dependencies=[Depends(origin)])
     def inspect(body: Inspection, profile=Depends(current)):
-        if not local:
+        if not research_enabled:
+            raise HTTPException(403, "CREDIT_RESEARCH_DISABLED")
+        if body.fill_test and not local:
             raise HTTPException(403, "LOCAL_RESEARCH_DISABLED")
         if not body.confirmed:
             raise HTTPException(422, "CONFIRM_REVIEWED_DESTINATIONS")
@@ -112,7 +132,7 @@ def router(settings, current, origin):
                     lambda candidates: list(range(1, len(candidates) + 1)),
                     search_fn=lambda *_: found,
                     candidate_runner=fill_candidate if body.fill_test else None)
-            result = with_browser(run)
+            result = with_browser(run, public=True) if public else with_browser(run)
             research = result.get("research") or {}
             continuation = research.get("continuation")
             return {"status": result["status"], "source": research.get("source"),
@@ -148,3 +168,4 @@ def router(settings, current, origin):
             lock.release()
 
     return api
+
