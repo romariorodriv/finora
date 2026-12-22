@@ -35,6 +35,21 @@ describe('Credit MVP', () => {
     expect(api.inspectCredit).toHaveBeenCalledOnceWith('ticket', false);
   });
 
+  it('lets the user request new pages after a memory hit', () => {
+    api.searchCredit.and.returnValue(of({status:'CANDIDATES_FOUND',candidates:[
+      {domain:'example.invalid',title:'Canal público',url:'https://example.invalid/'}
+    ], search_id:'ticket', api_requests:0,total_tokens:0,submitted:false,discovery_source:'MEMORY'}));
+    const fixture = TestBed.createComponent(CreditAgentComponent);
+    const component = fixture.componentInstance;
+    component.amount = 3000; component.term = 12;
+    component.search();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('revisados anteriormente');
+    component.search(true);
+    expect(api.searchCredit).toHaveBeenCalledWith({amount:3000,term_months:12,fresh:true});
+    expect(api.inspectCredit).not.toHaveBeenCalled();
+  });
+
   it('never invokes the fixture submission without user authorization', () => {
     api.demoCredit.and.returnValue(of({status:'DEMO_RECEIVED',fixture_submitted:true,synthetic_data:true,
       submitted:false,filled_fields:[],review_fields:[],api_requests:0,total_tokens:0}));
@@ -52,3 +67,4 @@ describe('Credit MVP', () => {
     } else { expect(api.demoCredit).not.toHaveBeenCalled(); }
   });
 });
+

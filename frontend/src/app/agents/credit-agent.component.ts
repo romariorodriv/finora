@@ -35,16 +35,18 @@ export class CreditAgentComponent {
       Number.isInteger(this.term) && this.term! > 0 && this.term! <= 360;
   }
 
-  search() {
+  search(fresh = false) {
     if (!this.valid || this.busy) return;
     this.objective = {amount: this.amount!, term_months: this.term!};
     this.result = null; this.inspection = null; this.reviewed = false; this.testFill = false;
     this.begin('Buscando páginas públicas de crédito…');
-    this.api.searchCredit(this.objective).pipe(
+    this.api.searchCredit(fresh ? {...this.objective, fresh: true} : this.objective).pipe(
       takeUntilDestroyed(this.destroy), finalize(() => this.busy = false)
     ).subscribe({
       next: result => { this.result = result; this.status = result.candidates.length
-        ? 'Encontré páginas para revisar. Ninguna entidad ha evaluado tu solicitud.'
+        ? (result.discovery_source === 'MEMORY'
+          ? 'Encontré canales revisados anteriormente. Podemos volver a comprobarlos; ninguna entidad ha evaluado tu solicitud.'
+          : 'Encontré páginas para revisar. Ninguna entidad ha evaluado tu solicitud.')
         : 'No encontré páginas utilizables en esta búsqueda.'; },
       error: err => this.failed(err)
     });

@@ -44,7 +44,7 @@ def cited_pages(data):
     return list(pages.values())
 
 
-def search(amount: int, term_months: int):
+def search(amount: int, term_months: int, *, avoid_urls=()):
     """One API request for a public objective in PEN; no personal data."""
     if (type(amount) is not int or type(term_months) is not int
             or not 0 < amount <= 100_000_000 or not 0 < term_months <= 360):
@@ -68,6 +68,10 @@ def search(amount: int, term_months: int):
         "Devuelve hasta seis entidades distintas con nombre, producto y una cita web por entidad. "
         "No afirmes que el usuario califica, ni inventes URLs o condiciones."
     )
+    if avoid_urls:
+        instructions += (" Evita repetir estas rutas públicas ya revisadas recientemente; "
+                         "busca otras rutas oficiales, incluso de la misma entidad si son distintas: "
+                         + json.dumps(list(avoid_urls)[:20], ensure_ascii=False))
     payload = {
         "model": model,
         "tools": [{"type": "web_search", "search_context_size": "low"}],
@@ -142,3 +146,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

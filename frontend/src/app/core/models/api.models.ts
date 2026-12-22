@@ -136,10 +136,11 @@ export interface AssistantAnswer {
 }
 
 
-export interface CreditObjective {amount: number; term_months: number;}
+export interface CreditObjective {amount: number; term_months: number; fresh?: boolean;}
 export interface CreditCandidate {domain: string; title: string; url: string;}
 export interface CreditSearchResult {
   status: string; candidates: CreditCandidate[]; search_id: string | null;
+  discovery_source?: 'MEMORY' | 'WEB_SEARCH';
   api_requests: number; total_tokens: number | null; submitted: false;
 }
 export interface CreditField {field_id: number; kind: string; label: string; requiredness: string; options?: string[];}
@@ -158,3 +159,4 @@ export interface CreditDemo {
   filled_fields: {field_id: number; kind: string; verified: boolean}[];
   review_fields: CreditField[]; api_requests: number; total_tokens: number | null;
 }
+

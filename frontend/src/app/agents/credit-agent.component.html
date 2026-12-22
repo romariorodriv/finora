@@ -20,7 +20,7 @@
           <small>Tu objetivo</small><strong>S/ {{objective?.amount}} · {{objective?.term_months}} meses</strong>
         </div>
         <h2>Páginas encontradas ({{found.candidates.length}})</h2>
-        <p class="credit-note">Son fuentes citadas, no ofertas verificadas ni recomendaciones de crédito. Comprueba que el sitio pertenece a la entidad antes de introducir datos.</p>
+        <p class="credit-note">{{found.discovery_source === 'MEMORY' ? 'Canales públicos revisados anteriormente; deben comprobarse de nuevo.' : 'Son fuentes citadas.'}} No son ofertas verificadas ni recomendaciones de crédito. Comprueba que el sitio pertenece a la entidad antes de introducir datos.</p>
         @for (candidate of found.candidates; track candidate.url) {
           <article class="credit-entity">
             <strong>{{candidate.title || candidate.domain}}</strong><span>{{candidate.domain}}</span>
@@ -35,6 +35,9 @@
             }
             <button class="credit-primary" type="button" (click)="inspect()" [disabled]="!reviewed || busy">Inspeccionar páginas</button>
           </div>
+        }
+        @if (found.discovery_source === 'MEMORY' || inspection) {
+          <button class="credit-secondary" type="button" (click)="search(true)" [disabled]="busy || !valid">Buscar nuevas páginas</button>
         }
         <p class="credit-note">Búsqueda: {{found.api_requests}} llamada · {{found.total_tokens ?? '—'}} tokens reportados.</p>
       </section>

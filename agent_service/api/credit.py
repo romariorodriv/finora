@@ -12,6 +12,7 @@ from playwright.sync_api import Error, sync_playwright
 
 from ..credit.flow import discover_and_explore, rank_candidates, run_demo_flow, run_public_fill_test
 from ..credit.search import search
+from ..credit.memory import RouteMemory, fresh_discovery
 from ..credit.public_proxy import PublicProxy
 
 
@@ -19,6 +20,10 @@ class Objective(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     amount: int = Field(gt=0, le=100_000_000)
     term_months: int = Field(gt=0, le=360)
+
+
+class SearchObjective(Objective):
+    fresh: StrictBool = False
 
 
 class Inspection(BaseModel):
@@ -68,6 +73,7 @@ def router(settings, current, origin):
     local = not settings.secure_cookies and os.getenv("SARELA_CREDIT_LOCAL_RESEARCH") == "1"
     public = settings.secure_cookies and os.getenv("SARELA_CREDIT_PUBLIC_RESEARCH") == "1"
     research_enabled = local or public
+    memory = RouteMemory.configured() if public else None
     enabled = os.getenv("SARELA_CREDIT_SEARCH") == "1"
     lock = Lock()
     last_search = float("-inf")
@@ -78,7 +84,7 @@ def router(settings, current, origin):
             raise HTTPException(429, "CREDIT_BUSY")
 
     @api.post("/search", dependencies=[Depends(origin)])
-    def discover(body: Objective, profile=Depends(current)):
+    def discover(body: SearchObjective, profile=Depends(current)):
         nonlocal last_search
         if not enabled:
             raise HTTPException(503, "CREDIT_SEARCH_DISABLED")
@@ -89,7 +95,9 @@ def router(settings, current, origin):
             last_search = monotonic()
             pending.pop(profile["userId"], None)
             try:
-                found = search(body.amount, body.term_months)
+                found = memory.discovery() if memory and not body.fresh else None
+                if found is None:
+                    found = fresh_discovery(memory, body.amount, body.term_months, search)
             except (RuntimeError, ValueError):
                 raise HTTPException(502, "CREDIT_SEARCH_FAILED") from None
             candidates, _ = rank_candidates(found["candidates"] if found["status"] == "CANDIDATES_FOUND" else [])
@@ -105,6 +113,7 @@ def router(settings, current, origin):
             return {"status": found["status"] if candidates else (
                         "NO_REVIEWABLE_CANDIDATES" if found["status"] == "CANDIDATES_FOUND" else found["status"]),
                     "candidates": candidates, "search_id": ticket,
+                    "discovery_source": found.get("discovery_source", "WEB_SEARCH"),
                     "api_requests": found["api_requests"], "total_tokens": found["total_tokens"],
                     "submitted": False, "execution_enabled": False}
         finally:
@@ -137,6 +146,8 @@ def router(settings, current, origin):
                     search_fn=lambda *_: found,
                     candidate_runner=fill_candidate if body.fill_test else None)
             result = with_browser(run, public=True) if public else with_browser(run)
+            if memory and not body.fill_test and result["attempts"]:
+                memory.remember(result["attempts"])
             research = result.get("research") or {}
             continuation = research.get("continuation")
             return {"status": result["status"], "source": research.get("source"),

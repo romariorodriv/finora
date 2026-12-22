@@ -1,5 +1,7 @@
 """Credit API contract tests. No lender requests, browser or real data."""
 import os
+import tempfile
+from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
@@ -106,6 +108,44 @@ class CreditApiTests(unittest.TestCase):
         self.assertEqual(client.post("/api/v1/credit/demo", json={
             **OBJECTIVE, "confirmed": True}).status_code, 403)
         browser.assert_not_called()
+
+    @patch("agent_service.api.credit.monotonic", return_value=100)
+    @patch("agent_service.api.credit.search", return_value=FOUND)
+    @patch("agent_service.api.credit.with_browser")
+    def test_production_learns_after_inspection_and_reuses_across_objectives(self, browser, search, clock):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
+                "SARELA_CREDIT_MEMORY_PATH": str(Path(directory) / "memory.json")}):
+            client, _ = self.client(local=False, public=True)
+            first = client.post("/api/v1/credit/search", json=OBJECTIVE).json()
+            self.assertEqual(first["discovery_source"], "WEB_SEARCH")
+            browser.assert_not_called()
+            path = "/api/v1/credit/inspect"
+            body = {"search_id": first["search_id"], "confirmed": True}
+            browser.return_value = {"status": "PREQUALIFICATION_FOUND", "research": {
+                "source": "https://example.invalid/form", "requirements": {"missing_data": []}},
+                "attempts": [{"url": FOUND["candidates"][0]["url"], "status": "PREQUALIFICATION_FOUND",
+                              "source": "https://example.invalid/form"}],
+                "pages_attempted": 1, "api_requests": 2, "total_tokens": 3000}
+            self.assertEqual(client.post(path, json=body).status_code, 200)
+            clock.return_value = 111
+            second = client.post("/api/v1/credit/search", json={"amount": 900, "term_months": 6}).json()
+            self.assertEqual(second["discovery_source"], "MEMORY")
+            self.assertEqual(second["api_requests"], 0)
+            self.assertEqual(second["candidates"][0]["url"], "https://example.invalid/form")
+            self.assertIsNotNone(second["search_id"])
+            search.assert_called_once_with(3000, 12)
+            browser.assert_called_once()
+            self.assertEqual(client.post(path, json={"search_id": second["search_id"],
+                                                  "confirmed": False}).status_code, 422)
+            browser.assert_called_once()
+
+            # Explicit fresh search remains available and preserves authorization.
+            clock.return_value = 122
+            result = client.post("/api/v1/credit/search", json={**OBJECTIVE, "fresh": True}).json()
+            self.assertEqual(result["discovery_source"], "WEB_SEARCH")
+            search.assert_called_with(3000, 12, avoid_urls=["https://example.invalid/form"])
+            self.assertEqual(client.post(path, json={"search_id": second["search_id"],
+                                                  "confirmed": True}).status_code, 409)
 
     @patch("agent_service.api.credit.with_browser")
     def test_demo_only_after_confirm(self, browser):

@@ -317,3 +317,39 @@ El envío automático real queda pendiente de una vía autorizada por la entidad
 y un entorno de ejecución aislado, con revisión de datos y consentimiento
 antes de la transmisión. No se afirma que la entidad haya evaluado al usuario.
 
+
+
+## Memoria mínima de canales públicos
+
+En producción, configurar `SARELA_CREDIT_MEMORY_PATH` con una ruta absoluta en
+un directorio privado y escribible por el usuario del backend (por ejemplo,
+`/var/lib/sarela/credit-memory.json`). No se requiere otra base de datos,
+servicio, cron ni entrenamiento de modelos.
+
+- Se recuerdan únicamente URL públicas inspeccionadas, estado y fecha.
+  No se guardan objetivos, perfiles, campos, correos, resultados crediticios ni
+  consentimientos. Los casos de demo no alimentan esta memoria.
+- Un formulario de consulta/solicitud detectado se recuerda hasta siete días;
+  los fallos de acceso/interpretación pública hasta 24 horas. Una nueva
+  inspección satisfactoria renueva la fecha. Los errores del proveedor de IA
+  no invalidan un canal.
+- Una búsqueda normal usa primero las rutas previamente comprobadas, con cero
+  llamadas de descubrimiento web; una nueva inspección sigue necesitando
+  autorización, navegador y clasificación. No se afirma que el monto/plazo
+  solicitado sea elegible ni que exista una oferta. Si no hay rutas vigentes,
+  se hace una sola búsqueda web. El usuario puede elegir buscar nuevas páginas.
+- En una búsqueda nueva se evitan las rutas recientes exactas (sin parámetros
+  ni fragmentos), no se bloquean entidades enteras. La búsqueda y la inspección
+  conservan sus presupuestos actuales; no hay exploración infinita.
+- El operador puede iniciar una investigación manual con el mismo navegador
+  público aislado, las variables de producción y autorización interactiva:
+
+```bash
+python -m agent_service.credit.memory verify 'https://ruta-publica-revisada.example/' 3000 12
+python -m agent_service.credit.memory discover 3000 12
+python -m agent_service.credit.memory list
+```
+
+`verify` comprueba una URL introducida por el operador; `discover` busca
+alternativas y pide autorización de la lista antes de leerlas. Las pruebas
+son públicas y de solo lectura, sin rellenar ni enviar formularios.
