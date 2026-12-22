@@ -147,8 +147,8 @@ python -m agent_service.credit.flow discover 3000 12 --available email
 ```
 
 Búsqueda pública real, ordenada localmente por señales de consulta/solicitud.
-Revisa las URLs y escribe `s` para autorizar las primeras tres (o el número de
-una sola URL). No se navega por las restantes. Si un canal no se puede leer,
+Revisa las URLs y escribe `s` para autorizar todo el lote mostrado, hasta seis
+candidatos (o el número de una sola URL). No se navega por destinos no autorizados. Si un canal no se puede leer,
 se prueba el siguiente autorizado sin repetir la búsqueda.
 Máximo tres páginas por candidato, seis intentos de página y cuatro llamadas
 de decisión en total, además de la búsqueda. Sin rellenado ni envío real.

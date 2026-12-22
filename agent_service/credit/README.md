@@ -150,8 +150,8 @@ navegación). El orden se calcula con texto y URL, sin otra llamada a IA. Los
 resultados brutos permanecen en `discovery`, y `ranked_candidates` y
 `excluded_candidates` permiten comprobar el filtro.
 
-Revisa las hasta seis URLs mostradas. Escribe `s` para autorizar las primeras
-tres (o todas si hay menos); un número autoriza solo esa cita; Enter cancela.
+Revisa todas las URLs mostradas (hasta seis). Escribe `s` para autorizar el
+lote completo; un número autoriza solo esa cita; Enter cancela.
 No navega si la búsqueda fue incompleta o la selección no es válida.
 Cada candidato abre una sesión independiente, con hasta tres páginas. Un 403
 se reporta sin interpretación ni reintento y se continúa con el próximo
@@ -160,10 +160,16 @@ solicitud, no confundida con una aprobación. Un simulador se conserva como
 resultado alternativo mientras se busca una consulta. Un error del proveedor
 de IA detiene el lote.
 
-Límites totales: tres candidatos, seis intentos de página y cuatro llamadas
-de decisión, más una petición de búsqueda. `attempts`, `pages_attempted`,
-`decision_requests`, `stop_reason` y `total_tokens` registran el resultado y
-consumo combinado sin sumar usos desconocidos como cero. Si no se confirma
+Límites totales: hasta seis candidatos autorizados, seis intentos de página y
+cuatro llamadas de decisión, más una petición de búsqueda. Cada candidato
+dispone de hasta tres páginas, sujeto al presupuesto restante. `attempts`,
+`pages_attempted`, `decision_requests`, `total_tokens` y `remaining_budget`
+registran el uso combinado sin sumar usos desconocidos como cero.
+`candidate_counts` distingue descubiertos, revisables, autorizados, intentados,
+pendientes autorizados y no autorizados; los índices (desde 1) corresponden
+a `ranked_candidates`. `AUTHORIZED_CANDIDATES_EXHAUSTED` solo significa que
+se intentó todo el lote autorizado; `BUDGET_EXHAUSTED` indica que quedaron
+candidatos autorizados sin intentar por falta de presupuesto. Si no se confirma
 una consulta en el lote, `NO_ACTIONABLE_CHANNEL` no equivale a un rechazo
 de crédito. Los límites controlan llamadas, no garantizan un coste fijo.
 El comando público no invoca el rellenado ni pide o envía datos personales.

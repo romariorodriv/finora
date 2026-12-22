@@ -276,9 +276,9 @@ class CandidateRankingTests(unittest.TestCase):
 
     @patch("builtins.input", return_value="s")
     @patch("builtins.print")
-    def test_review_menu_approves_only_first_three(self, _print, _input):
+    def test_review_menu_approves_all_six(self, _print, _input):
         candidates = [{"url": f"https://entity{i}.pe/"} for i in range(6)]
-        self.assertEqual(_select_candidate(candidates), [1, 2, 3])
+        self.assertEqual(_select_candidate(candidates), [1, 2, 3, 4, 5, 6])
 
 
 class BatchFlowTests(unittest.TestCase):
@@ -331,7 +331,7 @@ class BatchFlowTests(unittest.TestCase):
                         search_fn=lambda *_: found, read_page=read, judge=judge)
         self.assertEqual(result["status"], "SIMULATOR_FOUND")
         self.assertEqual(result["selected_url"], urls[0])
-        self.assertEqual(result["stop_reason"], "CANDIDATES_EXHAUSTED")
+        self.assertEqual(result["stop_reason"], "AUTHORIZED_CANDIDATES_EXHAUSTED")
         self.assertEqual(len(result["attempts"]), 2)
         judge.assert_called_once()
 
@@ -389,6 +389,9 @@ class BatchFlowTests(unittest.TestCase):
                          [found["candidates"][i]["url"] for i in (0, 2)])
         self.assertEqual(result["api_requests"], 1)
         self.assertEqual(result["status"], "NO_ACTIONABLE_CHANNEL")
+        self.assertEqual(result["candidate_counts"]["not_authorized"], 1)
+        self.assertEqual(result["candidate_counts"]["pending_authorized"], 0)
+        self.assertEqual(result["authorized_candidate_indices"], [1, 3])
 
     def test_invalid_batch_and_documents_only_do_not_navigate(self):
         read = MagicMock()
@@ -405,3 +408,68 @@ class BatchFlowTests(unittest.TestCase):
         self.assertEqual(result["excluded_candidates"]["documents"], 1)
         select.assert_not_called()
         read.assert_not_called()
+
+
+    def test_reproduces_two_forbidden_timeout_and_later_form(self):
+        found = self.candidates(5)
+        urls = [c["url"] for c in found["candidates"]]
+        search = MagicMock(return_value=found)
+        read = MagicMock(side_effect=[
+            page(urls[0], status="HTTP_FORBIDDEN"),
+            page(urls[1], status="HTTP_FORBIDDEN"),
+            page(urls[2], links=[{"text": "Continuar", "url": urls[2] + "/next"}]),
+            page(urls[2] + "/next", status="NAVIGATION_TIMEOUT"),
+            page(urls[3], status="HTTP_FORBIDDEN"),
+            page(urls[4], fields=[field("Correo")], buttons=["Consultar"]),
+        ])
+        judge = MagicMock(side_effect=[
+            self.decision("FOLLOW_LINK", link_id=1),
+            self.decision("PREQUALIFICATION_FOUND", choices=[{"id": 1, "kind": "email"}]),
+        ])
+        result = discover_and_explore(None, 3000, 12, lambda _: [1, 2, 3, 4, 5],
+                        search_fn=search, read_page=read, judge=judge)
+        self.assertEqual(result["status"], "PREQUALIFICATION_FOUND")
+        self.assertEqual(result["selected_url"], urls[4])
+        self.assertEqual(result["stop_reason"], "EVIDENCE_FOUND")
+        self.assertEqual(result["candidate_counts"], {
+            "discovered": 5, "reviewable": 5, "authorized": 5, "attempted": 5,
+            "pending_authorized": 0, "not_authorized": 0})
+        self.assertEqual(result["remaining_budget"], {"pages": 0, "decisions": 2})
+        self.assertEqual(result["pages_attempted"], 6)
+        self.assertEqual(result["api_requests"], 3)
+        self.assertEqual(result["total_tokens"], 200)
+        self.assertEqual(result["pending_candidate_indices"], [])
+        self.assertEqual([a["candidate_index"] for a in result["attempts"]], [1, 2, 3, 4, 5])
+        search.assert_called_once_with(3000, 12)
+        self.assertEqual(read.call_count, 6)
+        self.assertEqual(judge.call_count, 2)
+        self.assertFalse(result["submitted"])
+
+    def test_six_forbidden_candidates_use_no_decisions(self):
+        found = self.candidates(6)
+        read = MagicMock(side_effect=lambda url: page(url, status="HTTP_FORBIDDEN"))
+        judge = MagicMock()
+        result = discover_and_explore(None, 3000, 12, lambda _: [1, 2, 3, 4, 5, 6],
+                        search_fn=lambda *_: found, read_page=read, judge=judge)
+        self.assertEqual(result["candidate_counts"]["attempted"], 6)
+        self.assertEqual(result["remaining_budget"], {"pages": 0, "decisions": 4})
+        self.assertEqual(result["stop_reason"], "AUTHORIZED_CANDIDATES_EXHAUSTED")
+        self.assertEqual(result["status"], "NO_ACTIONABLE_CHANNEL")
+        self.assertEqual(result["api_requests"], 1)
+        judge.assert_not_called()
+
+    def test_budget_exhaustion_reports_unvisited_authorized_candidates(self):
+        found = self.candidates(6)
+        reader = MagicMock(side_effect=lambda url: page(url,
+                             links=[{"text": "Continuar", "url": url + "/next"}]))
+        judge = MagicMock(return_value=self.decision("FOLLOW_LINK", link_id=1))
+        result = discover_and_explore(None, 3000, 12, lambda _: [1, 2, 3, 4, 5, 6],
+                        search_fn=lambda *_: found, read_page=reader, judge=judge)
+        self.assertEqual(result["stop_reason"], "BUDGET_EXHAUSTED")
+        self.assertEqual(result["remaining_budget"], {"pages": 2, "decisions": 0})
+        self.assertEqual(result["authorized_candidate_indices"], [1, 2, 3, 4, 5, 6])
+        self.assertEqual(result["pending_candidate_indices"], [3, 4, 5, 6])
+        self.assertEqual(result["candidate_counts"]["attempted"], 2)
+        self.assertEqual(result["candidate_counts"]["pending_authorized"], 4)
+        self.assertEqual(reader.call_count, 4)
+        self.assertEqual(judge.call_count, 4)

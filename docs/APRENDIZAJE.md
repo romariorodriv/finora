@@ -18,7 +18,7 @@
 7. Integración del recorrido: `python -m agent_service.credit.flow demo 3000 12`
    (páginas sintéticas, pausa y rellenado); después `flow discover 3000 12`
    para búsqueda real, ranking local sin otra llamada a IA y lectura de un
-   lote revisado de hasta tres candidatos. Confirmar con `s` o elegir un número.
+   lote revisado de hasta seis candidatos. Confirmar con `s` o elegir un número.
    Verificar descarte de PDF, intento de siguiente candidato ante un 403,
    una sola búsqueda y límites agregados de seis páginas y cuatro decisiones,
    sin rellenado ni envío real.

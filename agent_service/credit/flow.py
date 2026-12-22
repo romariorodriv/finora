@@ -17,7 +17,6 @@ from .search import search
 
 MAX_PAGES = 3
 MAX_CANDIDATES = 6
-MAX_ATTEMPTS = 3
 MAX_TOTAL_PAGES = 6
 MAX_TOTAL_DECISIONS = 4
 DOCUMENT_EXTENSIONS = (".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".zip")
@@ -233,28 +232,41 @@ def discover_and_explore(browser, amount, term_months, select, available=(), *,
               "execution_enabled": False, "api_requests": discovered["api_requests"],
               "total_tokens": discovered["total_tokens"], "attempts": [],
               "pages_attempted": 0, "decision_requests": 0,
+              "candidate_counts": {"discovered": len(discovered["candidates"]),
+                                   "reviewable": len(candidates), "authorized": 0,
+                                   "attempted": 0, "pending_authorized": 0,
+                                   "not_authorized": len(candidates)},
+              "authorized_candidate_indices": [], "pending_candidate_indices": [],
+              "remaining_budget": {"pages": MAX_TOTAL_PAGES, "decisions": MAX_TOTAL_DECISIONS},
               "stop_reason": None}
     if not candidates:
         if discovered["status"] == "CANDIDATES_FOUND":
             result["status"] = "NO_REVIEWABLE_CANDIDATES"
+        result["stop_reason"] = result["status"]
         return result
     # A single number still works (including the offline demo). A batch must
     # be explicitly approved, bounded and traversed in priority order.
     selection = select(candidates)
     if selection is None:
-        return {**result, "status": "CANCELLED"}
+        return {**result, "status": "CANCELLED", "stop_reason": "CANCELLED"}
     indices = [selection] if type(selection) is int else selection
-    if (not isinstance(indices, (list, tuple)) or not 1 <= len(indices) <= MAX_ATTEMPTS
+    if (not isinstance(indices, (list, tuple)) or not 1 <= len(indices) <= len(candidates)
             or any(type(i) is not int or not 1 <= i <= len(candidates) for i in indices)
             or len(set(indices)) != len(indices) or (on_form is not None and len(indices) != 1)):
-        return {**result, "status": "INVALID_SELECTION"}
+        return {**result, "status": "INVALID_SELECTION", "stop_reason": "INVALID_SELECTION"}
 
+    indices = sorted(indices)
+    result["authorized_candidate_indices"] = indices
+    result["pending_candidate_indices"] = indices.copy()
+    counts = result["candidate_counts"]
+    counts.update(authorized=len(indices), pending_authorized=len(indices),
+                  not_authorized=len(candidates) - len(indices))
     best = None
     last = None
-    for index in sorted(indices):
+    for index in indices:
         # A failed document consumes a page attempt but no IA decision.
-        remaining = min(MAX_PAGES, MAX_TOTAL_PAGES - result["pages_attempted"],
-                        MAX_TOTAL_DECISIONS - result["decision_requests"])
+        budget = result["remaining_budget"]
+        remaining = min(MAX_PAGES, budget["pages"], budget["decisions"])
         if remaining <= 0:
             result["stop_reason"] = "BUDGET_EXHAUSTED"
             break
@@ -263,12 +275,17 @@ def discover_and_explore(browser, amount, term_months, select, available=(), *,
                            read_page=read_page, judge=judge, on_form=on_form, max_pages=remaining)
         last = (display_url(chosen), research)
         result["attempts"].append({
-            "url": last[0], "status": research["status"], "source": research["source"],
+            "candidate_index": index, "url": last[0], "status": research["status"], "source": research["source"],
             "pages_attempted": research["pages_attempted"],
             "api_requests": research["api_requests"], "total_tokens": research["total_tokens"],
         })
         result["pages_attempted"] += research["pages_attempted"]
         result["decision_requests"] += research["api_requests"]
+        budget["pages"] -= research["pages_attempted"]
+        budget["decisions"] -= research["api_requests"]
+        counts["attempted"] += 1
+        result["pending_candidate_indices"].remove(index)
+        counts["pending_authorized"] = len(result["pending_candidate_indices"])
         result["api_requests"] += research["api_requests"]
         tokens = [result["total_tokens"], research["total_tokens"]]
         result["total_tokens"] = sum(tokens) if all(type(t) is int for t in tokens) else None
@@ -287,7 +304,7 @@ def discover_and_explore(browser, amount, term_months, select, available=(), *,
             result["stop_reason"] = "DECISION_ERROR"
             break
     if result["stop_reason"] is None:
-        result["stop_reason"] = "CANDIDATES_EXHAUSTED"
+        result["stop_reason"] = "AUTHORIZED_CANDIDATES_EXHAUSTED"
     chosen_url, research = best or last
     result.update(selected_url=chosen_url, research=research, status=research["status"])
     if best is None and len(indices) > 1 and result["stop_reason"] != "DECISION_ERROR":
@@ -375,7 +392,7 @@ def run_demo_flow(browser, amount, term_months, confirm):
 
 def _select_candidate(candidates):
     print("\nURLs citadas, ordenadas por posible utilidad (aún no verificadas):", flush=True)
-    batch_size = min(MAX_ATTEMPTS, len(candidates))
+    batch_size = len(candidates)
     for i, candidate in enumerate(candidates, 1):
         title = "".join(c for c in str(candidate.get("title", "")) if c.isprintable())[:160]
         print(f"{i}. {title} — {candidate['url']}", flush=True)
