@@ -591,6 +591,38 @@ class BatchFlowTests(unittest.TestCase):
         self.assertEqual(judge.call_count, 2)
         self.assertFalse(result["submitted"])
 
+    def test_six_destinations_reserve_last_page_for_later_form(self):
+        found = self.candidates(6)
+        urls = [c["url"] for c in found["candidates"]]
+        read = MagicMock(side_effect=[
+            page(urls[0], status="HTTP_FORBIDDEN"),
+            page(urls[1], status="HTTP_FORBIDDEN"),
+            page(urls[2], links=[{"text": "Continuar", "url": urls[2] + "/next"}]),
+            page(urls[3], status="HTTP_FORBIDDEN"),
+            page(urls[4], status="HTTP_ERROR"),
+            page(urls[5], fields=[field("Correo")], buttons=["Consultar"]),
+        ])
+        discover = MagicMock(return_value=found)
+        judge = MagicMock(side_effect=[
+            self.decision("FOLLOW_LINK", link_id=1),
+            self.decision("PREQUALIFICATION_FOUND", choices=[{"id": 1, "kind": "email"}]),
+        ])
+        result = discover_and_explore(None, 3000, 12, lambda _: [1, 2, 3, 4, 5, 6],
+                        search_fn=discover, read_page=read, judge=judge)
+        self.assertEqual(result["status"], "PREQUALIFICATION_FOUND")
+        self.assertEqual(result["selected_url"], urls[5])
+        self.assertEqual(result["stop_reason"], "EVIDENCE_FOUND")
+        self.assertEqual(result["candidate_counts"]["attempted"], 6)
+        self.assertEqual(result["pending_candidate_indices"], [])
+        self.assertEqual(result["remaining_budget"], {"pages": 0, "decisions": 2})
+        self.assertEqual(result["pages_attempted"], 6)
+        self.assertEqual(result["decision_requests"], 2)
+        self.assertEqual(result["api_requests"], 3)
+        self.assertEqual(result["total_tokens"], 200)
+        self.assertEqual([call.args[0] for call in read.call_args_list], urls)
+        discover.assert_called_once()
+        self.assertFalse(result["submitted"])
+
     def test_six_forbidden_candidates_use_no_decisions(self):
         found = self.candidates(6)
         read = MagicMock(side_effect=lambda url: page(url, status="HTTP_FORBIDDEN"))
@@ -614,8 +646,9 @@ class BatchFlowTests(unittest.TestCase):
         self.assertEqual(result["stop_reason"], "BUDGET_EXHAUSTED")
         self.assertEqual(result["remaining_budget"], {"pages": 2, "decisions": 0})
         self.assertEqual(result["authorized_candidate_indices"], [1, 2, 3, 4, 5, 6])
-        self.assertEqual(result["pending_candidate_indices"], [3, 4, 5, 6])
-        self.assertEqual(result["candidate_counts"]["attempted"], 2)
-        self.assertEqual(result["candidate_counts"]["pending_authorized"], 4)
+        self.assertEqual(result["pending_candidate_indices"], [5, 6])
+        self.assertEqual(result["candidate_counts"]["attempted"], 4)
+        self.assertEqual(result["candidate_counts"]["pending_authorized"], 2)
         self.assertEqual(reader.call_count, 4)
         self.assertEqual(judge.call_count, 4)
+

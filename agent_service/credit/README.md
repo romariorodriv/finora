@@ -177,7 +177,7 @@ No hay otra llamada de IA.
 
 Límites totales: hasta seis candidatos autorizados, seis intentos de página y
 cuatro llamadas de decisión, más una petición de búsqueda. Cada candidato
-dispone de hasta tres páginas, sujeto al presupuesto restante. `attempts`,
+dispone de hasta tres páginas, reservando primero una por cada destino autorizado aún no visitado, sujeto al presupuesto restante de páginas y decisiones. `attempts`,
 `pages_attempted`, `decision_requests`, `total_tokens` y `remaining_budget`
 registran el uso combinado sin sumar usos desconocidos como cero.
 `candidate_counts` distingue descubiertos, revisables, autorizados, intentados,

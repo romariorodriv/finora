@@ -265,10 +265,14 @@ def discover_and_explore(browser, amount, term_months, select, available=(), *,
                   not_authorized=len(candidates) - len(indices))
     best = None
     last = None
-    for index in indices:
-        # A failed document consumes a page attempt but no IA decision.
+    for position, index in enumerate(indices):
+        # Reserve one page per remaining reviewed destination before following
+        # links within the current site. Failed reads still consume a page;
+        # the global decision budget is unchanged.
         budget = result["remaining_budget"]
-        remaining = min(MAX_PAGES, budget["pages"], budget["decisions"])
+        unvisited = len(indices) - position - 1
+        remaining = min(MAX_PAGES, budget["pages"], budget["decisions"],
+                        max(1, budget["pages"] - unvisited))
         if remaining <= 0:
             result["stop_reason"] = "BUDGET_EXHAUSTED"
             break
@@ -555,3 +559,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
