@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from playwright.sync_api import Error, sync_playwright
 
+from . import metrics
 from ..credit.flow import discover_and_explore, rank_candidates, run_demo_flow, run_public_fill_test
 from ..credit.search import search
 from ..credit.memory import RouteMemory, fresh_discovery
@@ -67,8 +68,10 @@ def with_browser(operation, *, public=False):
         raise HTTPException(503, "CREDIT_BROWSER_UNAVAILABLE") from None
 
 
-def router(settings, current, origin):
+def router(settings, current, origin, db=None):
     api = APIRouter(prefix="/api/v1/credit")
+    tracking = db if os.getenv("SARELA_CREDIT_METRICS") == "1" else None
+    metrics.register(api, tracking, current, origin)
     # Synthetic tests remain separate from public read-only research.
     local = not settings.secure_cookies and os.getenv("SARELA_CREDIT_LOCAL_RESEARCH") == "1"
     public = settings.secure_cookies and os.getenv("SARELA_CREDIT_PUBLIC_RESEARCH") == "1"
@@ -93,13 +96,15 @@ def router(settings, current, origin):
             if monotonic() - last_search < 10:
                 raise HTTPException(429, "CREDIT_COOLDOWN")
             last_search = monotonic()
+            started = monotonic()
             pending.pop(profile["userId"], None)
             try:
                 found = memory.discovery() if memory and not body.fresh else None
                 if found is None:
                     found = fresh_discovery(memory, body.amount, body.term_months, search)
             except (RuntimeError, ValueError):
-                raise HTTPException(502, "CREDIT_SEARCH_FAILED") from None
+                key = metrics.record(tracking, profile["userId"], "CREDIT_SEARCH_FAILED", 0, started)
+                raise HTTPException(502, {"code": "CREDIT_SEARCH_FAILED", "research_id": key}) from None
             candidates, _ = rank_candidates(found["candidates"] if found["status"] == "CANDIDATES_FOUND" else [])
             ticket = None
             if research_enabled and candidates:
@@ -110,8 +115,11 @@ def router(settings, current, origin):
                 pending[owner] = (ticket, monotonic() + 300, body, found)
                 while len(pending) > 32:
                     pending.popitem(last=False)
-            return {"status": found["status"] if candidates else (
-                        "NO_REVIEWABLE_CANDIDATES" if found["status"] == "CANDIDATES_FOUND" else found["status"]),
+            status = found["status"]
+            if not candidates and status == "CANDIDATES_FOUND":
+                status = "NO_REVIEWABLE_CANDIDATES"
+            key = metrics.record(tracking, profile["userId"], status, len(candidates), started)
+            return {"status": status, "research_id": key,
                     "candidates": candidates, "search_id": ticket,
                     "discovery_source": found.get("discovery_source", "WEB_SEARCH"),
                     "api_requests": found["api_requests"], "total_tokens": found["total_tokens"],

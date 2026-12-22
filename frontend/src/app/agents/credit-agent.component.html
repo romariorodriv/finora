@@ -24,7 +24,8 @@
         @for (candidate of found.candidates; track candidate.url) {
           <article class="credit-entity">
             <strong>{{candidate.title || candidate.domain}}</strong><span>{{candidate.domain}}</span>
-            <a [href]="candidate.url" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Abrir página de la entidad</a>
+            <p>Referencia para S/ {{objective?.amount}} a {{objective?.term_months}} meses. Entidad, producto y condiciones para tu objetivo sin verificar.</p>
+            <a [href]="candidate.url" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Abrir fuente citada</a>
           </article>
         }
         @if (found.search_id) {
@@ -67,6 +68,32 @@
           @for (attempt of checked.attempts; track attempt.url) { <p>{{attempt.url}} · {{attempt.status}}</p> }
           <p>{{checked.pages_attempted}} páginas intentadas · {{checked.total_tokens ?? '—'}} tokens reportados (incluida la búsqueda)</p>
         </details>
+      </section>
+    }
+    @if (researchId && !busy) {
+      <section class="credit-entity rating">
+        @if (rated) { <p role="status">Gracias por ayudarnos a mejorar la búsqueda.</p> }
+        @else {
+          <form (ngSubmit)="sendRating()">
+            <fieldset [disabled]="saving"><legend>¿Esta búsqueda te ayudó?</legend>
+              <label><input type="radio" name="helpful" [(ngModel)]="helpful" [value]="true"> Sí</label>
+              <label><input type="radio" name="helpful" [(ngModel)]="helpful" [value]="false"> No</label>
+            </fieldset>
+            @if (helpful !== null) {
+              <label>Motivo (opcional)
+                <select name="reason" [(ngModel)]="reason"><option [ngValue]="null">Seleccionar</option>
+                  @for (item of reasons; track item[0]) { <option [value]="item[0]">{{item[1]}}</option> }
+                </select>
+              </label>
+              <label>Comentario (opcional, máximo 500 caracteres)
+                <textarea name="comment" [(ngModel)]="comment" maxlength="500" rows="3" aria-describedby="safe-comment"></textarea>
+              </label>
+              <p id="safe-comment">Evita incluir datos personales, financieros o de acceso.</p>
+              <button class="credit-primary" [disabled]="saving">{{saving ? 'Guardando…' : 'Enviar opinión'}}</button>
+              @if (ratingError) { <p role="alert">{{ratingError}}</p> }
+            }
+          </form>
+        }
       </section>
     }
     @if (localDemo) {

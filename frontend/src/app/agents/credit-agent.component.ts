@@ -4,7 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { ApiService } from '../core/services/api.service';
-import { CreditDemo, CreditInspection, CreditObjective, CreditSearchResult } from '../core/models/api.models';
+import { ratingReasons, CreditDemo, CreditInspection, CreditObjective, CreditSearchResult } from '../core/models/api.models';
 
 @Component({
   selector: 'app-credit-agent',
@@ -38,20 +38,54 @@ export class CreditAgentComponent {
       Number.isInteger(this.term) && this.term! > 0 && this.term! <= 360;
   }
 
+  readonly reasons = Object.entries(ratingReasons);
+  researchId: string | null = null;
+  helpful: boolean | null = null;
+  reason: string | null = null;
+  comment = '';
+  rated = false;
+  saving = false;
+  ratingError = '';
+
+  sendRating() {
+    const id = this.researchId;
+    if (!id || this.busy || this.helpful === null || this.rated || this.saving) return;
+    this.saving = true;
+    this.ratingError = '';
+    this.api.rateCredit(id, this.helpful, this.reason, this.comment.trim()).pipe(
+      takeUntilDestroyed(this.destroy), finalize(() => { if (id === this.researchId) this.saving = false; })
+    ).subscribe({
+      next: () => {
+        if (id === this.researchId) { this.rated = true; this.comment = ''; }
+      },
+      error: error => {
+        if (id === this.researchId) this.ratingError = error.status === 409
+          ? 'Esta búsqueda ya no admite otra valoración.' : 'No se pudo guardar tu opinión. Inténtalo de nuevo.';
+      }
+    });
+  }
+
   search(fresh = false) {
     if (!this.valid || this.busy) return;
+    this.researchId = this.helpful = this.reason = null;
+    this.rated = this.saving = false;
+    this.comment = this.ratingError = '';
     this.objective = {amount: this.amount!, term_months: this.term!};
     this.result = null; this.inspection = null; this.reviewed = false; this.testFill = false;
     this.begin('Buscando páginas públicas de crédito…');
     this.api.searchCredit(fresh ? {...this.objective, fresh: true} : this.objective).pipe(
       takeUntilDestroyed(this.destroy), finalize(() => this.busy = false)
     ).subscribe({
-      next: result => { this.result = result; this.status = result.candidates.length
+      next: result => {
+        this.researchId = result.research_id ?? null;
+        this.result = result; this.status = result.candidates.length
         ? (result.discovery_source === 'MEMORY'
           ? 'Encontré canales revisados anteriormente. Podemos volver a comprobarlos; ninguna entidad ha evaluado tu solicitud.'
           : 'Encontré páginas para revisar. Ninguna entidad ha evaluado tu solicitud.')
-        : 'No encontré páginas utilizables en esta búsqueda.'; },
-      error: err => this.failed(err)
+        : ['PROVIDER_INCOMPLETE','NO_COMPLETED_SEARCH'].includes(result.status)
+          ? 'El proveedor no completó la búsqueda. Inténtalo más tarde.'
+          : 'No encontré páginas utilizables en esta búsqueda.'; },
+      error: err => { this.researchId = err.error?.research_id ?? null; this.failed(err); }
     });
   }
 

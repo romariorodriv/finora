@@ -19,7 +19,7 @@ FOUND = {"status": "CANDIDATES_FOUND", "api_requests": 1, "total_tokens": 2000,
 
 
 class CreditApiTests(unittest.TestCase):
-    def client(self, *, local=True, public=False):
+    def client(self, *, local=True, public=False, metrics=False, database=None):
         origin = ORIGIN if local else "https://sarelaapp.com"
         redirect = "http://localhost:8080" if local else "https://api.sarelaapp.com"
         settings = Settings("postgresql://localhost/test", "test", "test", origin,
@@ -28,8 +28,9 @@ class CreditApiTests(unittest.TestCase):
         token = random_token()
         accounts = Mock()
         accounts.profile.side_effect = lambda cookie: PROFILE if cookie == token else None
-        db = Mock()
-        with patch.dict(os.environ, {"SARELA_CREDIT_SEARCH": "1", "SARELA_CREDIT_LOCAL_RESEARCH": "1",
+        db = database or Mock()
+        with patch.dict(os.environ, {"SARELA_CREDIT_METRICS": "1" if metrics else "0",
+                                    "SARELA_CREDIT_SEARCH": "1", "SARELA_CREDIT_LOCAL_RESEARCH": "1",
                                     "SARELA_CREDIT_PUBLIC_RESEARCH": "1" if public else "0"}):
             app = create_app(settings, db, accounts, privacy=Mock())
         client = TestClient(app, base_url=redirect)
@@ -164,3 +165,16 @@ class CreditApiTests(unittest.TestCase):
         self.assertTrue(response.json()["synthetic_data"])
         browser.assert_called_once()
 
+    def test_private_metrics_and_event_contract(self):
+        client, db = self.client(metrics=True)
+        path = "/api/v1/credit/"
+        self.assertEqual(client.get(path+"metrics").status_code, 403)
+        for event in ({"event": "unknown"}, {"event": "landing_view", "amount": 100}):
+            self.assertEqual(client.post(path+"events", json=event).status_code, 422)
+        for extra in ({"helpful": 1}, {"reason": "free"}, {"comment": "x"*501}, {"user_id": 1}):
+            body = {"research_id": "a"*32, "helpful": True, **extra}
+            self.assertEqual(client.post(path+"feedback", json=body).status_code, 422)
+        client.cookies.clear()
+        self.assertEqual(client.get(path+"metrics").status_code, 401)
+        self.assertEqual(client.post(path+"feedback", json={"research_id":"a"*32,"helpful":False}).status_code, 401)
+        db.tx.assert_not_called()

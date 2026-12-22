@@ -60,7 +60,8 @@ def create_app(settings=None, db=None, accounts=None, privacy=None):
     @app.exception_handler(HTTPException)
     def http_error(_, exc):
         return JSONResponse(status_code=exc.status_code, content={
-            "code": exc.detail, "message": "No se pudo completar la operación."
+            **(exc.detail if isinstance(exc.detail, dict) and exc.detail.get("code") == "CREDIT_SEARCH_FAILED"
+               else {"code": exc.detail}), "message": "No se pudo completar la operación."
         })
 
     def origin(request: Request):
@@ -127,5 +128,5 @@ def create_app(settings=None, db=None, accounts=None, privacy=None):
         return response
 
     app.include_router(privacy_router(db,settings,current,origin,clear_cookie,privacy))
-    app.include_router(credit_router(settings, current, origin))
+    app.include_router(credit_router(settings, current, origin, db))
     return app

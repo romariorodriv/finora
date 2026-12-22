@@ -4,7 +4,7 @@ import { map, Observable } from 'rxjs';
 import { normalizeDashboard } from '../dashboard.utils';
 import { environment } from '../../../environments/environment';
 import {
-  AssistantAnswer,
+  AssistantAnswer, ResearchMetrics,
   CreditObjective, CreditSearchResult, CreditInspection, CreditDemo,
   CategoryDetailResponse,
   DashboardResponse,
@@ -24,6 +24,14 @@ export class ApiService {
   private readonly baseUrl = environment.apiBaseUrl;
 
   constructor(private readonly http: HttpClient) {}
+
+  rateCredit(research_id:string, helpful:boolean, reason:string|null, comment:string) {
+    return this.http.post<void>(this.baseUrl + '/credit/feedback', {research_id, helpful, reason, comment});
+  }
+
+  creditMetrics() {
+    return this.http.get<ResearchMetrics>(this.baseUrl + '/credit/metrics');
+  }
 
   searchCredit(body: CreditObjective): Observable<CreditSearchResult> {
     return this.http.post<CreditSearchResult>(this.baseUrl + '/credit/search', body);

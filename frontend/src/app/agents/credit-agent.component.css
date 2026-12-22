@@ -71,3 +71,11 @@
 .credit-entity ul {margin:0;padding-left:20px;font-size:14px}
 .credit-entity summary {cursor:pointer;font-weight:650}
 .credit-intake input:focus-visible,.credit-primary:focus-visible,.credit-entity a:focus-visible {outline:3px solid #00a86b;outline-offset:2px}
+
+.credit-simple .credit-primary{background:#0c1a30;color:white;border-color:#0c1a30}
+.rating form{display:grid;gap:12px;min-width:0}
+.rating fieldset{border:0;min-width:0;padding:0}
+.rating legend{font-size:18px;font-weight:650}
+.rating fieldset label{display:inline-block;padding:12px 20px 12px 0}
+.rating textarea,.rating select{display:block;width:100%;min-width:0;max-width:100%;border:1px solid #859890;border-radius:10px;background:white;padding:10px;margin-top:6px;color:#0c1a30;font-size:16px}
+.rating form>label{min-width:0}

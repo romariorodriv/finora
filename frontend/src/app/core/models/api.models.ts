@@ -139,6 +139,7 @@ export interface AssistantAnswer {
 export interface CreditObjective {amount: number; term_months: number; fresh?: boolean;}
 export interface CreditCandidate {domain: string; title: string; url: string;}
 export interface CreditSearchResult {
+  research_id?: string | null;
   status: string; candidates: CreditCandidate[]; search_id: string | null;
   discovery_source?: 'MEMORY' | 'WEB_SEARCH';
   api_requests: number; total_tokens: number | null; submitted: false;
@@ -160,3 +161,22 @@ export interface CreditDemo {
   review_fields: CreditField[]; api_requests: number; total_tokens: number | null;
 }
 
+
+export const ratingReasons = {
+  found:'Encontré la información que necesitaba',
+  incomplete:'La información estaba incompleta',
+  irrelevant:'Las alternativas no eran relevantes',
+  slow:'La búsqueda tardó demasiado',
+  different:'Esperaba otro resultado',
+  incorrect:'Reportar un resultado incorrecto',
+  other:'Otro motivo'
+};
+export interface ResearchSummary {
+  total:number; failed:number; positive:number; negative:number; average_ms:number|null;
+}
+export interface ResearchMetrics {
+  summary:ResearchSummary;
+  days:(ResearchSummary & {day:string})[];
+  reasons:{reason:string; hits:number}[];
+  events:{event:string; hits:number}[];
+}

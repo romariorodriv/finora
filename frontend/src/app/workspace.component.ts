@@ -1,4 +1,5 @@
 import { takeGoal } from './core/services/credit-context';
+import { CreditMetricsComponent } from './admin/credit-metrics.component';
 import { Meta } from '@angular/platform-browser';
 import { CreditAgentComponent } from './agents/credit-agent.component';
 import { Router, RouterOutlet, NavigationEnd } from '@angular/router';
@@ -31,12 +32,12 @@ import {
 
 @Component({
   selector: 'app-workspace',
-  imports: [ CommonModule, FormsModule, IconComponent, FocusTrapDirective, RouterOutlet, CreditAgentComponent],
+  imports: [ CommonModule, FormsModule, IconComponent, FocusTrapDirective, RouterOutlet, CreditAgentComponent, CreditMetricsComponent],
   templateUrl: './workspace.component.html',
   styleUrls: ['./dashboard/dashboard.styles.css', './app.component.css', './agents/agent-workspace.styles.css', './dashboard/dashboard-theme.css', './agents/product-shell.css']
 })
 export class WorkspaceComponent implements OnInit, OnDestroy {
-  view: 'dashboard' | 'movements' | 'import' | 'feedback' | 'admin' | 'credit' | 'activity' | 'privacy' = 'dashboard';
+  view: 'dashboard' | 'movements' | 'import' | 'feedback' | 'admin' | 'credit' | 'activity' | 'privacy' | 'metrics' = 'dashboard';
   dashboardLoading = false;
   dashboardError = '';
   transactionsLoading = false;
