@@ -202,3 +202,6 @@ No introducir colas, memoria ni persistencia nueva hasta justificar su necesidad
 
 La versión previa permanece en Git: commit `49137760fe413bcee870da49760a18bef03d94e7`.
 
+
+
+- [MoneyCambio: comparación y alertas](docs/MONEYCAMBIO.md)

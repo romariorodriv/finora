@@ -18,6 +18,7 @@ mimetypes.add_type("text/javascript", ".js")
 def run(browser):
     context = browser.new_context(service_workers="block", offline=True)
     session = {"role": None, "mode": "ok"}
+    money_alerts = []
     events, searches, ratings, errors = [], [], [], []
 
     def respond(route):
@@ -32,7 +33,7 @@ def run(browser):
             errors.append(path)
             return route.abort()
         headers = {"access-control-allow-origin":HOME[:-1], "access-control-allow-credentials":"true",
-                   "access-control-allow-methods":"GET, POST", "access-control-allow-headers":"content-type"}
+                   "access-control-allow-methods":"GET, POST, DELETE", "access-control-allow-headers":"content-type"}
         def reply(data, status=200):
             route.fulfill(status=status, headers=headers, json=data)
         if req.method == "OPTIONS":
@@ -63,6 +64,21 @@ def run(browser):
         if name == "credit/feedback":
             ratings.append(req.post_data_json)
             return reply({})
+        if name == "money/capabilities":
+            return reply({"enabled":True,"alerts":True,"email":False,"discovery":False,"whatsapp":False})
+        if name == "money/compare":
+            assert req.post_data_json == {"currency":"USD","counter":"PEN","side":"BUY","amount":100}
+            return reply({"status":"QUOTES_FOUND","quotes":[{"company":"Casa QA","url":"https://example.invalid/","rate":"3.40","counter_amount":"340.00","observed_at":"2026-12-24T17:00:00Z"}],"unavailable":[],"sources_checked":1})
+        if name == "money/alerts":
+            if req.method == "GET":
+                return reply(money_alerts)
+            assert req.post_data_json == {"currency":"USD","counter":"PEN","side":"BUY","condition":"LTE","target":3.4,"channel":"APP"}
+            created = {**req.post_data_json,"id":"test-alert","state":"ACTIVE","delivery":"NONE","expires_at":"2027-01-23"}
+            money_alerts.append(created)
+            return reply(created)
+        if name == "money/alerts/test-alert" and req.method == "DELETE":
+            money_alerts[0]["state"] = "CANCELLED"
+            return route.fulfill(status=204, headers=headers)
         if name == "credit/metrics" and session["role"] == "ADMIN":
             return reply({"summary":{"total":4,"positive":1,"negative":1,"failed":1,"average_ms":100},
                           "reasons":[{"reason":"slow","hits":1}],"days":[],"events":[]})
@@ -85,7 +101,7 @@ def run(browser):
                 page.screenshot(path=Path(os.environ["SARELA_QA_SHOTS"])/f"{name}-{width}.png")
 
     urls = [e.text for e in ElementTree.parse(ROOT/"sitemap.xml").iterfind(".//{*}loc")]
-    assert len(urls) == len(set(urls)) == 30
+    assert len(urls) == len(set(urls)) == 31
     titles, descriptions = set(), set()
     for url in urls:
         assert url.startswith(HOME)
@@ -172,3 +188,4 @@ if __name__ == "__main__":
             run(browser)
         finally:
             browser.close()
+

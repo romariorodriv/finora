@@ -1,0 +1,61 @@
+<div class="money">
+  <header><p class="eyebrow">Sarela MoneyCambio</p><h1>Encuentra un mejor tipo de cambio</h1><p>Compara precios publicados y deja una alerta para cuando alcancen tu objetivo.</p></header>
+  <p *ngIf="!caps && !error" role="status">Comprobando disponibilidad…</p>
+  <p class="panel" *ngIf="caps && !caps.enabled">MoneyCambio está en preparación. Vuelve pronto.</p>
+  <p *ngIf="error" role="alert" class="notice">{{error}}</p>
+  <ng-container *ngIf="caps?.enabled">
+    <nav class="tabs" aria-label="Tareas MoneyCambio">
+      <button type="button" [class.selected]="tab==='COMPARE'" [attr.aria-pressed]="tab==='COMPARE'" (click)="tab='COMPARE'">Comparar cambio</button>
+      <button type="button" [class.selected]="tab==='ALERTS'" [attr.aria-pressed]="tab==='ALERTS'" (click)="tab='ALERTS';loadAlerts()">Mis alertas</button>
+    </nav>
+    <section class="panel">
+      <fieldset [disabled]="busy || alertBusy"><legend>¿Qué moneda quieres cambiar?</legend>
+        <div class="fields">
+          <label>Moneda extranjera <input [(ngModel)]="currency" (ngModelChange)="normalize()" maxlength="3" list="money-currencies" aria-label="Moneda extranjera"></label>
+          <label>Moneda de pago o cobro <input [(ngModel)]="counter" (ngModelChange)="normalize()" maxlength="3" list="money-currencies"></label>
+          <datalist id="money-currencies"><option value="USD">Dólar</option><option value="PEN">Sol</option><option value="EUR">Euro</option><option value="GBP">Libra</option><option value="BRL">Real</option><option value="CAD">Dólar canadiense</option><option value="MXN">Peso mexicano</option></datalist>
+        </div>
+        <div class="side"><button type="button" [class.selected]="side==='BUY'" [attr.aria-pressed]="side==='BUY'" (click)="chooseSide('BUY')">Comprar {{currency}}</button><button type="button" [class.selected]="side==='SELL'" [attr.aria-pressed]="side==='SELL'" (click)="chooseSide('SELL')">Vender {{currency}}</button></div>
+        <p class="hint">El tipo de cambio se expresa como {{counter}} por 1 {{currency}}. Usa códigos de moneda de tres letras.</p>
+        <ng-container *ngIf="tab==='COMPARE'">
+          <label>Monto en {{currency}} <input type="number" min="0.01" max="1000000" step="0.01" [(ngModel)]="amount" (ngModelChange)="result=undefined"></label>
+          <button type="button" class="primary" (click)="compare()" [disabled]="!validPair || !validAmount || busy">{{busy?'Consultando…':'Comparar casas de cambio'}}</button>
+        </ng-container>
+        <ng-container *ngIf="tab==='ALERTS'">
+          <p *ngIf="!caps?.alerts">El seguimiento automático todavía no está habilitado.</p>
+          <ng-container *ngIf="caps?.alerts">
+            <div class="fields"><label>Avísame cuando <select [(ngModel)]="condition"><option value="LTE">Sea menor o igual a</option><option value="GTE">Sea mayor o igual a</option></select></label>
+            <label>Precio objetivo ({{counter}}) <input type="number" min="0.000001" max="100000" step="0.000001" [(ngModel)]="target" placeholder="Ej. 3.40"></label></div>
+            <label>¿Dónde te avisamos?<select [(ngModel)]="channel"><option value="APP">En Sarela</option><option value="EMAIL" [disabled]="!caps?.email">Correo de mi cuenta {{caps?.email?'':'(por configurar)'}}</option></select></label>
+            <p class="hint">WhatsApp aún no disponible. Las alertas duran 30 días, se activan una vez y no realizan operaciones de cambio.</p>
+            <button type="button" class="primary" (click)="createAlert()" [disabled]="!validPair || !validTarget || alertBusy">{{alertBusy?'Guardando…':'Crear alerta'}}</button>
+          </ng-container>
+        </ng-container>
+      </fieldset>
+    </section>
+    <ng-container *ngIf="tab==='COMPARE'">
+      <section *ngIf="result as r" class="panel" aria-live="polite">
+        <h2>Cotizaciones publicadas</h2>
+        <p>{{r.quotes.length}} resultados · {{r.sources_checked}} fuentes consultadas.</p>
+        <p class="hint">Precios referenciales observados; no incluyen comisiones ni disponibilidad por monto. Confirma en la fuente. No garantizamos actualización en tiempo real.</p>
+        <p *ngIf="!r.quotes.length">No encontramos una cotización verificable para este par y operación.</p>
+        <div class="quote" *ngFor="let q of r.quotes; let i=index">
+          <div><span class="best" *ngIf="i===0 && r.quotes.length>1">Mejor precio observado</span><h3>{{q.company}}</h3><a [href]="q.url" target="_blank" rel="noopener noreferrer">Abrir fuente oficial ↗</a><small>Consultada: {{q.observed_at | date:'short'}}</small></div>
+          <div class="number"><small>{{side==='BUY'?'Pagas aprox.':'Recibes aprox.'}}</small><strong>{{q.counter_amount | number:'1.2-2'}} {{counter}}</strong><span>{{q.rate | number:'1.2-6'}} {{counter}} / {{currency}}</span></div>
+        </div>
+        <p class="hint" *ngIf="r.unavailable.length">Sin dato interpretable: {{r.unavailable.join(', ')}}.</p>
+      </section>
+      <section class="panel" *ngIf="caps?.discovery"><h2>Buscar más fuentes</h2><p>Investigación web con IA bajo demanda. Los enlaces adicionales no son precios verificados y no se usan para alertas.</p>
+        <button type="button" (click)="discover()" [disabled]="!validPair || busy">Investigar otras casas de cambio</button>
+        <ul *ngIf="sources.length"><li *ngFor="let p of sources"><a [href]="p.url" target="_blank" rel="noopener noreferrer">{{p.title || p.domain}} ↗</a></li></ul>
+      </section>
+    </ng-container>
+    <section *ngIf="tab==='ALERTS' && caps?.alerts" class="panel">
+      <div class="section-title"><h2>Mis alertas</h2><button type="button" (click)="loadAlerts()" [disabled]="loadingAlerts">Actualizar</button></div>
+      <p *ngIf="notice" role="status">{{notice}}</p><p *ngIf="alertError" role="alert" class="notice">{{alertError}}</p>
+      <p *ngIf="loadingAlerts">Cargando alertas…</p>
+      <p *ngIf="!loadingAlerts && !alerts.length">Aún no tienes alertas.</p>
+      <div class="quote" *ngFor="let a of alerts"><div><h3>{{a.side==='BUY'?'Comprar':'Vender'}} {{a.currency}} {{a.condition==='LTE'?'≤':'≥'}} {{a.target | number:'1.2-6'}} {{a.counter}}</h3><span>{{status(a)}} · {{a.channel==='EMAIL'?'Correo':'Sarela'}}</span><small>Vence {{a.expires_at | date:'shortDate'}}</small><p *ngIf="a.observed_rate">{{a.company}}: {{a.observed_rate | number:'1.2-6'}} <a [href]="a.source_url" target="_blank" rel="noopener noreferrer">Ver fuente</a></p></div><button type="button" *ngIf="a.state==='ACTIVE'" (click)="cancel(a.id)" [disabled]="alertBusy">Cancelar</button></div>
+    </section>
+  </ng-container>
+</div>

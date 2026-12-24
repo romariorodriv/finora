@@ -33,7 +33,7 @@ const checks = [
   ['component styles in initial HTML', /<style\b[^>]*>[\s\S]*?<\/style>/i.test(index)]
 ];
 for (const [name, ok] of checks) if (!ok) failures.push(name);
-for (const file of ['index.html', 'sarela-credit.html', 'mis-finanzas.html','suscripciones.html','calculadoras.html','aprende.html','como-funciona.html','seguridad.html','guia-control-de-gastos.html']) {
+for (const file of ['index.html', 'sarela-credit.html', 'sarela-moneycambio.html', 'mis-finanzas.html','suscripciones.html','calculadoras.html','aprende.html','como-funciona.html','seguridad.html','guia-control-de-gastos.html']) {
   const html = readFileSync(resolve(build,file), 'utf8');
   if (!/<h1\b/i.test(html)) failures.push('H1 missing in '+file);
   if (!/rel="canonical"/i.test(html)) failures.push('Canonical missing in '+file);
@@ -47,3 +47,4 @@ if (failures.length) {
   process.exit(1);
 }
 console.log('PASS: initial home HTML includes all public sections and links without JS; all static pages remain indexable; private views excluded.');
+

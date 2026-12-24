@@ -12,6 +12,7 @@ from .database import Database
 from .security import Google
 from .privacy import PrivacyError, router as privacy_router
 from .credit import router as credit_router
+from .money import router as money_router
 from fastapi.exceptions import RequestValidationError
 
 
@@ -129,4 +130,6 @@ def create_app(settings=None, db=None, accounts=None, privacy=None):
 
     app.include_router(privacy_router(db,settings,current,origin,clear_cookie,privacy))
     app.include_router(credit_router(settings, current, origin, db))
+    app.include_router(money_router(db, current, origin))
     return app
+
