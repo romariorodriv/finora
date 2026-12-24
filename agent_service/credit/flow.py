@@ -13,6 +13,7 @@ from .browser import ReadSession, display_url, public_host
 from .decision import FORM_ACTIONS, compact_observation, decide, decision_rejection
 from .requirements import PROFILE_KINDS, build_requirements
 from .search import search
+from ..observability import emit, domain, identifier, number
 
 
 MAX_PAGES = 3
@@ -161,6 +162,9 @@ def explore(browser, start_url, amount, term_months, available=(), *,
                 "http_status": page.get("http_status"), "elapsed_ms": page.get("elapsed_ms"),
                 "blocked": page.get("blocked", {})}
         steps.append(step)
+        emit("credit.page.read", domain=domain(url), final_domain=domain(final_url),
+             status=identifier(page.get("status")), http_status=number(page.get("http_status")),
+             elapsed_ms=number(page.get("elapsed_ms")))
         if page["status"] != "PAGE_READ":
             stop = page["status"]
             break
@@ -180,6 +184,7 @@ def explore(browser, start_url, amount, term_months, available=(), *,
         step["model"] = judged
         if "decision" not in judged:
             stop = judged["error"]
+            emit("credit.decision", domain=domain(final_url), status=identifier(stop))
             break
         decision = judged["decision"]
         # Check again at the navigation boundary before using any model choice.
@@ -187,8 +192,10 @@ def explore(browser, start_url, amount, term_months, available=(), *,
         if rejected:
             step["model"] = {k: v for k, v in judged.items() if k != "decision"} | rejected
             stop = rejected["error"]
+            emit("credit.decision", domain=domain(final_url), status=identifier(stop))
             break
         action = decision["action"]
+        emit("credit.decision", domain=domain(final_url), status=identifier(action))
         if action == "FOLLOW_LINK":
             link = next(link for link in links if link["id"] == decision["link_id"])
             step["selected_link"] = {"text": link["text"], "url": display_url(link["url"])}
@@ -559,4 +566,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 

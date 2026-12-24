@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from playwright.sync_api import Error, sync_playwright
 
 from . import metrics
+from ..observability import traced, trace_id, correlate, emit, identifier, domain, number
 from ..credit.flow import discover_and_explore, rank_candidates, run_demo_flow, run_public_fill_test
 from ..credit.search import search
 from ..credit.memory import RouteMemory, fresh_discovery
@@ -87,6 +88,7 @@ def router(settings, current, origin, db=None):
             raise HTTPException(429, "CREDIT_BUSY")
 
     @api.post("/search", dependencies=[Depends(origin)])
+    @traced("credit", "search")
     def discover(body: SearchObjective, profile=Depends(current)):
         nonlocal last_search
         if not enabled:
@@ -100,6 +102,7 @@ def router(settings, current, origin, db=None):
             pending.pop(profile["userId"], None)
             try:
                 found = memory.discovery() if memory and not body.fresh else None
+                emit("credit.memory.lookup", hit=found is not None, configured=memory is not None, fresh=body.fresh)
                 if found is None:
                     found = fresh_discovery(memory, body.amount, body.term_months, search)
             except (RuntimeError, ValueError):
@@ -112,7 +115,7 @@ def router(settings, current, origin, db=None):
                 # no arbitrary URL input and no personal values.
                 owner = profile["userId"]
                 ticket = uuid4().hex
-                pending[owner] = (ticket, monotonic() + 300, body, found)
+                pending[owner] = (ticket, monotonic() + 300, body, found, trace_id())
                 while len(pending) > 32:
                     pending.popitem(last=False)
             status = found["status"]
@@ -128,6 +131,7 @@ def router(settings, current, origin, db=None):
             lock.release()
 
     @api.post("/inspect", dependencies=[Depends(origin)])
+    @traced("credit", "inspect")
     def inspect(body: Inspection, profile=Depends(current)):
         if not research_enabled:
             raise HTTPException(403, "CREDIT_RESEARCH_DISABLED")
@@ -142,7 +146,8 @@ def router(settings, current, origin, db=None):
             if not entry or entry[0] != body.search_id or entry[1] <= monotonic():
                 raise HTTPException(409, "CREDIT_SEARCH_EXPIRED")
             del pending[owner]
-            _, _, objective, found = entry
+            _, _, objective, found, previous_trace = entry
+            correlate(previous_trace)
             def fill_candidate(browser, url, amount, term, max_pages):
                 return run_public_fill_test(browser, url, amount, term, lambda *_: True,
                                             max_pages=max_pages)
@@ -154,6 +159,13 @@ def router(settings, current, origin, db=None):
                     search_fn=lambda *_: found,
                     candidate_runner=fill_candidate if body.fill_test else None)
             result = with_browser(run, public=True) if public else with_browser(run)
+            for attempt in result["attempts"]:
+                emit("credit.candidate.completed", domain=domain(attempt.get("url")),
+                     status=identifier(attempt.get("status")), pages_attempted=number(attempt.get("pages_attempted")),
+                     api_requests=number(attempt.get("api_requests")), total_tokens=number(attempt.get("total_tokens")))
+            emit("credit.inspection.result", status=identifier(result.get("status")),
+                 stop_reason=identifier(result.get("stop_reason")),
+                 selected_domain=domain(result.get("selected_url")))
             if memory and not body.fill_test and result["attempts"]:
                 memory.remember(result["attempts"])
             research = result.get("research") or {}
@@ -171,6 +183,7 @@ def router(settings, current, origin, db=None):
             lock.release()
 
     @api.post("/demo", dependencies=[Depends(origin)])
+    @traced("credit", "demo")
     def demo(body: Demo, profile=Depends(current)):
         if not local:
             raise HTTPException(403, "LOCAL_RESEARCH_DISABLED")
@@ -191,4 +204,5 @@ def router(settings, current, origin, db=None):
             lock.release()
 
     return api
+
 

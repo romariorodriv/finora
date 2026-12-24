@@ -1,6 +1,9 @@
 """Interpret a compact page observation with OpenAI and validate the decision."""
 import json
 import os
+from time import monotonic
+
+from ..observability import record_provider
 
 import httpx
 
@@ -193,6 +196,8 @@ def decide(observation):
         payload["reasoning"] = {"effort": "low"}
     metrics = {"api_requests": 1, "model": model,
                "input_tokens": None, "output_tokens": None, "total_tokens": None}
+    started = monotonic()
+    recorded = False
     try:
         response = httpx.post("https://api.openai.com/v1/responses",
                               headers={"Authorization": f"Bearer {key}"}, json=payload,
@@ -201,6 +206,8 @@ def decide(observation):
         data = response.json()
         if not isinstance(data, dict):
             raise ValueError
+        record_provider("decision", model, started, data, http_status=200)
+        recorded = True
         usage = data.get("usage") or {}
         metrics.update({k: usage.get(k) for k in ("input_tokens", "output_tokens", "total_tokens")})
         metrics["model"] = data.get("model", model)
@@ -217,9 +224,16 @@ def decide(observation):
         decision["reason"] = decision["reason"][:240]
         return {**metrics, "decision": decision}
     except httpx.HTTPStatusError as error:
+        if not recorded:
+            record_provider("decision", model, started, http_status=error.response.status_code, error="HTTP_ERROR")
         return {**metrics, "error": f"OPENAI_HTTP_{error.response.status_code}"}
     except httpx.RequestError:
+        if not recorded:
+            record_provider("decision", model, started, error="REQUEST_FAILED")
         return {**metrics, "error": "MODEL_REQUEST_FAILED"}
     except (ValueError, TypeError, KeyError):
+        if not recorded:
+            record_provider("decision", model, started, error="INVALID_RESPONSE")
         return {**metrics, "error": "INVALID_MODEL_RESPONSE"}
+
 
