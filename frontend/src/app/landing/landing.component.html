@@ -1,33 +1,52 @@
 <a class="skip" href="#inicio">Saltar al contenido</a>
 <header class="wrap">
   <a class="wordmark" href="#inicio"><i aria-hidden="true"></i>sarela</a>
-  <nav aria-label="Principal"><a href="#como-funciona">Cómo funciona</a><a href="/observatorio-credito.html">Observatorio</a><a href="/aprende.html">Aprende</a></nav>
+  <nav aria-label="Principal"><a href="#productos">Agentes</a><a href="#como-funciona">Cómo funciona</a><a href="/observatorio-credito.html">Observatorio</a><a href="/aprende.html">Aprende</a></nav>
   <button type="button" class="nav-google" (click)="login()">Iniciar sesión <app-icon name="arrow" [size]="16"/></button>
 </header>
 <main id="inicio">
   <section class="wrap hero">
     <div>
-      <small>Sarela Credit · Perú</small>
-      <h1 id="hero-title">Investiga alternativas de préstamos en Perú con <em>inteligencia artificial.</em></h1>
-      <p>Sarela busca páginas de entidades financieras y reúne las fuentes en un solo lugar para que revises sus condiciones.</p>
-      <form (ngSubmit)="start()" class="hero-actions">
-        <div class="fields">
-          <label>Monto en soles<input type="number" id="goal-amount" [ngModelOptions]="{standalone:true}" placeholder="Ej. 3000" min="1" max="100000000" step="1" [(ngModel)]="amount"></label>
-          <label>Plazo en meses<input type="number" id="goal-term" [ngModelOptions]="{standalone:true}" placeholder="Ej. 12" min="1" max="360" step="1" [(ngModel)]="term"></label>
-        </div>
-        @if (invalid) { <p role="alert">Usa montos enteros de 1 a 100 000 000 soles y plazos de 1 a 360 meses.</p> }
-        <button class="primary" type="submit">Buscar alternativas de crédito <app-icon name="arrow" [size]="18"/></button>
-        <a href="#como-funciona">Ver cómo funciona</a>
-      </form>
-      <p class="hint">Puedes completar estos datos después de ingresar con Google.</p>
+      <small>Plataforma Sarela</small>
+      <h1 id="hero-title">Agentes de inteligencia artificial <em>para investigar y decidir.</em></h1>
+      <p>En Sarela defines qué necesitas investigar. Un agente especializado reúne fuentes públicas para que puedas revisar la información y tomar tu propia decisión.</p>
+      <div class="hero-links">
+        <a class="jump" [href]="featured.href">Explorar {{ featured.name }} →</a>
+        <a [href]="'#' + featured.id">Iniciar búsqueda</a>
+      </div>
     </div>
     <figure><img src="images/sarela-hero.webp" fetchpriority="auto" alt="" width="800" height="800">
       <figcaption><app-icon name="shield" [size]="22"/> Tú eliges qué fuentes consultar</figcaption>
     </figure>
   </section>
-  <section id="productos" class="band">
+  <section id="productos" class="wrap block" aria-label="Agentes disponibles">
+    @for (agent of agents; track agent.id) {
+      <article class="duo" [id]="agent.id">
+        <div>
+          <small>Agente disponible · {{ agent.category }}</small>
+          <h2>{{ agent.name }}</h2>
+          <p>{{ agent.description }}</p>
+          <a [href]="agent.href">Cómo funciona {{ agent.name }} →</a>
+        </div>
+        @if (agent.id === 'credit') {
+          <div class="limits">
+            <form (ngSubmit)="start()" class="hero-actions">
+              <div class="fields">
+                <label>Monto en soles<input type="number" id="goal-amount" [ngModelOptions]="{standalone:true}" placeholder="Ej. 3000" min="1" max="100000000" step="1" [(ngModel)]="amount"></label>
+                <label>Plazo en meses<input type="number" id="goal-term" [ngModelOptions]="{standalone:true}" placeholder="Ej. 12" min="1" max="360" step="1" [(ngModel)]="term"></label>
+              </div>
+              @if (invalid) { <p role="alert">Usa montos enteros de 1 a 100 000 000 soles y plazos de 1 a 360 meses.</p> }
+              <button class="primary" type="submit">Buscar alternativas de crédito <app-icon name="arrow" [size]="18"/></button>
+            </form>
+            <p class="hint">Puedes completar estos datos después de ingresar con Google.</p>
+          </div>
+        }
+      </article>
+    }
+  </section>
+  <section id="ejemplo-credit" class="band">
     <div class="wrap duo">
-      <div><small>Ejemplo editorial</small><h2>¿Qué puedes comprobar con una fuente?</h2>
+      <div><small>Sarela Credit · Ejemplo editorial</small><h2>¿Qué puedes comprobar con una fuente?</h2>
       <p>Imagina que buscas S/ 3 000 a 12 meses. Revisamos una ficha pública para mostrarte qué se puede concluir. Es un ejemplo ilustrativo, independiente de las búsquedas privadas.</p>
       <a href="/observatorio-credito.html">Consultar el Observatorio de Crédito →</a></div>
       <article class="sample">
@@ -47,16 +66,17 @@
       <div><b>01</b><h3>Define tu búsqueda</h3><p>Ingresa con Google y confirma cuánto necesitas y en cuántos meses piensas pagarlo.</p></div>
       <div><b>02</b><h3>Encuentra páginas</h3><p>El agente busca referencias públicas o recupera canales revisados antes. Puedes pedir una búsqueda nueva cuando se ofrezca esa opción.</p></div>
       <div><b>03</b><h3>Revisa las condiciones</h3><p>Abre las fuentes. Si la inspección está disponible, puedes autorizar al agente a identificar formularios y sus campos.</p></div>
-    </div><a href="/como-funciona.html">Conocer el proceso completo →</a>
+    </div><a href="/como-funciona.html">Conocer el proceso de Sarela Credit →</a>
   </section>
   <section class="wrap duo block" id="proposito">
-    <div><small>Qué investiga el agente</small><h2>Una página es el punto de partida</h2>
+    <div><small>Qué investiga Sarela Credit</small><h2>Una página es el punto de partida</h2>
     <p>Busca fichas de préstamos personales, simuladores y canales de consulta en Perú. Revisa tú mismo el producto, monto, plazo, TCEA y requisitos en cada fuente.</p>
     <a href="/sarela-credit.html">Explorar Sarela Credit →</a></div>
     <div class="limits"><h3>Metodología y límites</h3><p class="flow-note">Sarela es una plataforma de agentes de IA. No concede préstamos ni evalúa tu elegibilidad. Una cita puede estar incompleta o desactualizada. No enviamos solicitudes por ti.</p>
     <a href="/metodologia.html">Cómo seleccionamos las fuentes →</a></div>
   </section>
-  <section class="wrap block faq"><small>Preguntas frecuentes</small><h2>Antes de buscar</h2>
+  <section class="wrap block faq"><small>Preguntas frecuentes</small><h2>Sobre Sarela y Sarela Credit</h2>
+    <details><summary>¿Qué es Sarela?</summary><p>Sarela es una plataforma de agentes de inteligencia artificial. El agente disponible es Sarela Credit, que ayuda a investigar préstamos personales en Perú.</p></details>
     <details><summary>¿Necesito dar mi DNI?</summary><p>Para buscar solo necesitas una cuenta, el monto y el plazo. No escribas tu DNI en los comentarios.</p></details>
     <details><summary>¿El resultado es una oferta?</summary><p>Recibes enlaces para investigar. Solo la entidad puede confirmar una oferta y sus condiciones.</p></details>
     <details><summary>¿Puedo explorar sin registrarme?</summary><p>Sí. El ejemplo, las guías y el Observatorio son públicos. Para iniciar una investigación propia debes ingresar con Google.</p></details>
@@ -65,9 +85,9 @@
     <div class="resources"><a href="/comparar-prestamos.html">Comparar préstamos en Perú ↗</a><a href="/tea-tcea.html">Diferencia entre TEA y TCEA ↗</a><a href="/calcular-cuota.html">Calcular una cuota ↗</a><a href="/guia-salir-de-deudas-peru.html">Organizar tus deudas ↗</a><a href="/guia-donde-se-va-mi-dinero.html">Identificar tus gastos ↗</a><a href="/aprende.html">Todas las guías ↗</a></div>
   </section>
   <section class="band final-cta"><div class="wrap"><h2>Empieza con tu monto y plazo</h2>
-    <a class="jump" href="#inicio">Definir monto y plazo ↑</a>
+    <a class="jump" href="#credit">Definir monto y plazo ↑</a>
     <p class="pilot-price-note">Acceso piloto. El precio se anunciará antes de cualquier cobro.</p></div></section>
 </main>
-<footer class="wrap"><strong>Sarela · Tu dinero, más claro</strong>
+<footer class="wrap"><strong>Sarela · Agentes de inteligencia artificial</strong>
   <nav aria-label="Más información"><a href="/acerca-de-sarela.html">Sobre Sarela</a><a href="/seguridad.html">Seguridad</a><a href="/privacidad.html">Privacidad</a><a href="/terminos.html">Términos</a><a href="/eliminar-datos.html">Eliminar mis datos</a></nav>
 </footer>

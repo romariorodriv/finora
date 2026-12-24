@@ -107,6 +107,11 @@ def run(browser):
     assert page.evaluate("Array.from(new FormData(document.querySelector('.hero-actions'))).length") == 0
     page.keyboard.press("Tab")
     expect(page.locator(".skip")).to_be_focused()
+    page.locator(".hero .jump").click()
+    expect(page).to_have_url(HOME + "sarela-credit.html")
+    page.goto(HOME)
+    page.locator('.hero a[href="#credit"]').click()
+    expect(page.locator("#goal-amount")).to_be_in_viewport()
     page.locator(".sample").scroll_into_view_if_needed()
     page.wait_for_timeout(250)
     page.locator('#goal-amount').fill("3210")

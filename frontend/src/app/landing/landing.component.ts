@@ -12,6 +12,17 @@ import { saveGoal, takeGoal } from '../core/services/credit-context';
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class LandingComponent {
+  readonly agents = [
+    {
+      id: 'credit',
+      name: 'Sarela Credit',
+      category: 'Créditos en Perú',
+      href: '/sarela-credit.html',
+      description: 'Investiga préstamos personales en Perú por monto y plazo. Sarela Credit reúne páginas de entidades financieras para que compares requisitos, costos y condiciones en la fuente original.',
+    },
+  ];
+  readonly featured = this.agents[0];
+
   @Output() accessRequested = new EventEmitter<'login' | 'register'>();
   amount: number | null = null;
   term: number | null = null;

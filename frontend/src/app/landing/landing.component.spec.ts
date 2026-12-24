@@ -37,7 +37,11 @@ describe('Public Sarela landing and access flow', () => {
   });
   it('shows the landing before access and does not request private data',()=>{
     expect(root().querySelector('app-landing')).not.toBeNull();expect(root().querySelector('.auth')).toBeNull();
-    expect(root().querySelector('h1')?.textContent).toContain('Investiga alternativas de préstamos');
+    expect(root().querySelector('h1')?.textContent).toContain('Agentes de inteligencia artificial');
+    expect(root().querySelectorAll('#productos article').length).toBe(1);
+    expect(root().querySelector('#productos h2')?.textContent).toBe('Sarela Credit');
+    expect(root().querySelector('.hero .jump')?.getAttribute('href')).toBe('/sarela-credit.html');
+    expect(root().querySelector('#credit #goal-amount')).not.toBeNull();
     expect(services.api.dashboard).not.toHaveBeenCalled();
     expect(root().querySelector('app-landing')?.textContent).not.toContain('S/ 3,240');
   });
@@ -128,7 +132,7 @@ describe('Public Sarela landing and access flow', () => {
     expect(root().querySelector('.sample')?.textContent).toContain('Sin cotización');
     expect(root().querySelectorAll('#como-funciona h3').length).toBe(3);
     expect(root().querySelector('figure img')?.getAttribute('loading')).not.toBe('lazy');
-    expect(root().querySelectorAll('details').length).toBe(3);
+    expect(root().querySelectorAll('details').length).toBe(4);
   });
   it('requires an intentional Google action and never asks for Gmail',()=>{
     click('.hero-actions .primary');
