@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const slugs = [
   'comparar-prestamos','calcular-cuota','tea-tcea','antes-de-solicitar','fraudes-prestamos','metodologia','observatorio-credito',
-  'sarela-credit','mis-finanzas','suscripciones','calculadoras','aprende',
+  'sarela-credit','sarela-moneycambio','mis-finanzas','suscripciones','calculadoras','aprende',
   'como-funciona','seguridad','guia-control-de-gastos',
   'calculadora-gastos-hormiga','calculadora-presupuesto',
   'calculadora-suscripciones',
@@ -74,3 +74,4 @@ for (const slug of slugs) {
 if(!readFileSync(resolve(root,'src/index.html'),'utf8').includes('application/ld+json'))problems.push('Organization structured data missing');
 if(problems.length){console.error(problems.join('\n'));process.exit(1);}
 console.log('SEO static pages, canonical URLs, sitemap and deploy manifest: PASS');
+

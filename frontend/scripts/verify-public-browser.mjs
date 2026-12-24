@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 const root=resolve(fileURLToPath(new URL('../dist/frontend/browser/',import.meta.url)));
 const paths=[
   {path:'/sarela-credit.html',expect:''},
+  {path:'/sarela-moneycambio.html',expect:''},
   {path:'/calculadora-presupuesto.html',expect:'600.00'},
   {path:'/calculadora-gastos-hormiga.html',expect:'260.00'},
   {path:'/calculadora-suscripciones.html',expect:'74.00'},
@@ -87,3 +88,4 @@ try{
   await new Promise(resolveClose=>server.close(resolveClose));
   if(profile)await rm(profile,{recursive:true,force:true});
 }
+

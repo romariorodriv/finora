@@ -1,3 +1,4 @@
+import { MoneyAgentComponent } from './agents/money-agent.component';
 import { takeGoal } from './core/services/credit-context';
 import { CreditMetricsComponent } from './admin/credit-metrics.component';
 import { Meta } from '@angular/platform-browser';
@@ -32,12 +33,12 @@ import {
 
 @Component({
   selector: 'app-workspace',
-  imports: [ CommonModule, FormsModule, IconComponent, FocusTrapDirective, RouterOutlet, CreditAgentComponent, CreditMetricsComponent],
+  imports: [ CommonModule, FormsModule, IconComponent, FocusTrapDirective, RouterOutlet, CreditAgentComponent, CreditMetricsComponent, MoneyAgentComponent],
   templateUrl: './workspace.component.html',
   styleUrls: ['./dashboard/dashboard.styles.css', './app.component.css', './agents/agent-workspace.styles.css', './dashboard/dashboard-theme.css', './agents/product-shell.css']
 })
 export class WorkspaceComponent implements OnInit, OnDestroy {
-  view: 'dashboard' | 'movements' | 'import' | 'feedback' | 'admin' | 'credit' | 'activity' | 'privacy' | 'metrics' = 'dashboard';
+  view: 'dashboard' | 'movements' | 'import' | 'feedback' | 'admin' | 'credit' | 'money' | 'activity' | 'privacy' | 'metrics' = 'dashboard';
   dashboardLoading = false;
   dashboardError = '';
   transactionsLoading = false;
@@ -661,3 +662,4 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   }
 
 }
+

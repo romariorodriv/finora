@@ -38,7 +38,7 @@ describe('Public Sarela landing and access flow', () => {
   it('shows the landing before access and does not request private data',()=>{
     expect(root().querySelector('app-landing')).not.toBeNull();expect(root().querySelector('.auth')).toBeNull();
     expect(root().querySelector('h1')?.textContent).toContain('Agentes de inteligencia artificial');
-    expect(root().querySelectorAll('#productos article').length).toBe(1);
+    expect(root().querySelectorAll('#productos article').length).toBe(2);
     expect(root().querySelector('#productos h2')?.textContent).toBe('Sarela Credit');
     expect(root().querySelector('.hero .jump')?.getAttribute('href')).toBe('/sarela-credit.html');
     expect(root().querySelector('#credit #goal-amount')).not.toBeNull();
@@ -174,3 +174,4 @@ describe('Public Sarela landing and access flow', () => {
     } finally {frame.remove();}
   });
 });
+

@@ -23,7 +23,7 @@
     @for (agent of agents; track agent.id) {
       <article class="duo" [id]="agent.id">
         <div>
-          <small>Agente disponible · {{ agent.category }}</small>
+          <small>{{ agent.id === 'credit' ? 'Agente disponible' : 'Nuevo agente' }} · {{ agent.category }}</small>
           <h2>{{ agent.name }}</h2>
           <p>{{ agent.description }}</p>
           <a [href]="agent.href">Cómo funciona {{ agent.name }} →</a>
@@ -40,6 +40,8 @@
             </form>
             <p class="hint">Puedes completar estos datos después de ingresar con Google.</p>
           </div>
+        } @else {
+          <div class="limits"><h3>Compara y recibe alertas</h3><p>Elige tu moneda y operación, revisa las cotizaciones disponibles y fija un precio objetivo. Acceso piloto según disponibilidad.</p><button class="primary" type="button" (click)="moneyLogin()">Ingresar a MoneyCambio <app-icon name="arrow" [size]="18"/></button></div>
         }
       </article>
     }
@@ -63,7 +65,7 @@
   <section class="wrap block" id="como-funciona">
     <small>Cómo funciona</small><h2>De tu objetivo a las fuentes</h2>
     <div class="three">
-      <div><b>01</b><h3>Define tu búsqueda</h3><p>Ingresa con Google y confirma cuánto necesitas y en cuántos meses piensas pagarlo.</p></div>
+      <div><b>01</b><h3>Define tu búsqueda</h3><p>Ingresa con Google y elige el agente, monto, plazo o moneda según lo que necesites.</p></div>
       <div><b>02</b><h3>Encuentra páginas</h3><p>El agente busca referencias públicas o recupera canales revisados antes. Puedes pedir una búsqueda nueva cuando se ofrezca esa opción.</p></div>
       <div><b>03</b><h3>Revisa las condiciones</h3><p>Abre las fuentes. Si la inspección está disponible, puedes autorizar al agente a identificar formularios y sus campos.</p></div>
     </div><a href="/como-funciona.html">Conocer el proceso de Sarela Credit →</a>
@@ -75,8 +77,8 @@
     <div class="limits"><h3>Metodología y límites</h3><p class="flow-note">Sarela es una plataforma de agentes de IA. No concede préstamos ni evalúa tu elegibilidad. Una cita puede estar incompleta o desactualizada. No enviamos solicitudes por ti.</p>
     <a href="/metodologia.html">Cómo seleccionamos las fuentes →</a></div>
   </section>
-  <section class="wrap block faq"><small>Preguntas frecuentes</small><h2>Sobre Sarela y Sarela Credit</h2>
-    <details><summary>¿Qué es Sarela?</summary><p>Sarela es una plataforma de agentes de inteligencia artificial. El agente disponible es Sarela Credit, que ayuda a investigar préstamos personales en Perú.</p></details>
+  <section class="wrap block faq"><small>Preguntas frecuentes</small><h2>Sobre los agentes de Sarela</h2>
+    <details><summary>¿Qué es Sarela?</summary><p>Sarela es una plataforma de agentes de inteligencia artificial. Sarela Credit ayuda a investigar préstamos personales en Perú y Sarela MoneyCambio compara cotizaciones publicadas y permite configurar alertas según disponibilidad.</p></details>
     <details><summary>¿Necesito dar mi DNI?</summary><p>Para buscar solo necesitas una cuenta, el monto y el plazo. No escribas tu DNI en los comentarios.</p></details>
     <details><summary>¿El resultado es una oferta?</summary><p>Recibes enlaces para investigar. Solo la entidad puede confirmar una oferta y sus condiciones.</p></details>
     <details><summary>¿Puedo explorar sin registrarme?</summary><p>Sí. El ejemplo, las guías y el Observatorio son públicos. Para iniciar una investigación propia debes ingresar con Google.</p></details>
@@ -91,3 +93,4 @@
 <footer class="wrap"><strong>Sarela · Agentes de inteligencia artificial</strong>
   <nav aria-label="Más información"><a href="/acerca-de-sarela.html">Sobre Sarela</a><a href="/seguridad.html">Seguridad</a><a href="/privacidad.html">Privacidad</a><a href="/terminos.html">Términos</a><a href="/eliminar-datos.html">Eliminar mis datos</a></nav>
 </footer>
+

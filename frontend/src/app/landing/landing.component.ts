@@ -20,6 +20,13 @@ export class LandingComponent {
       href: '/sarela-credit.html',
       description: 'Investiga préstamos personales en Perú por monto y plazo. Sarela Credit reúne páginas de entidades financieras para que compares requisitos, costos y condiciones en la fuente original.',
     },
+    {
+      id: 'moneycambio',
+      name: 'Sarela MoneyCambio',
+      category: 'Cambio de moneda · beta',
+      href: '/sarela-moneycambio.html',
+      description: 'Compara precios publicados de casas de cambio y configura alertas cuando una cotización observada alcance tu objetivo. Consulta las fuentes antes de cambiar dinero.',
+    },
   ];
   readonly featured = this.agents[0];
 
@@ -41,6 +48,10 @@ export class LandingComponent {
     this.observer.observe(this.host.nativeElement.querySelector('.sample')!);
   }
   ngOnDestroy() { this.observer?.disconnect(); }
+  moneyLogin() {
+    takeGoal();
+    this.accessRequested.emit('login');
+  }
   login() {
     takeGoal();
     if (this.amount !== null || this.term !== null) saveGoal(this.amount, this.term);
@@ -54,3 +65,4 @@ export class LandingComponent {
     }
   }
 }
+

@@ -33,6 +33,8 @@ jobs:
         run: npm ci
       - name: Build production frontend
         run: npm run build
+      - name: MoneyCambio component tests
+        run: npm test -- --watch=false --browsers=ChromeHeadless --include=src/app/agents/money-agent.component.spec.ts
       - name: Verify initial anonymous HTML prerender
         run: npm run qa:prerender
       - name: SEO links, sitemap and static pages
@@ -71,3 +73,4 @@ jobs:
       - name: Report pre-existing main test failures (informational)
         run: npm test -- --watch=false --browsers=ChromeHeadless
         continue-on-error: true
+
