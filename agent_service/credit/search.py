@@ -8,6 +8,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
+from ..observability import record_provider
+
 
 DEFAULT_MODEL = "gpt-6-luna"
 
@@ -100,10 +102,13 @@ def search(amount: int, term_months: int, *, avoid_urls=()):
         if not isinstance(data, dict):
             raise ValueError("Invalid JSON response")
     except httpx.HTTPStatusError as error:
+        record_provider("search", model, started, http_status=error.response.status_code, error="HTTP_ERROR")
         raise RuntimeError(f"OpenAI HTTP {error.response.status_code}") from None
     except (httpx.RequestError, ValueError):
+        record_provider("search", model, started, error="REQUEST_OR_RESPONSE_ERROR")
         raise RuntimeError("No se recibió una respuesta válida de OpenAI") from None
 
+    record_provider("search", model, started, data, http_status=200)
     calls = [item for item in data.get("output", [])
              if item.get("type") == "web_search_call"]
     pages = cited_pages(data) if any(call.get("status") == "completed" for call in calls) else []
@@ -146,4 +151,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
