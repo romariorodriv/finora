@@ -1,116 +1,92 @@
-import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { of, Subject } from 'rxjs';
+import { ApiService } from '../core/services/api.service';
 import { CreditAgentComponent } from './credit-agent.component';
-import { CreditHistoryComponent } from './credit-history.component';
-import { environment } from '../../environments/environment';
 
-const base=environment.apiBaseUrl+'/agents';
-describe('Credit without conversation',()=>{
-  let fixture:ComponentFixture<CreditAgentComponent>;
-  let http:HttpTestingController;
-  beforeEach(()=>{
-    TestBed.configureTestingModule({imports:[CreditAgentComponent,CreditHistoryComponent],providers:[provideHttpClient(),provideHttpClientTesting()]});
-    http=TestBed.inject(HttpTestingController);
-    fixture=TestBed.createComponent(CreditAgentComponent);
-    for(const path of ['/credit/pilot/history','/credit/followup','/credit/followup/channels'])http.expectOne(base+path).flush([]);
+describe('Credit MVP', () => {
+  let api: jasmine.SpyObj<ApiService>;
+  beforeEach(() => {
+    api = jasmine.createSpyObj('ApiService', ['searchCredit', 'inspectCredit', 'demoCredit', 'rateCredit']);
+    TestBed.configureTestingModule({providers: [{provide: ApiService, useValue: api}]});
+  });
+
+  it('hides voting until completion and sends one optional rating without the goal', () => {
+    const search = new Subject<import('../core/models/api.models').CreditSearchResult>();
+    api.searchCredit.and.returnValue(search);
+    api.rateCredit.and.returnValue(of(undefined));
+    const fixture = TestBed.createComponent(CreditAgentComponent);
+    const component = fixture.componentInstance;
+    component.goal = {amount: 3000, term: 12};
+    component.search();
     fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.rating')).toBeNull();
+    search.next({research_id:'test',search_id:null,candidates:[],status:'NO_CITATIONS',
+      api_requests:1,total_tokens:null,submitted:false});
+    search.complete();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.rating')).not.toBeNull();
+    component.helpful = false;
+    component.sendRating();
+    component.sendRating();
+    expect(api.rateCredit).toHaveBeenCalledOnceWith('test',false,null,'');
+    expect(component.rated).toBeTrue();
   });
-  afterEach(()=>{fixture.destroy();http.verify();});
-  it('shows a structured form and rejects missing or invalid objectives',()=>{
-    const root=fixture.nativeElement as HTMLElement;
-    expect(root.querySelector('#credit-amount')).not.toBeNull();
-    expect(root.querySelector('#credit-term')).not.toBeNull();
-    expect(root.querySelector('#credit-message')).toBeNull();
-    fixture.componentInstance.amount=7500;
-    fixture.componentInstance.term=0;
-    fixture.componentInstance.start();
-    http.expectNone(base+'/credit/jobs');
+
+  it('requires an objective and renders cited links without promising approval', () => {
+    api.searchCredit.and.returnValue(of({status:'CANDIDATES_FOUND',candidates:[
+      {domain:'example.invalid',title:'Crédito de ejemplo',url:'https://example.invalid/'}
+    ], search_id:'ticket', api_requests:1,total_tokens:2000,submitted:false}));
+    const fixture = TestBed.createComponent(CreditAgentComponent);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    component.search();
+    expect(api.searchCredit).not.toHaveBeenCalled();
+    component.amount = 3000; component.term = 12;
+    component.search();
+    fixture.detectChanges();
+    expect(api.searchCredit).toHaveBeenCalledOnceWith({amount:3000,term_months:12});
+    expect(fixture.nativeElement.textContent).toContain('Ninguna entidad ha evaluado');
+    expect(fixture.nativeElement.querySelector('a').href).toBe('https://example.invalid/');
+    component.inspect();
+    expect(api.inspectCredit).not.toHaveBeenCalled();
+    api.inspectCredit.and.returnValue(of({status:'HTTP_FORBIDDEN',source:null,requirements:null,
+      attempts:[],pages_attempted:1,api_requests:1,total_tokens:2000,submitted:false}));
+    component.reviewed = true;
+    component.inspect();
+    component.inspect();
+    expect(api.inspectCredit).toHaveBeenCalledOnceWith('ticket', false);
   });
-  it('creates exactly one direct job and polls until completion',fakeAsync(()=>{
-    const credit=fixture.componentInstance;
-    credit.amount=7500;credit.term=18;credit.purpose='housing';
-    credit.start();credit.start();
-    const request=http.expectOne(base+'/credit/jobs');
-    expect(request.request.method).toBe('POST');
-    expect(request.request.body).toEqual({amount:7500,term_months:18,purpose:'housing',research_only:true});
-    expect(request.request.headers.has('Idempotency-Key')).toBeTrue();
-    request.flush({id:'job',state:'QUEUED'});tick(0);
-    http.expectOne(base+'/credit/jobs/job').flush({id:'job',state:'INVESTIGATING'});
-    tick(2000);
-    http.expectOne(base+'/credit/jobs/job').flush({id:'job',state:'COMPLETED',result:{results:[],requested_amount:7500,requested_term_months:18,offers_verified:0,message:''}});
-    expect(credit.busy).toBeFalse();
-    expect(credit.job?.state).toBe('COMPLETED');
-    tick(4000);http.expectNone(base+'/credit/jobs/job');
-  }));
-  it('reopens historic work without creating a new job and rejects mismatched results',fakeAsync(()=>{
-    const credit=fixture.componentInstance;
-    credit.openTask({id:'historic',objective:{amount:7500,term_months:18},status:'COMPLETED',createdAt:'2026-12-15',cancellable:false});
-    tick(0);
-    const request=http.expectOne(base+'/credit/jobs/historic');
-    expect(request.request.method).toBe('GET');
-    request.flush({id:'historic',state:'COMPLETED',result:{requested_amount:9000}});
-    expect(credit.job?.result).toBeUndefined();
-    expect(credit.error).toContain('no coincide');
-    http.expectNone(base+'/credit/jobs');
-  }));
-  it('automatically loads stored channels without posting applications',fakeAsync(()=>{
-    const credit=fixture.componentInstance;
-    credit.amount=1500;credit.term=5;
-    credit.start();
-    http.expectOne(base+'/credit/jobs').flush({id:'job',state:'QUEUED'});tick(0);
-    http.expectOne(base+'/credit/jobs/job').flush({id:'job',state:'COMPLETED',result:{results:[{bank:'BCP',url:'https://www.viabcp.com',status:'OK'}],requested_amount:1500,requested_term_months:5,offers_verified:0,message:''}});
-    const plan=http.expectOne(base+'/credit/jobs/job/application-plan');
-    expect(plan.request.method).toBe('GET');
-    plan.flush({job_id:'job',entities:[],ready_count:0,execution_enabled:false,submitted_count:0});
-    expect(credit.checkingEligibility).toBeTrue();
-    expect(credit.canSendApplications).toBeFalse();
-    credit.submitApproved();
-    http.expectNone(base+'/credit/jobs/job/application-execute');
-  }));
-  it('reopens completed work and only reads the stored plan and attempts',fakeAsync(()=>{
-    const credit=fixture.componentInstance;
-    credit.openTask({id:'historic',objective:{amount:1500,term_months:5},status:'COMPLETED',createdAt:'2026-12-15',cancellable:false});
-    tick(0);
-    http.expectOne(base+'/credit/jobs/historic').flush({id:'historic',state:'COMPLETED',result:{requested_amount:1500,requested_term_months:5,results:[{bank:'example.org',url:'https://example.org/prestamo',status:'ERROR'}]}});
-    const plan=http.expectOne(base+'/credit/jobs/historic/application-plan');
-    expect(plan.request.method).toBe('GET');
-    plan.flush({job_id:'historic',entities:[],attempted_count:1,inspected_count:0,attempts_supported:true,ready_count:0});
-    const attempts=http.expectOne(base+'/credit/jobs/historic/application-attempts');
-    expect(attempts.request.method).toBe('GET');
-    attempts.flush([]);
-    http.expectNone(base+'/credit/jobs');
-    http.expectNone(base+'/credit/jobs/historic/application-execute');
-  }));
-  it('requires explicit approval and sends only selected channel fields',()=>{
-    const credit=fixture.componentInstance;
-    credit.job={id:'job',state:'COMPLETED'};
-    const scope={scope_id:'abc',provider:'Demo',action:'CONSULT',fields:['email','amount','term'],objective:{amount:'1500',term_months:5,purpose:'personal'},product_source:'https://example.invalid',privacy_url:'https://example.invalid/privacy'};
-    credit.beginEligibility();
-    http.expectOne(base+'/credit/jobs/job/application-plan').flush({job_id:'job',entities:[],execution_enabled:true,attempts_supported:true,scopes:[scope]});
-    http.expectOne(base+'/credit/jobs/job/application-attempts').flush([]);
-    credit.selectApplication(scope,true);
-    expect(credit.applicationFields).toEqual(['email']);
-    credit.applicationProfile={email:'test@example.invalid',dni:'12345678',amount:'99999',term:'99'};
-    credit.submitApproved();
-    http.expectNone(base+'/credit/jobs/job/application-execute');
-    credit.applicationAuthorized=true;
-    credit.submitApproved();
-    const send=http.expectOne(base+'/credit/jobs/job/application-execute');
-    expect(send.request.body).toEqual({provider:'Demo',scope_id:'abc',authorize:true,profile:{email:'test@example.invalid'}});
-    const row={id:'attempt',provider:'Demo',state:'WAITING_EMAIL',submitted:true};
-    send.flush(row);
-    http.expectOne(base+'/credit/jobs/job/application-attempts').flush([row]);
-    expect(credit.scopes.length).toBe(0);
-    expect(credit.applicationProfile).toEqual({});
+
+  it('lets the user request new pages after a memory hit', () => {
+    api.searchCredit.and.returnValue(of({status:'CANDIDATES_FOUND',candidates:[
+      {domain:'example.invalid',title:'Canal público',url:'https://example.invalid/'}
+    ], search_id:'ticket', api_requests:0,total_tokens:0,submitted:false,discovery_source:'MEMORY'}));
+    const fixture = TestBed.createComponent(CreditAgentComponent);
+    const component = fixture.componentInstance;
+    component.amount = 3000; component.term = 12;
+    component.search();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('revisados anteriormente');
+    component.search(true);
+    expect(api.searchCredit).toHaveBeenCalledWith({amount:3000,term_months:12,fresh:true});
+    expect(api.inspectCredit).not.toHaveBeenCalled();
   });
-  it('lists durable credit jobs without reading conversations',()=>{
-    const history=TestBed.createComponent(CreditHistoryComponent);
-    history.detectChanges();
-    const request=http.expectOne(r=>r.url===base+'/tasks'&&r.params.get('agent')==='credit');
-    request.flush([{id:'historic',status:'COMPLETED',objective:{amount:7500,term_months:18},createdAt:'2026-12-15',cancellable:false}]);
-    history.detectChanges();
-    expect(history.nativeElement.textContent).toContain('7,500');
-    history.destroy();
+
+  it('never invokes the fixture submission without user authorization', () => {
+    api.demoCredit.and.returnValue(of({status:'DEMO_RECEIVED',fixture_submitted:true,synthetic_data:true,
+      submitted:false,filled_fields:[],review_fields:[],api_requests:0,total_tokens:0}));
+    const fixture = TestBed.createComponent(CreditAgentComponent);
+    const component = fixture.componentInstance;
+    component.amount = 3000; component.term = 12;
+    component.runDemo();
+    expect(api.demoCredit).not.toHaveBeenCalled();
+    component.demoAuthorized = true;
+    component.runDemo();
+    if (component.localDemo) {
+      expect(api.demoCredit).toHaveBeenCalledOnceWith({amount:3000,term_months:12});
+      expect(component.demoAuthorized).toBeFalse();
+      expect(component.demo?.submitted).toBeFalse();
+    } else { expect(api.demoCredit).not.toHaveBeenCalled(); }
   });
 });
+

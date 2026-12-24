@@ -3,6 +3,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { of, EMPTY, throwError } from 'rxjs';
+import { saveGoal, takeGoal } from '../core/services/credit-context';
 import { AppComponent } from '../app.component';
 import { ApiService } from '../core/services/api.service';
 import { AuthService } from '../core/services/auth.service';
@@ -23,10 +24,24 @@ describe('Public Sarela landing and access flow', () => {
     TestBed.configureTestingModule({imports:[AppComponent],providers:[provideRouter([]),provideHttpClient(),provideHttpClientTesting(),{provide:ApiService,useValue:services.api},{provide:AuthService,useValue:services.auth}]});
     fixture=TestBed.createComponent(AppComponent);fixture.detectChanges();
   });
-  afterEach(()=>history.replaceState({},'',previousUrl));
+  afterEach(()=>{sessionStorage.removeItem("sarela.credit.pending");history.replaceState({},'',previousUrl);});
+  it('validates the tab goal, consumes it once and rejects expiration', () => {
+    expect(saveGoal(1.5, 12)).toBeFalse();
+    expect(saveGoal(3000, 361)).toBeFalse();
+    expect(saveGoal(3000, 12)).toBeTrue();
+    expect(takeGoal()).toEqual({amount:3000,term:12});
+    expect(takeGoal()).toBeNull();
+    saveGoal(4000, 24);
+    spyOn(Date, 'now').and.returnValue(Date.now()+601000);
+    expect(takeGoal()).toBeNull();
+  });
   it('shows the landing before access and does not request private data',()=>{
     expect(root().querySelector('app-landing')).not.toBeNull();expect(root().querySelector('.auth')).toBeNull();
-    expect(root().querySelector('h1')?.textContent).toContain('Tu dinero, más claro.');
+    expect(root().querySelector('h1')?.textContent).toContain('Agentes de inteligencia artificial');
+    expect(root().querySelectorAll('#productos article').length).toBe(1);
+    expect(root().querySelector('#productos h2')?.textContent).toBe('Sarela Credit');
+    expect(root().querySelector('.hero .jump')?.getAttribute('href')).toBe('/sarela-credit.html');
+    expect(root().querySelector('#credit #goal-amount')).not.toBeNull();
     expect(services.api.dashboard).not.toHaveBeenCalled();
     expect(root().querySelector('app-landing')?.textContent).not.toContain('S/ 3,240');
   });
@@ -112,64 +127,24 @@ describe('Public Sarela landing and access flow', () => {
     }
     expect(root().querySelector('.pilot-price-note')?.textContent).toContain('El precio se anunciará antes de cualquier cobro');
     expect(root().querySelector('.flow-note')?.textContent).toContain('No concede préstamos');
-    expect(root().querySelector('#proposito')?.textContent).toContain('Las finanzas no deberían ser complicadas');
-    expect(root().querySelectorAll('.purpose-values > div').length).toBe(3);
-    expect(root().querySelector('#proposito a[href="/acerca-de-sarela.html"]')).not.toBeNull();
-    expect(root().querySelector('.info-grid')).toBeNull();
-    expect(root().querySelector('app-landing')?.textContent).not.toMatch(/Gmail/i);
+    expect(root().querySelector('a[href="/metodologia.html"]')).not.toBeNull();
     expect(root().querySelector('a[href="/privacidad.html"]')).not.toBeNull();
-    expect(root().querySelector('a[href="/terminos.html"]')).not.toBeNull();
-    expect(root().querySelector('app-landing-preview')).toBeNull();
-    expect(root().querySelector('.benefit-section')).toBeNull();
-    expect(root().querySelector('.product-hero img')).not.toBeNull();
+    expect(root().querySelector('.sample')?.textContent).toContain('Sin cotización');
+    expect(root().querySelectorAll('#como-funciona h3').length).toBe(3);
+    expect(root().querySelector('figure img')?.getAttribute('loading')).not.toBe('lazy');
+    expect(root().querySelectorAll('details').length).toBe(4);
   });
-  it('lets visitors discover products, calculators, Learn and how Sarela works',()=>{
-    const landing=root().querySelector('app-landing') as HTMLElement;
-    for (const href of ['/sarela-credit.html','/aprende.html']) {
-      expect(landing.querySelector('a[href="'+href+'"]')).withContext(href).not.toBeNull();
-    }
-    expect(landing.querySelector('#productos .steps-grid')).not.toBeNull();
-    expect(landing.querySelectorAll('#productos .step a[href$=".html"]').length).toBe(1);
-    expect(landing.querySelector('a[href="/mis-finanzas.html"]')).toBeNull();
-    expect(landing.querySelector('a[href="/calculadoras.html"]')).toBeNull();
-    expect(landing.querySelector('#como-funciona .landing-process-grid')).not.toBeNull();
-    const process=landing.querySelector('#como-funciona')!;
-    expect(process.querySelectorAll('.process-step').length).toBe(3);
-    expect(process.textContent).toContain('Sarela investiga por ti');
-    expect(process.textContent).not.toContain('Entra con Google');
-    expect(process.querySelector('.process-start')).not.toBeNull();
-    expect(landing.querySelector('#aprende .landing-learn-grid')).not.toBeNull();
-    expect(landing.querySelector('a[href="/guia-donde-se-va-mi-dinero.html"]')).not.toBeNull();
-
-  });
-  it('loads local Google marks without depending on decorative images',async()=>{
-    const images=Array.from(root().querySelectorAll<HTMLImageElement>('app-landing img'));
-    const googleMarks=images.filter(image=>image.getAttribute('src')?.includes('google-mark.svg'));
-    const learnImages=images.filter(image=>image.closest('.landing-learn-card'));
-    expect(googleMarks.length).toBe(3);
-    expect(learnImages.length).toBe(2);
-    const photos=images.filter(image=>!image.getAttribute('src')?.includes('google-mark.svg'));
-    expect(photos.length).toBe(5);
-    expect(new Set(photos.map(image=>image.getAttribute('src'))).size).toBe(5);
-    expect(photos.every(image=>image.getAttribute('src')?.endsWith('.webp'))).toBeTrue();
-    // Browser defers off-screen loading=lazy images; decode only eagerly loaded Google icons.
-    await Promise.all(googleMarks.map(image=>image.decode()));
-    for(const image of googleMarks) expect(image.naturalWidth).toBeGreaterThan(0);
-    for(const image of learnImages) expect(image.getAttribute('loading')).toBe('lazy');
-    expect(root().querySelectorAll('app-landing-preview').length).toBe(0);
-  });
-  it('starts Google from each conversion action without requesting Gmail consent',()=>{
-    for(const selector of ['.nav-google','.hero-actions .primary','.process-start','.final-cta .primary']) {
-      click(selector);
-      expect(services.auth.googleStart).toHaveBeenCalled();
-      expect(services.api.gmailAuthorizationUrl).not.toHaveBeenCalled();
-      click('.auth-back');
-    }
-    expect(services.auth.googleStart).toHaveBeenCalledTimes(4);
+  it('requires an intentional Google action and never asks for Gmail',()=>{
+    click('.hero-actions .primary');
+    expect(services.auth.googleStart).not.toHaveBeenCalled();
+    click('.google-access');
+    expect(services.auth.googleStart).toHaveBeenCalledTimes(1);
+    expect(services.api.gmailAuthorizationUrl).not.toHaveBeenCalled();
   });
   it('shows a retryable access error when Google start is unavailable',()=>{
     (services.auth.googleStart as jasmine.Spy).and.returnValue(throwError(()=>new Error('Sin conexión')));
     click('.hero-actions .primary');
+    click('.google-access');
     expect(root().querySelector('.google-access')).not.toBeNull();
     expect(fixture.componentInstance.authSubmitting).toBeFalse();
     expect(fixture.componentInstance.error).not.toBe('');
@@ -188,10 +163,10 @@ describe('Public Sarela landing and access flow', () => {
         doc.head.appendChild(style);
       }
       doc.body.appendChild(root().querySelector('app-landing')!.cloneNode(true));
-      for(const width of [320,390,768,1024,1440]) {
+      for(const width of [320,360,390,768,1024,1440]) {
         frame.style.width=width+'px';await new Promise(resolve=>setTimeout(resolve,40));
         expect(doc.documentElement.scrollWidth).withContext('horizontal overflow at '+width).toBeLessThanOrEqual(width+1);
-        const steps=Array.from(doc.querySelectorAll('.step')).map(e=>e.getBoundingClientRect());
+        const steps=Array.from(doc.querySelectorAll('.sample')).map(e=>e.getBoundingClientRect());
         expect(steps.length).toBe(1);
         expect(doc.body.textContent).not.toContain('Sarela Debt');
         for(const button of Array.from(doc.querySelectorAll('button'))) expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(40);

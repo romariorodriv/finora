@@ -6,7 +6,15 @@ const build = fileURLToPath(new URL('../dist/frontend/browser/', import.meta.url
 const index = readFileSync(resolve(build, 'index.html'), 'utf8');
 const failures = [];
 const root = index.match(/<app-root\b[^>]*>([\s\S]*?)<\/app-root>/i)?.[1] || '';
+const graph = JSON.parse(index.match(/<script[^>]*type="application\/ld\+json"[^>]*>(.*?)<\/script>/s)[1])['@graph'];
+const page = graph.find(node => node['@type'] === 'WebPage');
+const catalog = graph.find(node => node['@id'] === page.mainEntity['@id']);
+const products = root.match(/<section[^>]*id="productos"[^>]*>(.*?)<\/section>/s)?.[1] || '';
 const checks = [
+  ['platform positioning', page.name.includes('agentes de inteligencia artificial') && root.includes('Agentes de inteligencia artificial')],
+  ['visible catalog matches structured data', catalog['@type'] === 'ItemList' &&
+    catalog.itemListElement.length === (products.match(/<article\b/g) || []).length &&
+    catalog.itemListElement.every(({item}) => products.includes(item.name) && products.includes('href="' + new URL(item.url).pathname + '"'))],
   ['prerender marker', index.includes('data-sarela-prerender="anonymous-landing"')],
   ['landing rendered inside root', /<app-landing\b/i.test(root)],
   ['hero heading rendered', /<h1\b[^>]*id="hero-title"/i.test(root)],
@@ -19,7 +27,7 @@ const checks = [
   ['Angular client bundle remains available', /<script\b[^>]*src="main-[^"]+\.js"/i.test(index)],
   ['anonymous-only snapshot', !/<app-admin\b|class="[^"]*\bgoogle-access\b|class="[^"]*\bdashboard-view\b|__Host-/i.test(root)],
   ['no legacy expense demo or Gmail promotion', !/<app-landing-preview\b|Gmail|notificaciones bancarias|importación automática/i.test(root)],
-  ['distinct landing photos', ['sarela-hero.webp','sarela-credit.webp','sarela-purpose.webp','blog-deudas.webp','blog-gastos.webp'].every(name=>root.includes(name))],
+  ['editorial example and source', root.includes('viabcp.com/') && root.includes('observatorio-credito.html')],
   ['new product hero', /sarela-hero\.webp/i.test(root)],
   ['no private transfer state', !/<ng-state\b|<script\b/i.test(root)],
   ['component styles in initial HTML', /<style\b[^>]*>[\s\S]*?<\/style>/i.test(index)]

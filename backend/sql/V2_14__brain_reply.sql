@@ -1,1 +1,0 @@
-ALTER TABLE agent_turns ALTER COLUMN reply TYPE VARCHAR(2400);

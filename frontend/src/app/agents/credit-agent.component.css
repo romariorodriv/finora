@@ -65,3 +65,21 @@
 @media(max-width:480px){.credit-dashboard .credit-results{padding:14px}.credit-compact-option>summary{gap:6px}.credit-compact-option .credit-tag{font-size:10px}}
 
 .credit-intake{display:grid;gap:16px;border:1px solid #e0e7e2;border-radius:16px;padding:24px;background:white;min-width:0}.credit-intake p{margin:0}.credit-intake button{justify-self:start}.credit-intake input,.credit-intake select{min-width:0;max-width:100%}
+
+.credit-results {display:grid;gap:12px;min-width:0}
+.credit-results h2,.credit-entity h2 {font-size:18px;margin:0}
+.credit-entity ul {margin:0;padding-left:20px;font-size:14px}
+.credit-entity summary {cursor:pointer;font-weight:650}
+.credit-intake input:focus-visible,.credit-primary:focus-visible,.credit-entity a:focus-visible {outline:3px solid #00a86b;outline-offset:2px}
+
+.credit-simple .credit-primary{background:#0c1a30;color:white;border-color:#0c1a30}
+.rating form{display:grid;gap:12px;min-width:0}
+.rating fieldset{border:0;min-width:0;padding:0}
+.rating legend{font-size:18px;font-weight:650}
+.rating fieldset label{display:inline-block;padding:12px 20px 12px 0}
+.rating textarea,.rating select{display:block;width:100%;min-width:0;max-width:100%;border:1px solid #859890;border-radius:10px;background:white;padding:10px;margin-top:6px;color:#0c1a30;font-size:16px}
+.rating form>label{min-width:0}
+
+.rating fieldset label{display:inline-flex;align-items:center;gap:8px;min-height:44px;font-size:16px;cursor:pointer}
+.rating fieldset input[type=radio]{width:20px;height:20px;min-height:0;margin:0;accent-color:#006644}
+.rating select{font-size:15px}

@@ -135,3 +135,48 @@ export interface AssistantAnswer {
   mode: string;
 }
 
+
+export interface CreditObjective {amount: number; term_months: number; fresh?: boolean;}
+export interface CreditCandidate {domain: string; title: string; url: string;}
+export interface CreditSearchResult {
+  research_id?: string | null;
+  status: string; candidates: CreditCandidate[]; search_id: string | null;
+  discovery_source?: 'MEMORY' | 'WEB_SEARCH';
+  api_requests: number; total_tokens: number | null; submitted: false;
+}
+export interface CreditField {field_id: number; kind: string; label: string; requiredness: string; options?: string[];}
+export interface CreditRequirements {
+  missing_data: CreditField[]; available_data: CreditField[]; consents_to_review: CreditField[];
+  manual_review: CreditField[]; ignored_marketing: CreditField[];
+}
+export interface CreditInspection {
+  status: string; source: string | null; requirements: CreditRequirements | null;
+  attempts: {url: string; status: string}[]; pages_attempted: number;
+  fill_test?: {status: string; filled_fields: {field_id: number; kind: string; verified: boolean}[]; network_frozen: boolean} | null;
+  api_requests: number; total_tokens: number | null; submitted: false;
+}
+export interface CreditDemo {
+  status: string; fixture_submitted: boolean; submitted: false; synthetic_data: true;
+  filled_fields: {field_id: number; kind: string; verified: boolean}[];
+  review_fields: CreditField[]; api_requests: number; total_tokens: number | null;
+}
+
+
+export const ratingReasons = {
+  found:'Encontré la información que necesitaba',
+  incomplete:'La información estaba incompleta',
+  irrelevant:'Las alternativas no eran relevantes',
+  slow:'La búsqueda tardó demasiado',
+  different:'Esperaba otro resultado',
+  incorrect:'Resultado incorrecto',
+  other:'Otro motivo'
+};
+export interface ResearchSummary {
+  total:number; failed:number; positive:number; negative:number; average_ms:number|null;
+}
+export interface ResearchMetrics {
+  summary:ResearchSummary;
+  days:(ResearchSummary & {day:string})[];
+  reasons:{reason:string; hits:number}[];
+  events:{event:string; hits:number}[];
+}

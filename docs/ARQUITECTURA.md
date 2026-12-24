@@ -1,5 +1,9 @@
-# Arquitectura de Sarela
-Angular (S3/CloudFront) → Nginx → FastAPI pública (8080) → PostgreSQL.
-El worker Python (8001) reclama tareas durables mediante la API interna y ejecuta Credit con OpenAI y Playwright. Ambos procesos comparten código Python, no un backend Java. PostgreSQL conserva sesiones, tareas, resultados, consentimientos y registros históricos.
-No existe chat Brain activo. Credit se inicia desde su módulo y Mis trabajos consulta resultados. Las solicitudes reales requieren una integración revisada y autorización explícita; el descubrimiento público no acredita aprobación.
-Las migraciones históricas permanecen en backend/sql. No reinicializar datos existentes.
+# Arquitectura de Sarela Credit
+
+Angular se sirve como archivos estáticos. La portada se prerenderiza de forma anónima con el script de compilación. Las guías y avisos son HTML independientes. El espacio de cuenta y las métricas administrativas se cargan bajo demanda. La autorización efectiva corresponde a FastAPI.
+
+Google OAuth y las sesiones permanecen en el backend único. El cliente deposita el objetivo opcional en sessionStorage durante el acceso y lo consume una vez. Su validez es de diez minutos. Las búsquedas requieren acción del usuario y sesión. La API consulta rutas públicas conocidas si se configuró memoria o pide citas web al proveedor. Con confirmación e inspección habilitada, Chromium y el intérprete revisan páginas en modo lectura. La API no tramita solicitudes.
+
+PostgreSQL conserva cuentas, privacidad e historial. V2_7 añade la medición mínima de investigaciones y contadores agregados. El campo agent identifica el producto y permite mantener la marca general. No se anuncian otros agentes disponibles.
+
+Ver [contratos](API.md), [lanzamiento](LANZAMIENTO-CREDIT.md) y [observación manual de IA](VISIBILIDAD.md).

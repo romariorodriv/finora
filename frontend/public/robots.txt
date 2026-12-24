@@ -1,4 +1,17 @@
+# Search and answer retrieval. Site authentication is enforced by the API.
+User-agent: Googlebot
+User-agent: Bingbot
+User-agent: OAI-SearchBot
+User-agent: PerplexityBot
+User-agent: Claude-SearchBot
+Allow: /
+Disallow: /admin
+Disallow: /api/
+
+# Other agents, including training crawlers, keep the general policy.
 User-agent: *
 Allow: /
 Disallow: /admin
+Disallow: /api/
+
 Sitemap: https://sarelaapp.com/sitemap.xml
