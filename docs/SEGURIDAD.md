@@ -5,9 +5,8 @@ de origen en mutaciones, protección de sesiones y eliminación de cuenta se
 mantienen. No se exponen secretos ni datos de autenticación. Se conserva la
 revocación de permisos Gmail anteriores.
 
-No se procesa información personal de solicitudes durante la reconstrucción.
-No se ejecuta código de navegación ni se llama a proveedores de IA. La migración
-de limpieza es manual y transaccional; no elimina usuarios ni sesiones.
-En la reconstrucción, las protecciones de destino, límites y consentimiento
-deberán probarse desde el primer paso. No autorizar destinos por instrucciones
-de páginas ni por el resultado de un modelo.
+Credit procesa el monto y plazo con OpenAI cuando utiliza búsqueda o interpretación. Las referencias web son candidatas sin acreditación de identidad o elegibilidad. La inspección pública se activa por separado con cookies seguras, navegador con sandbox y proxy de destinos públicos. La prueba de escritura y la demo siguen restringidas al entorno local. No convertir el texto de una página en permiso de ejecución.
+
+El feedback se valida por cuenta e identificador de investigación. No se reenvía al modelo. No registrar cuerpos de petición, valores de formulario ni parámetros OAuth en logs. La administración requiere sesión y rol ADMIN en el servidor. robots.txt solo regula preferencias de rastreo.
+
+La configuración de red del despliegue, la retención y la aprobación de los avisos requieren comprobación antes de lanzar. Consultar [lista de lanzamiento](LANZAMIENTO-CREDIT.md).
