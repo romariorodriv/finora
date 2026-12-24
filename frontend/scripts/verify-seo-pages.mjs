@@ -50,12 +50,13 @@ for (const target of publicLandingLinks) {
 for (const id of ['productos','como-funciona','aprende']) {
   if (!landing.includes('id="'+id+'"')) problems.push('Landing anchor missing #'+id);
 }
-for (const marker of ['class="three"','class="sample"','class="resources"','/metodologia.html','/observatorio-credito.html','fetchpriority="high"']) {
+for (const marker of ['class="three"','class="sample"','class="resources"','/metodologia.html','/observatorio-credito.html']) {
   if (!landing.includes(marker)) problems.push('Landing content missing '+marker);
 }
 for (const image of ['images/sarela-hero.webp']) {
   if (!landing.includes(image) || !existsSync(resolve(root,'public',image))) problems.push('Landing image missing '+image);
 }
+if(!readFileSync(resolve(root,'src/index.html'),'utf8').includes('href="/images/sarela-hero.webp" media="(min-width: 761px)" fetchpriority="high"')) problems.push('Missing desktop LCP image preload');
 const staticInternalLinks = new Set(['/','/#registro']);
 for (const slug of slugs) staticInternalLinks.add('/'+slug+'.html');
 for (const legal of ['privacidad.html','terminos.html','eliminar-datos.html']) staticInternalLinks.add('/'+legal);

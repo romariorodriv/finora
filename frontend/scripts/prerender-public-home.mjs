@@ -156,7 +156,12 @@ try {
   if (styleTags.length === 0) throw new Error('Component styles missing from the rendered document.');
 
   const sanitized = root.replace(/<!--[\s\S]*?-->/g, '');
-  const next = html
+  // Discover the initial modules before the parser reaches the static hero.
+  const initial = [...html.matchAll(/<link rel="modulepreload" href="[^"]+">/g)].map(m => m[0]);
+  const bootstrap = [...html.matchAll(/<script src="([^"]+)" type="module">/g)]
+    .map(m => '<link rel="modulepreload" href="' + m[1] + '">');
+  const next = html.replace(/<link rel="modulepreload" href="[^"]+">/g, '')
+    .replace('<head>', '<head>' + [...initial, ...bootstrap].join(''))
     .replace('</head>', '  <!-- Static anonymous landing CSS; Angular will take over on bootstrap. -->\n' +
       styleTags.join('\n') + '\n</head>')
     .replace('<app-root></app-root>',

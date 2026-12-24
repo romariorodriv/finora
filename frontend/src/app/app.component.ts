@@ -88,7 +88,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   openAccess(mode: 'login' | 'register'): void {
-    if (mode === 'login') takeGoal();
+    if (mode === 'login') { try { sessionStorage.removeItem('sarela.registration'); } catch {} }
     this.authMode = mode;
     this.publicView = 'access';
     this.error = '';

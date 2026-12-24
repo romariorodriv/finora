@@ -127,7 +127,7 @@ describe('Public Sarela landing and access flow', () => {
     expect(root().querySelector('a[href="/privacidad.html"]')).not.toBeNull();
     expect(root().querySelector('.sample')?.textContent).toContain('Sin cotización');
     expect(root().querySelectorAll('#como-funciona h3').length).toBe(3);
-    expect(root().querySelector('figure img')?.getAttribute('fetchpriority')).toBe('high');
+    expect(root().querySelector('figure img')?.getAttribute('loading')).not.toBe('lazy');
     expect(root().querySelectorAll('details').length).toBe(3);
   });
   it('requires an intentional Google action and never asks for Gmail',()=>{

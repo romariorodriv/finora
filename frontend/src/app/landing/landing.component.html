@@ -2,7 +2,7 @@
 <header class="wrap">
   <a class="wordmark" href="#inicio"><i aria-hidden="true"></i>sarela</a>
   <nav aria-label="Principal"><a href="#como-funciona">Cómo funciona</a><a href="/observatorio-credito.html">Observatorio</a><a href="/aprende.html">Aprende</a></nav>
-  <button type="button" class="nav-google" (click)="accessRequested.emit('login')">Iniciar sesión <app-icon name="arrow" [size]="16"/></button>
+  <button type="button" class="nav-google" (click)="login()">Iniciar sesión <app-icon name="arrow" [size]="16"/></button>
 </header>
 <main id="inicio">
   <section class="wrap hero">
@@ -21,7 +21,7 @@
       </form>
       <p class="hint">Puedes completar estos datos después de ingresar con Google.</p>
     </div>
-    <figure><img src="images/sarela-hero.webp" fetchpriority="high" alt="" width="800" height="1000">
+    <figure><img src="images/sarela-hero.webp" fetchpriority="auto" alt="" width="800" height="800">
       <figcaption><app-icon name="shield" [size]="22"/> Tú eliges qué fuentes consultar</figcaption>
     </figure>
   </section>

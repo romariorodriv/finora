@@ -3,7 +3,7 @@ import { IconComponent } from '../shared/icon.component';
 import { countEvent } from '../core/services/events';
 import { ElementRef, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { saveGoal } from '../core/services/credit-context';
+import { saveGoal, takeGoal } from '../core/services/credit-context';
 @Component({
   selector: 'app-landing',
   imports: [IconComponent, FormsModule],
@@ -30,6 +30,11 @@ export class LandingComponent {
     this.observer.observe(this.host.nativeElement.querySelector('.sample')!);
   }
   ngOnDestroy() { this.observer?.disconnect(); }
+  login() {
+    takeGoal();
+    if (this.amount !== null || this.term !== null) saveGoal(this.amount, this.term);
+    this.accessRequested.emit('login');
+  }
   start() {
     this.invalid = !saveGoal(this.amount, this.term);
     if (!this.invalid) {
