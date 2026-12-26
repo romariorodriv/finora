@@ -1,14 +1,28 @@
 import { environment } from '../../../environments/environment';
 import { CreditSearchResult } from '../models/api.models';
 
+export type Campaign = Partial<Record<'utm_source'|'utm_medium'|'utm_campaign'|'utm_content', string>>;
+declare global { interface Window { sarelaTags?: Campaign } }
+
+export function safeTags(raw:Campaign|undefined):Campaign {
+  const result:Campaign={};
+  if(navigator.doNotTrack!=='1'){
+    for(const key of ['utm_source','utm_medium','utm_campaign','utm_content'] as const){
+      const value=raw?.[key];
+      if(typeof value==='string' && /^[a-z][a-z0-9_-]{0,47}$/.test(value))result[key]=value;
+    }
+  }
+  return result;
+}
+
 export type PreviewProduct = 'credit' | 'fx';
 export interface FxGoal {currency:'USD';counter:'PEN';side:'BUY'|'SELL';amount:number;}
 export interface FxPreview {status:string;quotes:{company:string;url:string;rate:string;counter_amount:string;observed_at:string}[];unavailable:string[];sources_checked:number;}
 export type PreviewContext = {
-  product:'credit'; expires:number; visit:string; acquisition:string;
+  product:'credit'; expires:number; visit:string; acquisition:string; tags:Campaign; receipt?:string;
   goal:{amount:number;term_months:number}|null;result:CreditSearchResult|null;
 } | {
-  product:'fx'; expires:number; visit:string; acquisition:string;
+  product:'fx'; expires:number; visit:string; acquisition:string; tags:Campaign; receipt?:string;
   goal:FxGoal|null; result:FxPreview|null;
 };
 const pending = 'sarela.preview.pending';
@@ -24,7 +38,9 @@ export function readPreview():PreviewContext|null {
     const ctx=JSON.parse(sessionStorage.getItem('sarela.preview.'+product)||'null');
     if(!ctx||ctx.product!==product||!Number.isFinite(ctx.expires)||ctx.expires<=Date.now()
       ||ctx.expires>Date.now()+600000||!(/^[a-f0-9-]{36}$/i.test(ctx.visit)))return null;
-    const common={expires:ctx.expires,visit:ctx.visit,acquisition:['google','meta','other'].includes(ctx.acquisition)?ctx.acquisition:'direct'};
+    const receipt=typeof ctx.result?.receipt==='string' && /^[a-z0-9.-]{1,180}$/.test(ctx.result.receipt)
+      ?ctx.result.receipt:undefined;
+    const common={receipt,tags:safeTags(ctx.tags),expires:ctx.expires,visit:ctx.visit,acquisition:['google','meta','other'].includes(ctx.acquisition)?ctx.acquisition:'direct'};
     const g=ctx.goal, r=ctx.result;
     if(product==='credit'){
       const goal=g&&validNumber(g.amount,100000000)&&Number.isInteger(g.amount)&&validNumber(g.term_months,360)&&Number.isInteger(g.term_months)
@@ -52,5 +68,20 @@ export function previewPage(product:PreviewProduct){return product==='credit'?'/
 export function countPreviewEvent(ctx:PreviewContext|null,event:string){
   if(!ctx||location.hostname!=='sarelaapp.com'||navigator.doNotTrack==='1')return;
   void fetch(environment.apiBaseUrl+'/public/events',{method:'POST',credentials:'omit',keepalive:true,referrerPolicy:'no-referrer',
-    headers:{'Content-Type':'application/json'},body:JSON.stringify({product:ctx.product,visit:ctx.visit,event,acquisition:ctx.acquisition})}).catch(()=>{});
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({product:ctx.product,visit:ctx.visit,event,tags:ctx.tags,acquisition:ctx.acquisition})}).catch(()=>{});
+}
+
+export function countCampaignLanding(){
+  if(location.hostname!=='sarelaapp.com'||navigator.doNotTrack==='1')return;
+  const tags=safeTags(window.sarelaTags);
+  if(!Object.keys(tags).length)return;
+  const key='sarela.landing.visit';
+  let visit=crypto.randomUUID();
+  try{
+    const saved=JSON.parse(sessionStorage.getItem(key)||'null');
+    if(saved?.expires>Date.now() && JSON.stringify(saved.tags)===JSON.stringify(tags)) visit=saved.visit;
+    else sessionStorage.setItem(key,JSON.stringify({visit,tags,expires:Date.now()+600000}));
+  }catch{}
+  void fetch(environment.apiBaseUrl+'/public/events',{method:'POST',credentials:'omit',keepalive:true,referrerPolicy:'no-referrer',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({product:'home',visit,event:'landing_view',tags})}).catch(()=>{});
 }

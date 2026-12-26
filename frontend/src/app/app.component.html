@@ -14,6 +14,13 @@
     <ng-container *ngIf="!linkRequired">
       <p class="eyebrow">TU ESPACIO PERSONAL</p><h2>Bienvenido a Sarela.</h2>
       <p class="form-intro">Usamos Google para verificar tu identidad y acceder a tu cuenta.</p>
+      <details [open]="instagram || !!error" class="browser-help">
+        <summary>¿Google no abre desde Instagram?</summary>
+        <p>Usa el menú ⋯ de Instagram y elige «Abrir en el navegador» o copia el enlace en Safari o Chrome. Al cambiar de navegador puede que tengas que repetir la consulta.</p>
+        <a [href]="externalLink" target="_blank" rel="noopener noreferrer">Abrir enlace en otra pestaña</a>
+        <button type="button" class="ghost full" (click)="copyExternal()">Copiar enlace</button>
+        <small role="status">{{copyStatus}}</small>
+      </details>
       <button class="primary full google-access" type="button" (click)="continueWithGoogle()" [disabled]="authSubmitting"><img src="images/google-mark.svg" width="22" height="22" alt="" aria-hidden="true">{{authSubmitting ? 'Conectando…' : 'Continuar con Google'}}</button>
       <p class="form-intro">¿Ya tenías una cuenta? Usa Google para volver a tu espacio.</p>
     </ng-container>

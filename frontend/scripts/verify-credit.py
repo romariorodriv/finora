@@ -20,7 +20,8 @@ def run(browser):
     session = {"role": None, "mode": "ok"}
     money_alerts = []
     events, searches, ratings, errors = [], [], [], []
-    public_events, previews = [], []
+    public_events, previews, starts, votes = [], [], [], []
+    tags = dict(utm_source="instagram", utm_medium="paid_social", utm_campaign="fx_piloto_01", utm_content="video_01")
 
     def respond(route):
         req = route.request
@@ -43,6 +44,7 @@ def run(browser):
         if name == "account":
             return reply({"role":session["role"], "userId":7, "name":"QA"}, 200 if session["role"] else 401)
         if name == "auth/google/start":
+            starts.append(req.post_data_json)
             session["role"] = "USER"
             return reply({"authorizationUrl": HOME+"?auth=connected&new=1"})
         if name == "credit/events":
@@ -51,15 +53,22 @@ def run(browser):
             events.append(req.post_data_json["event"])
             return reply({})
         if name == "public/events":
-            assert set(req.post_data_json) == {"product","visit","event","acquisition"}
+            assert set(req.post_data_json) <= {"product","visit","event","acquisition","tags","attempt"}
             public_events.append(req.post_data_json)
             return route.fulfill(status=204,headers=headers)
+        if name == "public/feedback":
+            votes.append(req.post_data_json)
+            return reply({"stored":True},201) if len(votes)!=2 else reply({},503)
         if name == "public/credit/preview":
             previews.append(req.post_data_json)
-            return reply({"status":"CANDIDATES_FOUND","candidates":[{"domain":"example.invalid","url":"https://example.invalid/","title":"Canal QA","checked_at":"2026-12-26T00:00:00Z"}],"api_requests":0,"total_tokens":0})
+            return reply({"receipt":"credit-qa","status":"CANDIDATES_FOUND","candidates":[{"domain":"example.invalid","url":"https://example.invalid/","title":"Canal QA","checked_at":"2026-12-26T00:00:00Z"}],"api_requests":0,"total_tokens":0})
         if name == "public/fx/compare":
             previews.append(req.post_data_json)
-            return reply({"status":"QUOTES_FOUND","quotes":[{"company":"Casa QA","url":"https://example.invalid/","rate":"3.40","counter_amount":"340.00","observed_at":"2026-12-26T00:00:00Z"}],"unavailable":[],"sources_checked":1,"api_requests":0,"total_tokens":0})
+            quotes = [{"company":"Casa QA "+rate, "url":"https://example.invalid/", "rate":rate,
+                       "counter_amount":amount,"observed_at":"2026-12-26T00:00:00Z"}
+                      for rate, amount in [("3.40","340.00"),("3.400","340.00"),("3.50","350.00")]]
+            return reply({"receipt":"fx-qa","status":"QUOTES_FOUND","quotes":quotes,"unavailable":[],
+                          "sources_checked":3,"api_requests":0,"total_tokens":0})
         if name == "credit/search":
             searches.append(req.post_data_json)
             if session["mode"] == "error":
@@ -150,6 +159,8 @@ def run(browser):
     expect(page.locator("#preview-result")).to_contain_text("Canal QA")
     assert session["role"] is None and not searches
     page.locator("#preview-feedback [data-rating=yes]").click()
+    page.locator("#rating-details button").click()
+    expect(page.locator("#preview-result")).to_contain_text("Opinión guardada")
     page.locator("#preview-next a").click()
     expect(page.locator(".google-access")).to_be_visible()
     layout("auth")
@@ -196,20 +207,40 @@ def run(browser):
     assert set(events) == expected, expected-set(events)
     # Independent FX visitor: result before login, and cached result after OAuth.
     session["role"]=None
+    page.goto(HOME+"?utm_source=instagram&utm_medium=paid_social&utm_campaign=fx_piloto_01&utm_content=video_01&amount=3210")
+    expect(page.locator("app-landing")).to_be_visible()
     page.goto(HOME+"sarela-moneycambio.html")
     page.locator("#preview-form select").select_option("BUY")
     page.locator("#preview-form button").click()
     expect(page.locator("#preview-result")).to_contain_text("Casa QA")
     assert session["role"] is None
+    expect(page.locator(".winner")).to_have_count(2)
+    expect(page.locator(".preview-benefit")).to_contain_text("10.00 menos")
+    expect(page.locator(".preview-access")).to_have_css("color","rgb(255, 255, 255)")
+    layout("comparison")
+    page.locator("[data-rating=no]").click()
+    page.select_option("#rating-details select","coverage")
+    page.fill("#rating-details textarea","Más casas")
+    page.click("#rating-details button")
+    expect(page.locator("#rating-status")).to_contain_text("No pudimos confirmar")
+    page.click("#rating-details button")
+    expect(page.locator("#preview-result")).to_contain_text("Opinión guardada")
+    assert votes[-1]==dict(tags=tags, product="fx", receipt="fx-qa", helpful=False,reason="coverage",comment="Más casas")
     page.locator("#preview-next a").click()
     expect(page.locator(".google-access")).to_be_visible()
+    link=page.locator(".browser-help a").get_attribute("href")
+    assert "3210" not in link and "utm_campaign=fx_piloto_01" in link, link
     page.locator(".auth-back").click()
+    expect(page.locator("#preview-result")).to_contain_text("Cotización recuperada")
     expect(page.locator("#preview-result")).to_contain_text("Casa QA")
     page.locator("#preview-next a").click()
     page.locator(".google-access").click()
     expect(page.locator("app-money-agent")).to_be_visible()
     expect(page.locator("app-money-agent")).to_contain_text("Casa QA")
-    assert [e["product"] for e in public_events if e["event"]=="signup_completed"] == ["credit","fx"]
+    assert starts[-1]=={"receipt":"fx-qa","attribution":{"product":"fx","tags":tags}}, starts
+    assert not any(e["event"]=="signup_completed" for e in public_events)
+    assert {"result_viewed","preview_started","comparable_result","signup_started"} <= {
+        e["event"] for e in public_events if e["product"]=="fx" and e["tags"]==tags}
     assert previews == [{"amount":3210,"term_months":18},{"currency":"USD","counter":"PEN","side":"BUY","amount":100}]
     assert not errors, errors
     assert not problems, problems

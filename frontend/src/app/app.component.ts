@@ -1,5 +1,5 @@
 import { countEvent } from './core/services/events';
-import { readPreview, clearPreviewPending, previewPage, countPreviewEvent } from './core/services/preview-context';
+import { safeTags, readPreview, clearPreviewPending, previewPage, countPreviewEvent } from './core/services/preview-context';
 import { takeGoal } from './core/services/credit-context';
 import { CommonModule } from '@angular/common';
 import { Component, HostListener, OnDestroy, OnInit } from '@angular/core';
@@ -27,7 +27,24 @@ export class AppComponent implements OnInit, OnDestroy {
   toast = '';
   googleConnected = false;
   private newAccount = false;
-  private previewAuthRecorded = false;
+  readonly instagram = /Instagram|FBAN|FBAV/i.test(navigator.userAgent);
+  copyStatus = '';
+  get externalLink(): string {
+    const ctx=readPreview();
+    const url=new URL(ctx ? previewPage(ctx.product) : '/#acceso',location.origin);
+    for(const [key,value] of Object.entries(safeTags(ctx?.tags ?? window.sarelaTags))) {
+      url.searchParams.set(key,value);
+    }
+    return url.href;
+  }
+  async copyExternal() {
+    try {
+      await navigator.clipboard.writeText(this.externalLink);
+      this.copyStatus='Enlace copiado. Pégalo en Safari o Chrome.';
+    } catch {
+      this.copyStatus='Mantén pulsado el enlace para copiarlo.';
+    }
+  }
   gmailResult: string | null = null;
   private readonly routeSubscription: Subscription;
 
@@ -69,12 +86,15 @@ export class AppComponent implements OnInit, OnDestroy {
   continueWithGoogle(): void {
     if (this.authSubmitting) return;
     this.authSubmitting = true; this.error = '';
-    countPreviewEvent(readPreview(), 'signup_started');
+    const ctx=readPreview();
+    countPreviewEvent(ctx, 'signup_started');
     if (this.authMode === 'register') {
       countEvent('signup_started');
       try { sessionStorage.setItem('sarela.registration', String(Date.now() + 600000)); } catch {}
     }
-    this.auth.googleStart().pipe(finalize(() => this.authSubmitting = false)).subscribe({
+    const attribution=ctx && navigator.doNotTrack!=='1' && location.hostname==='sarelaapp.com'
+      ? {product:ctx.product,tags:ctx.tags} : undefined;
+    this.auth.googleStart(attribution,ctx?.receipt).pipe(finalize(() => this.authSubmitting = false)).subscribe({
       next: result => location.assign(result.authorizationUrl),
       error: error => this.error = this.message(error)
     });
@@ -123,7 +143,6 @@ export class AppComponent implements OnInit, OnDestroy {
 
   onSignedOut(): void {
     clearPreviewPending();
-    this.previewAuthRecorded = false;
     this.newAccount = false;
     this.googleConnected = false;
     this.gmailResult = null;
@@ -133,14 +152,10 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private completeSessionSetup(): void {
     if (this.googleConnected) {
-      if (!this.previewAuthRecorded) {
-        countPreviewEvent(readPreview(), this.newAccount ? 'signup_completed' : 'login_completed');
-        this.previewAuthRecorded = true;
-      }
       try {
         const expires = Number(sessionStorage.getItem('sarela.registration'));
         sessionStorage.removeItem('sarela.registration');
-        if (expires > Date.now()) countEvent('signup_completed');
+        if (this.newAccount && expires > Date.now()) countEvent('signup_completed');
       } catch {}
     }
     this.auth.refreshCurrent().subscribe({

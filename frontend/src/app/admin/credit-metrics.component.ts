@@ -30,7 +30,7 @@ import {ResearchMetrics, ratingReasons} from '../core/models/api.models';
         } @empty {<tr><td colspan="6">Todavía no hay búsquedas.</td></tr>}</tbody></table>
       </div>
       <h2>Embudo de acceso público</h2>
-      <p>Visitas por producto y etapa, deduplicadas en memoria durante la ventana del proceso. No son usuarios únicos; reinicios y nuevas sesiones pueden generar recuentos adicionales.</p>
+      <p>Las consultas se cuentan por intento y las visitas por sesión de producto. La deduplicación se realiza en memoria. No son usuarios únicos; reinicios y nuevas sesiones pueden generar recuentos adicionales.</p>
       <div class="scroll" tabindex="0" role="region" aria-label="Embudo de acceso público"><table>
       <thead><tr><th>Etapa</th><th>Credit</th><th>FX</th></tr></thead><tbody>
       @for(stage of stages;track stage[0]){<tr><td>{{stage[1]}}</td><td>{{hits('credit',stage[0])}}</td><td>{{hits('fx',stage[0])}}</td></tr>}
@@ -45,7 +45,7 @@ export class CreditMetricsComponent {
   labels: Record<string,string> = ratingReasons;
   data?: ResearchMetrics;
   message = '';
-  stages = [['product_view','Visitas'],['preview_started','Consultas iniciadas'],['preview_completed','Resultados útiles'],['preview_empty','Sin resultados'],['preview_failed','Errores o límites'],['result_source_clicked','Fuentes abiertas'],['signup_cta_clicked','Interés en registro'],['signup_started','OAuth iniciado'],['signup_completed','Nuevas cuentas'],['login_completed','Accesos a cuentas existentes'],['advanced_action_completed','Acción avanzada'],['feedback_yes','Opinión positiva'],['feedback_no','Opinión negativa']];
+  stages = [['product_view','Visitas'],['preview_started','Consultas iniciadas'],['preview_completed','Con resultados'],['result_viewed','Resultados mostrados'],['comparable_result','FX con dos o más precios'],['preview_empty','Sin resultados'],['preview_failed','Errores o límites'],['result_source_clicked','Fuentes abiertas'],['signup_cta_clicked','Interés en registro'],['signup_started','OAuth iniciado'],['signup_completed','Nuevas cuentas'],['login_completed','Accesos a cuentas existentes'],['advanced_action_completed','Acción avanzada'],['feedback_yes','Opinión positiva'],['feedback_no','Opinión negativa']];
   hits(product:string,event:string){return this.data?.events.find(x=>x.event===product+':'+event)?.hits??0;}
   ngOnInit() { this.load(); }
   load() {

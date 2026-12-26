@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, EventEmitter, Output } from '@angular/core';
 import { IconComponent } from '../shared/icon.component';
+import { countCampaignLanding } from '../core/services/preview-context';
 import { countEvent } from '../core/services/events';
 import { ElementRef, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -38,6 +39,7 @@ export class LandingComponent {
   private observer?: IntersectionObserver;
   ngAfterViewInit() {
     countEvent('landing_view');
+    countCampaignLanding();
     if (typeof IntersectionObserver === 'undefined') return;
     this.observer = new IntersectionObserver(entries => {
       if (entries.some(entry => entry.isIntersecting)) {

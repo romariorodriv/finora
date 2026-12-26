@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
+from . import pilot
 from .accounts import AccountError, Accounts
 from .config import Settings
 from .database import Database
@@ -92,9 +93,13 @@ def create_app(settings=None, db=None, accounts=None, privacy=None):
         return profile
 
     @app.post("/api/v1/auth/google/start", dependencies=[Depends(origin)])
-    def google_start(response: Response):
+    def google_start(response: Response, body: pilot.Start | None = None):
         url, cookie = accounts.start()
         put_cookie(response, "google_flow", cookie, 600)
+        if body and body.attribution and pilot.enabled():
+            put_cookie(response, "pilot", pilot.flow_cookie(settings, cookie, body), 600)
+        else:
+            clear_cookie(response, "pilot")
         return {"authorizationUrl": url}
 
     @app.get("/api/v1/auth/google/callback")
@@ -110,7 +115,9 @@ def create_app(settings=None, db=None, accounts=None, privacy=None):
                                     (("&new=1" if getattr(session, "created", False) is True else "") if status == "connected" else "#acceso"), status_code=303)
         if session:
             put_cookie(response, "session", session, 28800)
+            pilot.finish(settings, db, request, "signup_completed" if getattr(session, "created", False) is True else "login_completed")
         if status != "link_required":
+            clear_cookie(response, "pilot")
             clear_cookie(response, "google_flow")
         return response
 
@@ -119,19 +126,22 @@ def create_app(settings=None, db=None, accounts=None, privacy=None):
         token = accounts.link(request.cookies.get(settings.cookie("google_flow")), body.password)
         put_cookie(response, "session", token, 28800)
         clear_cookie(response, "google_flow")
+        pilot.finish(settings, db, request, "login_completed")
+        clear_cookie(response, "pilot")
         return {"status": "LINKED"}
 
     @app.post("/api/v1/auth/google/logout", dependencies=[Depends(origin)])
     def logout(request: Request):
         accounts.revoke(request.cookies.get(settings.cookie("session")))
         response = Response(status_code=204)
-        for name in ("session", "google_flow", "gmail_flow"):
+        for name in ("session", "google_flow", "gmail_flow", "pilot"):
             clear_cookie(response, name)
         return response
 
     app.include_router(privacy_router(db,settings,current,origin,clear_cookie,privacy))
     app.include_router(credit_router(settings, current, origin, db))
     app.include_router(money_router(db, current, origin))
+    pilot.register(app, db, current)
     app.include_router(public_router(settings, db, origin))
     return app
 

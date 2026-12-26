@@ -45,6 +45,61 @@ def exercise(db):
         case.doCleanups()
 
 
+def exercise_pilot(db):
+    from fastapi.testclient import TestClient
+    from unittest.mock import Mock
+    from uuid import uuid4
+    from agent_service.api.test_api import settings, ORIGIN
+    from agent_service.api.main import create_app
+    from agent_service.api.accounts import AccountSession
+
+    accounts = Mock()
+    accounts.profile.return_value = {"role": "USER"}
+    tags = dict(utm_source="instagram", utm_medium="paid_social",
+                utm_campaign="fx_piloto_01", utm_content="video_01")
+    ctx = dict(product="fx", tags=tags)
+    flags = dict(SARELA_PUBLIC_FX="1", SARELA_MONEY_ENABLED="1", SARELA_CREDIT_METRICS="1")
+    with patch.dict(os.environ, flags):
+        # Database lifetime belongs to main, not the app lifespan.
+        client = TestClient(create_app(settings(), db, accounts, privacy=Mock()),
+                            base_url="https://api.sarelaapp.com/api/v1/", headers={"Origin": ORIGIN})
+        event = dict(**ctx, visit=str(uuid4()), event="preview_started")
+        for _ in range(2):
+            event["attempt"] = str(uuid4())
+            for _ in range(2):
+                assert client.post("public/events", json=event).status_code == 204
+        for forged in ("signup_completed", "login_completed", "feedback_yes"):
+            assert client.post("public/events", json=dict(event,event=forged)).status_code == 422
+        assert client.post("public/events", json=dict(event,tags={"utm_source":"a@b.com"})).status_code == 422
+        from decimal import Decimal
+        snapshot = {"quotes": [{"company":"Test", "buy":Decimal("3.40"), "sell":Decimal("3.45")}],
+                    "sources_checked":1, "unavailable":[]}
+        with patch("agent_service.api.public.quotes.snapshot", return_value=snapshot):
+            r = client.post("public/fx/compare", json=dict(currency="USD",counter="PEN",side="BUY",amount=100))
+        vote = dict(**ctx, receipt=r.json()["receipt"], helpful=False, reason="coverage", comment="fixture")
+        assert client.post("public/feedback", json=dict(vote,product="credit")).status_code == 422
+        assert client.post("public/feedback", json=vote).status_code == 201
+        assert client.post("public/feedback", json=vote).status_code == 409
+        for created in (True, False):
+            accounts.start.return_value = ("https://example.invalid",str(uuid4()))
+            accounts.callback.return_value = AccountSession("opaque", created)
+            assert client.post("auth/google/start",json={"attribution":ctx,"receipt":vote["receipt"]}).status_code == 200
+            assert client.get("auth/google/callback?state=test",follow_redirects=False).status_code == 303
+        report = "credit/metrics/pilot?product=fx&campaign="
+        assert client.get(report+"fx_piloto_01").status_code == 403
+        accounts.profile.return_value = {"role":"ADMIN"}
+        assert client.get(report+"other").json() == {"events":[],"feedback":[]}
+        data = client.get(report+"fx_piloto_01").json()
+        assert {e["event"]:e["hits"] for e in data["events"]} == {
+            "preview_started":2, "feedback_no":1, "signup_completed":1, "signup_after_result":1, "login_completed":1}, data
+        assert all(all(e[k] == v for k,v in tags.items()) for e in data["events"])
+        assert len(data["feedback"]) == 1 and data["feedback"][0]["comment"] == "fixture"
+        with patch.dict(os.environ, SARELA_CREDIT_METRICS="0"):
+            assert client.post("public/feedback", json=vote).status_code == 503
+        client.close()
+        print("PASS: pilot UTM, attempts, verified ratings, OAuth conversions and ADMIN filters")
+
+
 def main():
     pg = Path(shutil.which("initdb") or "C:/Program Files/PostgreSQL/17/bin/initdb.exe").parent
     with tempfile.TemporaryDirectory() as tmp:
@@ -70,6 +125,11 @@ def main():
                     conn.execute("CREATE TABLE app_users(id bigint primary key); INSERT INTO app_users VALUES (7),(8)")
                 with db.tx() as conn:
                     conn.execute(Path("backend/sql/V2_7__credit_research.sql").read_text())
+                with db.tx() as conn:
+                    conn.execute(Path("backend/sql/V2_9__pilot_metrics.sql").read_text())
+                exercise_pilot(db)
+                with db.tx() as conn:
+                    conn.execute("DELETE FROM product_event_counts WHERE event LIKE 'fx:%'")
                 exercise(db)
                 print("PASS: ownership, uniqueness, failures, metrics, counters, deletion cascade")
             finally:

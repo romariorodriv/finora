@@ -107,3 +107,5 @@ main:focus { outline: 0; }
 .auth .auth-copy h1{font-size:clamp(34px,4.5vw,60px);line-height:1.07;letter-spacing:-.04em;overflow-wrap:anywhere}
 .auth .login-card .primary{background:#0c1a30;color:white}
 @media(max-width:760px){.auth .login-card{min-width:0;max-width:100%}.auth .auth-copy{min-width:0}}
+
+.browser-help{margin:12px 0;font-size:.9rem}.browser-help summary{cursor:pointer}

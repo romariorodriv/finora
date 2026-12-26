@@ -40,8 +40,8 @@
         <p class="hint">Precios referenciales observados; no incluyen comisiones ni disponibilidad por monto. Confirma en la fuente. No garantizamos actualización en tiempo real.</p>
         <p *ngIf="!r.quotes.length">No encontramos una cotización verificable para este par y operación.</p>
         <div class="quote" *ngFor="let q of r.quotes; let i=index">
-          <div><span class="best" *ngIf="i===0 && r.quotes.length>1">Mejor precio observado</span><h3>{{q.company}}</h3><a [href]="q.url" target="_blank" rel="noopener noreferrer">Abrir fuente oficial ↗</a><small>Consultada: {{q.observed_at | date:'short'}}</small></div>
-          <div class="number"><small>{{side==='BUY'?'Pagas aprox.':'Recibes aprox.'}}</small><strong>{{q.counter_amount | number:'1.2-2'}} {{counter}}</strong><span>{{q.rate | number:'1.2-6'}} {{counter}} / {{currency}}</span></div>
+          <div><span class="best" *ngIf="r.quotes.length>1 && price(q)===price(r.quotes[0])">Mejor precio observado{{price(r.quotes[1])===price(q)?" · Empate":""}}</span><h3>{{q.company}}</h3><a [href]="q.url" target="_blank" rel="noopener noreferrer">Abrir fuente oficial ↗</a><small *ngIf="restored">Recuperada · hace {{age(q)}}. Vuelve a comparar para actualizar.</small><small>Consultada: {{q.observed_at | date:'short'}}</small></div>
+          <div class="number"><small>{{side==='BUY'?'Pagas aprox.':'Recibes aprox.'}}</small><strong>{{q.counter_amount | number:'1.2-2'}} {{counter}}</strong><small *ngIf="difference(q,r.quotes[0]) as diff">{{diff | number:'1.2-2'}} {{counter}} {{side==='BUY'?'más':'menos'}} frente al mejor precio</small><span>{{q.rate | number:'1.2-6'}} {{counter}} / {{currency}}</span></div>
         </div>
         <p class="hint" *ngIf="r.unavailable.length">Sin dato interpretable: {{r.unavailable.join(', ')}}.</p>
       </section>

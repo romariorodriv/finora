@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict
 from psycopg import Error
 
+from . import pilot
 from .credit import Objective
 from .money import Comparison
 from ..credit.memory import RouteMemory, VERIFIED
@@ -55,14 +56,14 @@ class PublicComparison(Comparison):
     model_config = ConfigDict(extra="forbid")
 
 
-class Event(BaseModel):
+class Event(pilot.Attribution):
     model_config = ConfigDict(extra="forbid")
-    product: Literal["credit", "fx"]
+    attempt: UUID | None = None
     visit: UUID
-    event: Literal["product_view", "preview_started", "preview_completed",
+    event: Literal["landing_view", "visit_started_query", "visit_got_result", "product_view", "preview_started", "preview_completed",
                    "preview_empty", "preview_failed", "result_source_clicked",
-                   "signup_cta_clicked", "signup_started", "signup_completed",
-                   "login_completed", "advanced_action_completed", "feedback_yes", "feedback_no"]
+                   "signup_cta_clicked", "signup_started", "result_viewed",
+                   "advanced_action_completed", "comparable_result"]
     acquisition: Literal["direct", "google", "meta", "other"] = "direct"
 
 
@@ -111,7 +112,7 @@ def router(settings, db, origin):
                                "checked_at": datetime.fromtimestamp(row["checked_at"], timezone.utc).isoformat()})
             if len(candidates) == 3:
                 break
-        return {"status": "CANDIDATES_FOUND" if candidates else "NO_REVIEWABLE_CANDIDATES",
+        return {**pilot.receipt(settings, "credit", bool(candidates)), "status": "CANDIDATES_FOUND" if candidates else "NO_REVIEWABLE_CANDIDATES",
                 "candidates": candidates, "discovery_source": "MEMORY",
                 "api_requests": 0, "total_tokens": 0, "submitted": False,
                 "execution_enabled": False, "search_id": None}
@@ -130,19 +131,15 @@ def router(settings, db, origin):
             data = quotes.snapshot(body.currency, body.counter)
             rows = quotes.compare(data, body.side, body.amount)
             wire = [{k: str(v) if isinstance(v, Decimal) else v for k, v in row.items()} for row in rows]
-            return {"status": "QUOTES_FOUND" if rows else "NO_QUOTES", "quotes": wire,
+            return {**pilot.receipt(settings, "fx", bool(rows)), "status": "QUOTES_FOUND" if rows else "NO_QUOTES", "quotes": wire,
                     "sources_checked": data["sources_checked"], "unavailable": data["unavailable"],
                     "api_requests": 0, "total_tokens": 0}
         finally:
             fx_slots.release()
 
-    @api.post("/events", status_code=204)
-    def event(body: Event):
+    def reserve_write(key=None):
         nonlocal events_window, event_minute, event_hits
-        if getenv("SARELA_CREDIT_METRICS") != "1":
-            return Response(status_code=204)
         now = monotonic()
-        key = (body.visit, body.product, body.event)
         with event_lock:
             if now - events_window >= 86400:
                 events_seen.clear()
@@ -151,19 +148,34 @@ def router(settings, db, origin):
                 event_hits = 0
                 event_minute = now
             if key in events_seen:
-                return Response(status_code=204)
+                return False
             # A visit is credited once per stage, not once per click. A global
             # cap bounds storage writes even if fabricated IDs are sent.
             if event_hits >= 300 or len(events_seen) >= 16384:
                 raise HTTPException(429, "EVENT_LIMIT")
             event_hits += 1
-            events_seen.add(key)
-        event_name = f"{body.product}:{body.event}"
+            if key is not None:
+                events_seen.add(key)
+            return True
+
+    @api.post("/feedback", status_code=201)
+    def feedback(body: pilot.Feedback):
+        return pilot.store_feedback(settings, db, body, reserve_write)
+
+    @api.post("/events", status_code=204)
+    def event(body: Event):
+        if not pilot.enabled():
+            return Response(status_code=204)
+        if (body.product == "home") != (body.event == "landing_view"):
+            raise HTTPException(422, "INVALID_PRODUCT")
+        per_query = body.event.startswith("preview_") or body.event in {
+            "result_viewed", "result_source_clicked", "comparable_result"}
+        key = (body.visit, body.product, body.event, body.attempt if per_query else None)
+        if not reserve_write(key):
+            return Response(status_code=204)
         try:
             with db.tx() as conn:
-                conn.execute("""INSERT INTO product_event_counts(day,event)
-                    VALUES ((now() AT TIME ZONE 'America/Lima')::date,%s)
-                    ON CONFLICT (day,event) DO UPDATE SET hits=product_event_counts.hits+1""", (event_name,))
+                pilot.count(conn, body, body.event)
                 if body.event == "product_view":
                     conn.execute("""INSERT INTO product_event_counts(day,event)
                         VALUES ((now() AT TIME ZONE 'America/Lima')::date,%s)

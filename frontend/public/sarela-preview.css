@@ -12,3 +12,13 @@
 .preview-feedback{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}.preview-feedback button{background:white;color:#155d44;border:1px solid #9db9ac}
 .preview [hidden]{display:none!important}.preview a:focus-visible,.preview button:focus-visible,.preview input:focus-visible,.preview select:focus-visible{outline:3px solid #159b70;outline-offset:2px}
 @media(max-width:480px){.preview form{grid-template-columns:1fr}.preview{padding:16px}}
+
+.prose .preview a.preview-access{color:#fff;background:#0b674a;text-align:center}
+.preview .preview-rate{font-size:clamp(1.05rem,5.6vw,1.55rem);font-variant-numeric:tabular-nums;line-height:1.3}
+.preview .preview-row{min-width:0}
+.preview .preview-row:first-of-type:not(.winner){background:white}
+.preview .winner{background:#f2fbf7;border-color:#86bda7}
+.preview .preview-benefit{font-weight:650;color:#08573f}
+.preview #rating-details{width:100%;margin:0;grid-template-columns:minmax(0,1fr)}
+.preview textarea{box-sizing:border-box;max-width:100%;font:inherit;border-radius:8px;padding:8px}
+.preview-feedback button[aria-pressed=true],.preview-feedback button[type=submit]{background:#0b674a;color:white}

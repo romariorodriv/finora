@@ -36,6 +36,15 @@ export class MoneyAgentComponent implements OnInit {
    if(value.goal){this.currency=value.goal.currency;this.counter=value.goal.counter;this.side=value.goal.side;this.amount=value.goal.amount;this.condition=this.side==='BUY'?'LTE':'GTE';}
    if(value.result)this.result=value.result;
  }
+ price(q: Quote) { return Number(q.rate); }
+ difference(q: Quote, best: Quote) {
+   return Math.abs(Math.round(Number(q.counter_amount)*100)-Math.round(Number(best.counter_amount)*100))/100;
+ }
+ age(q: Quote) {
+   const minutes=Math.max(0, Math.floor((Date.now()-Date.parse(q.observed_at))/60000));
+   return minutes ? minutes+' min' : 'menos de 1 min';
+ }
+ get restored(){return this.result && this.result===this.previewContext?.result;}
  ngOnInit() {
    this.http.get<Capabilities>(this.base + '/capabilities').pipe(takeUntilDestroyed(this.destroy)).subscribe({
      next: caps => { this.caps = caps; if (caps.alerts) this.loadAlerts(); },

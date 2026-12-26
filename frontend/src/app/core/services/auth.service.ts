@@ -1,3 +1,4 @@
+import type { Campaign, PreviewProduct } from './preview-context';
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { BehaviorSubject, Observable, tap, catchError, of, throwError } from 'rxjs';
@@ -24,8 +25,8 @@ export class AuthService {
   restoreSession(): Observable<AccountProfile | null> {
     return this.refreshCurrent().pipe(catchError(error => error.status === 401 || error.status === 403 ? of(null) : throwError(() => error)));
   }
-  googleStart(): Observable<{authorizationUrl: string}> {
-    return this.http.post<{authorizationUrl: string}>(this.baseUrl + '/auth/google/start', {});
+  googleStart(attribution?: {product: PreviewProduct; tags: Campaign}, receipt?: string): Observable<{authorizationUrl: string}> {
+    return this.http.post<{authorizationUrl: string}>(this.baseUrl + '/auth/google/start', attribution ? {attribution,receipt} : {});
   }
   linkGoogle(password: string): Observable<{status: string}> {
     return this.http.post<{status: string}>(this.baseUrl + '/auth/google/link', {password});
