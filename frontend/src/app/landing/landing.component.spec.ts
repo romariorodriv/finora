@@ -4,6 +4,8 @@ import { provideRouter } from '@angular/router';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { of, EMPTY, throwError } from 'rxjs';
 import { saveGoal, takeGoal } from '../core/services/credit-context';
+import { LandingComponent } from './landing.component';
+import { By } from '@angular/platform-browser';
 import { AppComponent } from '../app.component';
 import { ApiService } from '../core/services/api.service';
 import { AuthService } from '../core/services/auth.service';
@@ -49,7 +51,7 @@ describe('Public Sarela landing and access flow', () => {
     const landing=root().querySelector('app-landing') as HTMLElement;
     expect(landing.querySelector('.wordmark')?.textContent?.trim()).toBe('sarela');
     expect(landing.textContent).not.toMatch(/finora/i);
-    click('.hero-actions .primary');
+    click('.nav-google');
     expect(root().querySelector('.auth-wordmark')?.textContent?.trim()).toBe('sarela');
     expect(root().querySelector('.login-card h2')?.textContent).toContain('Sarela');
     expect(root().textContent).not.toMatch(/Finora/);
@@ -72,12 +74,21 @@ describe('Public Sarela landing and access flow', () => {
     expect(root().querySelector('.google-access')).not.toBeNull();
     expect(fixture.componentInstance.error).toContain('No pudimos comprobar');
   });
-  it('opens Google access from the main CTA and returns to the landing',()=>{
-    click('.hero-actions .primary');expect(root().querySelector('app-landing')).toBeNull();
-    expect(fixture.componentInstance.authMode).toBe('register');expect(location.hash).toBe('#registro');
+  it('opens Google access only from explicit access, and returns to the landing',()=>{
+    click('.nav-google');expect(root().querySelector('app-landing')).toBeNull();
+    expect(fixture.componentInstance.authMode).toBe('login');expect(location.hash).toBe('#acceso');
     expect(root().querySelector('.google-access')?.textContent).toContain('Continuar con Google');
     expect(root().querySelector('input[type="password"]')).toBeNull();
     click('.auth-back');expect(root().querySelector('app-landing')).not.toBeNull();expect(location.hash).toBe('');
+  });
+  it('routes the main Credit and FX actions to the free previews without starting OAuth',()=>{
+    const landing=fixture.debugElement.query(By.directive(LandingComponent)).componentInstance as LandingComponent;
+    const navigate=spyOn(landing,'navigateToPreview');
+    landing.amount=3000;landing.term=12;landing.start();
+    expect(navigate).toHaveBeenCalledWith('/sarela-credit.html#consulta');
+    expect(takeGoal()).toEqual({amount:3000,term:12});
+    landing.moneyLogin();expect(navigate).toHaveBeenCalledWith('/sarela-moneycambio.html#consulta');
+    expect(services.auth.googleStart).not.toHaveBeenCalled();
   });
   it('opens Google access from navigation without public password fields',()=>{
     click('.nav-google');expect(location.hash).toBe('#acceso');
@@ -135,7 +146,7 @@ describe('Public Sarela landing and access flow', () => {
     expect(root().querySelectorAll('details').length).toBe(4);
   });
   it('requires an intentional Google action and never asks for Gmail',()=>{
-    click('.hero-actions .primary');
+    click('.nav-google');
     expect(services.auth.googleStart).not.toHaveBeenCalled();
     click('.google-access');
     expect(services.auth.googleStart).toHaveBeenCalledTimes(1);
@@ -143,7 +154,7 @@ describe('Public Sarela landing and access flow', () => {
   });
   it('shows a retryable access error when Google start is unavailable',()=>{
     (services.auth.googleStart as jasmine.Spy).and.returnValue(throwError(()=>new Error('Sin conexión')));
-    click('.hero-actions .primary');
+    click('.nav-google');
     click('.google-access');
     expect(root().querySelector('.google-access')).not.toBeNull();
     expect(fixture.componentInstance.authSubmitting).toBeFalse();

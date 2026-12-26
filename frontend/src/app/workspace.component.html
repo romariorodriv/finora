@@ -4,7 +4,7 @@
     <button class="logo finora-app-logo" type="button" (click)="go('dashboard')" aria-label="Sarela, ir al inicio"><span class="finora-app-ring" aria-hidden="true"></span><span>sarela.</span></button>
     <nav aria-label="Navegación principal"><button type="button" [class.active]="view === 'dashboard'" [attr.aria-current]="view === 'dashboard' ? 'page' : null" (click)="go('dashboard')"><app-icon name="grid" /><span>Inicio</span></button>
       <button type="button" [class.active]="view==='credit'" (click)="go('credit')"><app-icon name="wallet"/>Sarela Credit</button>
-      <button type="button" [class.active]="view==='money'" (click)="go('money')"><app-icon name="repeat"/>MoneyCambio</button>
+      <button type="button" [class.active]="view==='money'" (click)="go('money')"><app-icon name="repeat"/>FX</button>
       <button type="button" [class.active]="view==='activity'" (click)="go('activity')"><app-icon name="rows"/>Mis trabajos</button>
       
 
@@ -18,7 +18,7 @@
   <main id="main-content" tabindex="-1">
     <header class="topbar">
       <button class="mobile-brand logo" type="button" (click)="go('dashboard')" aria-label="Sarela, ir al resumen"><span class="finora-app-ring" aria-hidden="true"></span><span>sarela.</span></button>
-      <div class="breadcrumb">Mi espacio <span>/</span><b>{{ view === 'dashboard' ? 'Inicio' : view === 'movements' ? 'Movimientos' : view === 'import' ? 'Conexión Gmail' : view === 'admin' ? 'Administración' : view === 'credit' ? 'Créditos' : view === 'money' ? 'MoneyCambio' : view === 'activity' ? 'Mis trabajos' : view === 'metrics' ? 'Métricas' : view === 'privacy' ? 'Mis datos' : 'Tu opinión' }}</b></div>
+      <div class="breadcrumb">Mi espacio <span>/</span><b>{{ view === 'dashboard' ? 'Inicio' : view === 'movements' ? 'Movimientos' : view === 'import' ? 'Conexión Gmail' : view === 'admin' ? 'Administración' : view === 'credit' ? 'Créditos' : view === 'money' ? 'FX' : view === 'activity' ? 'Mis trabajos' : view === 'metrics' ? 'Métricas' : view === 'privacy' ? 'Mis datos' : 'Tu opinión' }}</b></div>
       <div class="topbar-actions"><button class="ghost compact admin-entry" type="button" *ngIf="auth.isAdmin && otherProductsEnabled" (click)="openAdmin()" aria-label="Abrir administración"><app-icon name="shield" [size]="17" /><span>Administrar</span></button><button *ngIf="gmailEnabled" class="connection-pill" type="button" (click)="go('import')"><span class="status-dot" [class.connected]="gmail?.connected"></span><span>{{ !gmail ? 'Consultando Gmail' : gmail.connected ? 'Gmail conectado' : 'Gmail sin conectar' }}</span><app-icon name="down" [size]="14" /></button><div class="avatar" [attr.aria-label]="auth.user.name">{{ auth.user.name[0] }}</div><button class="mobile-logout" type="button" aria-label="Cerrar sesión" (click)="logout()"><app-icon name="logout" [size]="18" /></button></div>
     </header>
     <router-outlet></router-outlet>
@@ -39,10 +39,10 @@
         <div><h2>Sarela Credit</h2><p>Busca alternativas de préstamo y revisa los canales de evaluación disponibles.</p></div>
         <button type="button" class="primary" (click)="startCredit()">Abrir agente</button>
       </article>
-      <article class="product-card"><app-icon name="repeat" [size]="34"/><div><h2>Sarela MoneyCambio</h2><p>Compara precios de divisas y configura alertas de tipo de cambio.</p></div><button type="button" class="primary" (click)="go('money')">Abrir agente</button></article></section>
-    <section *ngIf="view==='money'" class="view credit-product"><app-money-agent/></section>
+      <article class="product-card"><app-icon name="repeat" [size]="34"/><div><h2>Sarela FX</h2><p>Compara precios de divisas y configura alertas de tipo de cambio.</p></div><button type="button" class="primary" (click)="go('money')">Abrir agente</button></article></section>
+    <section *ngIf="view==='money'" class="view credit-product"><app-money-agent [preview]="preview?.product === 'fx' ? preview : null"/></section>
     <section *ngIf="creditOpened" [hidden]="view!=='credit'" class="view credit-product">
-      <app-credit-agent [goal]="goal" />
+      <app-credit-agent [goal]="goal" [preview]="preview?.product === 'credit' ? preview : null" />
     </section>
     <section *ngIf="view==='activity'" class="view"><section class="panel"><h2>Mis trabajos</h2><p>Todavía no hay trabajos en el nuevo agente.</p></section></section>
     <section *ngIf="view === 'dashboard' && otherProductsEnabled && !waitingForImport()" class="view dashboard-view finora-home sarela-home-v4">

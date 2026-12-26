@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 import { environment } from '../../environments/environment';
+import { PreviewContext, countPreviewEvent } from '../core/services/preview-context';
 import { countEvent } from '../core/services/events';
 import { ApiService } from '../core/services/api.service';
 import { ratingReasons, CreditDemo, CreditInspection, CreditObjective, CreditSearchResult } from '../core/models/api.models';
@@ -22,6 +23,13 @@ export class CreditAgentComponent {
   term: number | null = null;
   @Input() set goal(value: {amount: number | null; term: number | null} | null) {
     if (value) { this.amount = value.amount; this.term = value.term; }
+  }
+  private previewContext: PreviewContext|null = null;
+  @Input() set preview(value: PreviewContext|null) {
+    if(value?.product!=='credit')return;
+    this.previewContext=value;
+    if(value.goal){ this.amount=value.goal.amount;this.term=value.goal.term_months;this.objective=value.goal; }
+    if(value.result){this.result=value.result;this.status='Recuperamos tu consulta gratuita. Puedes ampliar la investigación cuando quieras.';}
   }
   busy = false;
   status = '';
@@ -84,6 +92,7 @@ export class CreditAgentComponent {
       next: result => {
         countEvent(['PROVIDER_INCOMPLETE', 'NO_COMPLETED_SEARCH'].includes(result.status)
           ? 'credit_search_failed' : 'credit_search_completed');
+        if(result.candidates.length)countPreviewEvent(this.previewContext,'advanced_action_completed');
         this.researchId = result.research_id ?? null;
         this.result = result; this.status = result.candidates.length
         ? (result.discovery_source === 'MEMORY'

@@ -85,8 +85,8 @@ describe('Premium UI functional flows', () => {
     }
   });
   it('keeps all mobile destinations wired to working views and current-page states', () => {
-    for (const view of ['dashboard','credit','movements','activity','feedback','privacy','import'] as const) {
-      const label = {dashboard:'Inicio',credit:'Credit',movements:'Finanzas',activity:'Mis trabajos',feedback:'Opinión',privacy:'Mis datos',import:'Gmail'}[view];
+    for (const view of ['dashboard','credit','money','movements','activity','feedback','privacy','import'] as const) {
+      const label = {dashboard:'Inicio',credit:'Credit',money:'Cambio',movements:'Finanzas',activity:'Mis trabajos',feedback:'Opinión',privacy:'Mis datos',import:'Gmail'}[view];
       const button = [...root().querySelectorAll<HTMLButtonElement>('.mobile-nav button')].find(b => b.textContent?.trim() === label);
       expect(button).withContext(label).toBeDefined();
       button?.click();
@@ -94,7 +94,7 @@ describe('Premium UI functional flows', () => {
       expect(fixture.componentInstance.view).toBe(view as typeof fixture.componentInstance.view);
       expect(root().querySelectorAll('.mobile-nav [aria-current="page"]').length).toBe(1);
     }
-    expect(root().querySelectorAll('.mobile-nav button').length).toBe(7);
+    expect(root().querySelectorAll('.mobile-nav button').length).toBe(8);
     expect(root().querySelector('.mobile-nav')?.textContent).not.toContain('Agentes');
     expect(services.api.transactionHistory).toHaveBeenCalled();expect(services.api.gmailStatus).toHaveBeenCalled();
   });

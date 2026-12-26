@@ -11,7 +11,7 @@ import {ResearchMetrics, ratingReasons} from '../core/models/api.models';
     li{overflow-wrap:anywhere}button{padding:10px}
   `],
   template:`
-    <h1>Métricas de Sarela Credit</h1>
+    <h1>Métricas de Sarela</h1>
     @if (data; as d) {
       <p>Búsquedas iniciadas tras los controles de acceso. Incluye búsquedas completas sin resultados. La inspección opcional se contabiliza aparte del tiempo de búsqueda.</p>
       <div class="stats">
@@ -29,7 +29,13 @@ import {ResearchMetrics, ratingReasons} from '../core/models/api.models';
           <tr><td>{{day.day}}</td><td>{{day.total}}</td><td>{{day.failed}}</td><td>{{day.positive}}</td><td>{{day.negative}}</td><td>{{day.average_ms}}</td></tr>
         } @empty {<tr><td colspan="6">Todavía no hay búsquedas.</td></tr>}</tbody></table>
       </div>
-      <h2>Eventos del embudo</h2><p>Recuentos agregados del navegador. Pueden incluir visitas repetidas.</p>
+      <h2>Embudo de acceso público</h2>
+      <p>Visitas por producto y etapa, deduplicadas en memoria durante la ventana del proceso. No son usuarios únicos; reinicios y nuevas sesiones pueden generar recuentos adicionales.</p>
+      <div class="scroll" tabindex="0" role="region" aria-label="Embudo de acceso público"><table>
+      <thead><tr><th>Etapa</th><th>Credit</th><th>FX</th></tr></thead><tbody>
+      @for(stage of stages;track stage[0]){<tr><td>{{stage[1]}}</td><td>{{hits('credit',stage[0])}}</td><td>{{hits('fx',stage[0])}}</td></tr>}
+      </tbody></table></div>
+      <h2>Eventos históricos y detalle</h2><p>Recuentos agregados del navegador. Pueden incluir visitas repetidas.</p>
       <ul>@for(item of d.events; track item.event){<li>{{item.event}} · {{item.hits}}</li>}</ul>
     } @else { <p role="status">{{message}}</p> }
     <button (click)="load()">Actualizar</button>`
@@ -39,6 +45,8 @@ export class CreditMetricsComponent {
   labels: Record<string,string> = ratingReasons;
   data?: ResearchMetrics;
   message = '';
+  stages = [['product_view','Visitas'],['preview_started','Consultas iniciadas'],['preview_completed','Resultados útiles'],['preview_empty','Sin resultados'],['preview_failed','Errores o límites'],['result_source_clicked','Fuentes abiertas'],['signup_cta_clicked','Interés en registro'],['signup_started','OAuth iniciado'],['signup_completed','Nuevas cuentas'],['login_completed','Accesos a cuentas existentes'],['advanced_action_completed','Acción avanzada'],['feedback_yes','Opinión positiva'],['feedback_no','Opinión negativa']];
+  hits(product:string,event:string){return this.data?.events.find(x=>x.event===product+':'+event)?.hits??0;}
   ngOnInit() { this.load(); }
   load() {
     this.data = undefined;

@@ -1,4 +1,5 @@
 import { countEvent } from './core/services/events';
+import { readPreview, clearPreviewPending, previewPage, countPreviewEvent } from './core/services/preview-context';
 import { takeGoal } from './core/services/credit-context';
 import { CommonModule } from '@angular/common';
 import { Component, HostListener, OnDestroy, OnInit } from '@angular/core';
@@ -25,6 +26,8 @@ export class AppComponent implements OnInit, OnDestroy {
   error = '';
   toast = '';
   googleConnected = false;
+  private newAccount = false;
+  private previewAuthRecorded = false;
   gmailResult: string | null = null;
   private readonly routeSubscription: Subscription;
 
@@ -43,12 +46,13 @@ export class AppComponent implements OnInit, OnDestroy {
     const gmailResult = params.get('gmail');
     this.linkRequired = authResult === 'link_required';
     this.googleConnected = authResult === 'connected';
+    this.newAccount = params.get('new') === '1' && this.googleConnected;
     this.gmailResult = gmailResult;
-    if (authResult === 'failed' || authResult === 'cancelled') takeGoal();
+    if ((authResult === 'failed' || authResult === 'cancelled') && !readPreview()) takeGoal();
     if (this.linkRequired || authResult === 'failed' || authResult === 'cancelled') this.publicView = 'access';
     if (authResult === 'failed') this.error = 'No pudimos verificar el acceso con Google. Intenta nuevamente.';
     if (authResult === 'cancelled') this.error = 'No autorizaste el acceso. Puedes intentarlo cuando quieras.';
-    params.delete('auth'); params.delete('gmail');
+    params.delete('auth'); params.delete('gmail'); params.delete('new');
     history.replaceState({}, '', location.pathname + (params.toString() ? '?' + params.toString() : '') + location.hash);
     if (this.auth.user) this.completeSessionSetup();
     else if (!this.linkRequired) this.auth.restoreSession().subscribe({
@@ -65,6 +69,7 @@ export class AppComponent implements OnInit, OnDestroy {
   continueWithGoogle(): void {
     if (this.authSubmitting) return;
     this.authSubmitting = true; this.error = '';
+    countPreviewEvent(readPreview(), 'signup_started');
     if (this.authMode === 'register') {
       countEvent('signup_started');
       try { sessionStorage.setItem('sarela.registration', String(Date.now() + 600000)); } catch {}
@@ -97,8 +102,11 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   returnToLanding(): void {
-    takeGoal();
+    const preview = readPreview();
     try { sessionStorage.removeItem('sarela.registration'); } catch {}
+    if (preview && !this.auth.user) { clearPreviewPending(); location.assign(previewPage(preview.product)); return; }
+    clearPreviewPending();
+    takeGoal();
     this.publicView = 'landing';
     this.error = '';
     history.replaceState({}, '', location.pathname + location.search);
@@ -114,6 +122,9 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   onSignedOut(): void {
+    clearPreviewPending();
+    this.previewAuthRecorded = false;
+    this.newAccount = false;
     this.googleConnected = false;
     this.gmailResult = null;
     void this.router.navigateByUrl('/');
@@ -122,6 +133,10 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private completeSessionSetup(): void {
     if (this.googleConnected) {
+      if (!this.previewAuthRecorded) {
+        countPreviewEvent(readPreview(), this.newAccount ? 'signup_completed' : 'login_completed');
+        this.previewAuthRecorded = true;
+      }
       try {
         const expires = Number(sessionStorage.getItem('sarela.registration'));
         sessionStorage.removeItem('sarela.registration');

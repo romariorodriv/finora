@@ -22,7 +22,7 @@ export class LandingComponent {
     },
     {
       id: 'moneycambio',
-      name: 'Sarela MoneyCambio',
+      name: 'Sarela FX',
       category: 'Cambio de moneda · beta',
       href: '/sarela-moneycambio.html',
       description: 'Compara precios publicados de casas de cambio y configura alertas cuando una cotización observada alcance tu objetivo. Consulta las fuentes antes de cambiar dinero.',
@@ -50,18 +50,19 @@ export class LandingComponent {
   ngOnDestroy() { this.observer?.disconnect(); }
   moneyLogin() {
     takeGoal();
-    this.accessRequested.emit('login');
+    this.navigateToPreview('/sarela-moneycambio.html#consulta');
   }
   login() {
     takeGoal();
     if (this.amount !== null || this.term !== null) saveGoal(this.amount, this.term);
     this.accessRequested.emit('login');
   }
+  navigateToPreview(url: string) { location.assign(url); }
   start() {
     this.invalid = !saveGoal(this.amount, this.term);
     if (!this.invalid) {
       countEvent('credit_cta_click');
-      this.accessRequested.emit('register');
+      this.navigateToPreview('/sarela-credit.html#consulta');
     }
   }
 }

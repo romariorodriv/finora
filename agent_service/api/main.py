@@ -13,6 +13,7 @@ from .security import Google
 from .privacy import PrivacyError, router as privacy_router
 from .credit import router as credit_router
 from .money import router as money_router
+from .public import router as public_router
 from fastapi.exceptions import RequestValidationError
 
 
@@ -106,7 +107,7 @@ def create_app(settings=None, db=None, accounts=None, privacy=None):
             session = None
             status = "cancelled" if exc.code == "GOOGLE_CANCELLED" else "failed"
         response = RedirectResponse(settings.frontend + "/?auth=" + status +
-                                    ("" if status == "connected" else "#acceso"), status_code=303)
+                                    (("&new=1" if getattr(session, "created", False) is True else "") if status == "connected" else "#acceso"), status_code=303)
         if session:
             put_cookie(response, "session", session, 28800)
         if status != "link_required":
@@ -131,5 +132,6 @@ def create_app(settings=None, db=None, accounts=None, privacy=None):
     app.include_router(privacy_router(db,settings,current,origin,clear_cookie,privacy))
     app.include_router(credit_router(settings, current, origin, db))
     app.include_router(money_router(db, current, origin))
+    app.include_router(public_router(settings, db, origin))
     return app
 

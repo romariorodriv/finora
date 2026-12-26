@@ -49,7 +49,7 @@ describe('Premium UI responsive layout in real browser viewports', () => {
           expect(mobile.display).toBe(width<=900 ? 'grid' : 'none');
           if (width<=900) {
             const nav=doc.querySelector('.mobile-nav')!;
-            expect(nav.querySelectorAll('button').length).toBe(7);
+            expect(nav.querySelectorAll('button').length).toBe(8);
             expect(nav.textContent).toContain('Mis trabajos');
             expect(nav.textContent).not.toContain('Agentes');
             for (const button of Array.from(nav.querySelectorAll('button'))) expect(button.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);

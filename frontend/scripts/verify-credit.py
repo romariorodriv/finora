@@ -20,6 +20,7 @@ def run(browser):
     session = {"role": None, "mode": "ok"}
     money_alerts = []
     events, searches, ratings, errors = [], [], [], []
+    public_events, previews = [], []
 
     def respond(route):
         req = route.request
@@ -43,12 +44,22 @@ def run(browser):
             return reply({"role":session["role"], "userId":7, "name":"QA"}, 200 if session["role"] else 401)
         if name == "auth/google/start":
             session["role"] = "USER"
-            return reply({"authorizationUrl": HOME+"?auth=connected"})
+            return reply({"authorizationUrl": HOME+"?auth=connected&new=1"})
         if name == "credit/events":
             if set(req.post_data_json) != {"event"} or "referer" in req.headers:
                 errors.append("unexpected event metadata")
             events.append(req.post_data_json["event"])
             return reply({})
+        if name == "public/events":
+            assert set(req.post_data_json) == {"product","visit","event","acquisition"}
+            public_events.append(req.post_data_json)
+            return route.fulfill(status=204,headers=headers)
+        if name == "public/credit/preview":
+            previews.append(req.post_data_json)
+            return reply({"status":"CANDIDATES_FOUND","candidates":[{"domain":"example.invalid","url":"https://example.invalid/","title":"Canal QA","checked_at":"2026-12-26T00:00:00Z"}],"api_requests":0,"total_tokens":0})
+        if name == "public/fx/compare":
+            previews.append(req.post_data_json)
+            return reply({"status":"QUOTES_FOUND","quotes":[{"company":"Casa QA","url":"https://example.invalid/","rate":"3.40","counter_amount":"340.00","observed_at":"2026-12-26T00:00:00Z"}],"unavailable":[],"sources_checked":1,"api_requests":0,"total_tokens":0})
         if name == "credit/search":
             searches.append(req.post_data_json)
             if session["mode"] == "error":
@@ -133,6 +144,13 @@ def run(browser):
     page.locator('#goal-amount').fill("3210")
     page.locator('#goal-term').fill("18")
     page.locator(".hero-actions .primary").press("Enter")
+    expect(page.locator("#preview-form input[name=amount]")).to_have_value("3210")
+    expect(page.locator("#preview-form input[name=term_months]")).to_have_value("18")
+    page.locator("#preview-form button").click()
+    expect(page.locator("#preview-result")).to_contain_text("Canal QA")
+    assert session["role"] is None and not searches
+    page.locator("#preview-feedback [data-rating=yes]").click()
+    page.locator("#preview-next a").click()
     expect(page.locator(".google-access")).to_be_visible()
     layout("auth")
     assert "3210" not in page.url
@@ -140,6 +158,7 @@ def run(browser):
     expect(page.locator("#credit-amount")).to_have_value("3210")
     expect(page.locator("#credit-term")).to_have_value("18")
     assert "3210" not in page.url and not searches
+    expect(page.locator(".credit-results")).to_contain_text("Canal QA")
     assert not page.get_by_text("Métricas de Credit",exact=True).count()
     assert page.evaluate("sessionStorage.getItem('sarela.credit.pending')") is None
     layout("credit")
@@ -175,15 +194,32 @@ def run(browser):
     layout("admin")
     expected = set("landing_view credit_cta_click credit_demo_view signup_started signup_completed credit_search_started credit_search_completed credit_search_failed credit_source_clicked credit_feedback_submitted credit_repeat_search".split())
     assert set(events) == expected, expected-set(events)
+    # Independent FX visitor: result before login, and cached result after OAuth.
+    session["role"]=None
+    page.goto(HOME+"sarela-moneycambio.html")
+    page.locator("#preview-form select").select_option("BUY")
+    page.locator("#preview-form button").click()
+    expect(page.locator("#preview-result")).to_contain_text("Casa QA")
+    assert session["role"] is None
+    page.locator("#preview-next a").click()
+    expect(page.locator(".google-access")).to_be_visible()
+    page.locator(".auth-back").click()
+    expect(page.locator("#preview-result")).to_contain_text("Casa QA")
+    page.locator("#preview-next a").click()
+    page.locator(".google-access").click()
+    expect(page.locator("app-money-agent")).to_be_visible()
+    expect(page.locator("app-money-agent")).to_contain_text("Casa QA")
+    assert [e["product"] for e in public_events if e["event"]=="signup_completed"] == ["credit","fx"]
+    assert previews == [{"amount":3210,"term_months":18},{"currency":"USD","counter":"PEN","side":"BUY","amount":100}]
     assert not errors, errors
     assert not problems, problems
-    print("PASS: private views, keyboard, simulated sign-in, goal, search, inspection, feedback, admin, 11 events")
+    print("PASS: public Credit/FX previews, simulated OAuth, cancellation/return, result continuity without repeated calls, private views, feedback and metrics")
     context.close()
 
 
 if __name__ == "__main__":
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        browser = p.chromium.launch(executable_path=os.getenv("CHROME_BIN") or None)
         try:
             run(browser)
         finally:

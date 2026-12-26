@@ -2,6 +2,13 @@
 from .security import digest, matches, random_token, valid_token
 
 
+class AccountSession(str):
+    def __new__(cls, token, created):
+        result = super().__new__(cls, token)
+        result.created = created
+        return result
+
+
 class AccountError(Exception):
     def __init__(self, code, status=400):
         self.code, self.status = code, status
@@ -93,6 +100,7 @@ class Accounts:
         with self.db.tx() as conn:
             flow = self._bound(conn, cookie, state)
             known = conn.execute("SELECT id FROM app_users WHERE google_subject=%s", (subject,)).fetchone()
+            created = not bool(known)
             if not known:
                 existing = conn.execute("SELECT id,google_subject FROM app_users WHERE lower(email)=%s FOR UPDATE",
                                         (email,)).fetchone()
@@ -112,7 +120,7 @@ class Accounts:
                 """, (name, email, password, subject)).fetchone()
             conn.execute("UPDATE google_auth_flows SET completed_at=now(),version=version+1 WHERE state_hash=%s",
                          (flow["state_hash"],))
-            return self._issue(conn, known["id"])
+            return AccountSession(self._issue(conn, known["id"]), created)
 
     def link(self, cookie, password):
         import bcrypt

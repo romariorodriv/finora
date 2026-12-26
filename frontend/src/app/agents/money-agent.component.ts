@@ -1,9 +1,10 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Component, DestroyRef, inject, OnInit } from '@angular/core';
+import { Component, DestroyRef, inject, OnInit, Input } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { finalize } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { PreviewContext, countPreviewEvent } from '../core/services/preview-context';
 import { environment } from '../../environments/environment';
 
 type Side = 'BUY' | 'SELL';
@@ -29,6 +30,12 @@ export class MoneyAgentComponent implements OnInit {
  alerts: Alert[] = [];
  busy = false; alertBusy = false; loadingAlerts = false; error = ''; alertError = ''; notice = '';
  tab: 'COMPARE' | 'ALERTS' = 'COMPARE';
+ private previewContext: PreviewContext|null=null;
+ @Input() set preview(value:PreviewContext|null){
+   if(value?.product!=='fx')return;this.previewContext=value;
+   if(value.goal){this.currency=value.goal.currency;this.counter=value.goal.counter;this.side=value.goal.side;this.amount=value.goal.amount;this.condition=this.side==='BUY'?'LTE':'GTE';}
+   if(value.result)this.result=value.result;
+ }
  ngOnInit() {
    this.http.get<Capabilities>(this.base + '/capabilities').pipe(takeUntilDestroyed(this.destroy)).subscribe({
      next: caps => { this.caps = caps; if (caps.alerts) this.loadAlerts(); },
@@ -46,7 +53,7 @@ export class MoneyAgentComponent implements OnInit {
    this.busy=true; this.error=''; this.result=undefined; this.sources=[];
    this.http.post<Comparison>(this.base+'/compare',{...this.pair(),side:this.side,amount:this.amount})
      .pipe(takeUntilDestroyed(this.destroy),finalize(()=>this.busy=false)).subscribe({
-       next: r=>this.result=r, error: ()=>this.error='No pudimos consultar las cotizaciones. Inténtalo nuevamente.'
+       next: r=>{this.result=r;if(r.quotes.length)countPreviewEvent(this.previewContext,'advanced_action_completed');}, error: ()=>this.error='No pudimos consultar las cotizaciones. Inténtalo nuevamente.'
      });
  }
  discover() {
@@ -54,7 +61,7 @@ export class MoneyAgentComponent implements OnInit {
    this.busy=true; this.error=''; this.sources=[];
    this.http.post<{sources:{url:string;domain:string;title:string}[]}>(this.base+'/discover',this.pair())
      .pipe(takeUntilDestroyed(this.destroy),finalize(()=>this.busy=false)).subscribe({
-       next:r=>{this.sources=r.sources; if(!r.sources.length) this.error='No encontramos fuentes adicionales.';},
+       next:r=>{this.sources=r.sources;if(this.sources.length)countPreviewEvent(this.previewContext,'advanced_action_completed'); if(!r.sources.length) this.error='No encontramos fuentes adicionales.';},
        error:()=>this.error='No pudimos investigar fuentes nuevas. Espera unos segundos e inténtalo de nuevo.'
      });
  }
@@ -70,7 +77,7 @@ export class MoneyAgentComponent implements OnInit {
    this.alertBusy=true; this.alertError=''; this.notice='';
    this.http.post<Alert>(this.base+'/alerts',{...this.pair(),side:this.side,condition:this.condition,target:this.target,channel:this.channel})
      .pipe(takeUntilDestroyed(this.destroy),finalize(()=>this.alertBusy=false)).subscribe({
-       next:a=>{this.alerts=[a,...this.alerts];this.notice='Alerta guardada. Se activa una sola vez cuando el precio observado cumpla tu objetivo.';},
+       next:a=>{countPreviewEvent(this.previewContext,'advanced_action_completed');this.alerts=[a,...this.alerts];this.notice='Alerta guardada. Se activa una sola vez cuando el precio observado cumpla tu objetivo.';},
        error:e=>this.alertError=e.error?.code==='MONEY_PAIR_UNSUPPORTED'?'Todavía no monitorizamos este par de monedas.':e.status===429?'Alcanzaste el límite de alertas.':'No se pudo guardar la alerta.'
      });
  }
