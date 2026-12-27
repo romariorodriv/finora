@@ -5,7 +5,7 @@ from ..api.database import Database
 from .alerts import run_once
 
 def main():
-    if getenv("SARELA_MONEY_ALERTS") != "1":
+    if getenv("SARELA_MONEY_ENABLED") != "1" or getenv("SARELA_MONEY_ALERTS") != "1":
         raise SystemExit("MoneyCambio alerts disabled")
     db = Database(Settings.from_env())
     db.open()

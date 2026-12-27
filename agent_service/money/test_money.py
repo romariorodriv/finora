@@ -1,6 +1,6 @@
 import os
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from decimal import Decimal
 from unittest.mock import patch, Mock
 from contextlib import contextmanager
@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
-from .quotes import parse, compare, reached, eligible
+from .quotes import parse, compare, reached, eligible, source_availability
 from . import alerts
 from ..api.money import router
 
@@ -38,6 +38,66 @@ class QuotesTest(unittest.TestCase):
         self.assertEqual(compare(data,"SELL",Decimal(100))[0]["company"],"B")
         self.assertTrue(reached(Decimal("3.4"),Decimal("3.4"),"LTE"))
         self.assertFalse(reached(Decimal("3.39"),Decimal("3.4"),"GTE"))
+
+
+class AlertMatchingTest(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime(2026, 12, 25, 15, tzinfo=timezone.utc)
+
+    def quote(self, name, buy, sell, seconds=0, availability="UNKNOWN"):
+        return {**row(name, buy, sell), "observed_at": (self.now-timedelta(seconds=seconds)).isoformat(),
+                "availability": availability}
+
+    def find(self, quotes, side, condition, target):
+        return alerts.pick_alert_quote({"quotes": quotes},
+            {"side":side,"condition":condition,"target":Decimal(target)}, self.now)
+
+    def test_threshold_is_inclusive_and_selects_actual_matching_entity(self):
+        data = [self.quote("Barata","3.30","3.35"), self.quote("Objetivo","3.38","3.40")]
+        self.assertEqual(self.find(data, "BUY", "GTE", "3.40")["company"], "Objetivo")
+        self.assertEqual(self.find(data, "BUY", "LTE", "3.40")["company"], "Barata")
+        self.assertIsNone(self.find(data, "BUY", "LTE", "3.34"))
+        self.assertEqual(self.find(data, "SELL", "LTE", "3.30")["company"], "Barata")
+
+    def test_closed_stale_and_future_rows_do_not_consume_alert(self):
+        invalid = [self.quote("Cerrada","3.20","3.30",availability="CLOSED"),
+                   self.quote("Antigua","3.20","3.31",seconds=121),
+                   self.quote("Futura","3.20","3.32",seconds=-1)]
+        self.assertIsNone(self.find(invalid,"BUY","LTE","3.40"))
+        valid = self.quote("Observada","3.38","3.40")
+        self.assertEqual(self.find(invalid+[valid],"BUY","LTE","3.40")["company"],"Observada")
+
+    def test_euro_target_four_soles_no_prediction(self):
+        quote = self.quote("Ejemplo","3.95","4.00")
+        self.assertTrue(eligible("EUR","PEN"))
+        self.assertEqual(self.find([quote],"BUY","LTE","4.00")["rate"], Decimal("4.00"))
+        self.assertIsNone(self.find([quote],"BUY","LTE","3.99"))
+
+    def test_explicit_dated_closure_not_assumed_open(self):
+        html = "<p>Hola, debido a que hoy 25 de Diciembre es feriado por Navidad, no habrá atención.</p>"
+        self.assertEqual(source_availability("seguro",html,self.now),"CLOSED")
+        self.assertEqual(source_availability("seguro",html,self.now+timedelta(days=1)),"UNKNOWN")
+        self.assertEqual(source_availability("labels",html,self.now),"UNKNOWN")
+
+    def test_empty_worker_does_not_query_sources_or_deliver(self):
+        db = Mock()
+        conn = Mock()
+        conn.execute.return_value.fetchall.return_value = []
+        @contextmanager
+        def tx():
+            yield conn
+        db.tx = tx
+        lookup, notify = Mock(), Mock()
+        self.assertEqual(alerts.run_once(db, lookup, notify), 0)
+        lookup.assert_not_called()
+        notify.assert_not_called()
+
+    def test_notification_identifies_observed_source_and_limit(self):
+        message = alerts.alert_message({"side":"BUY","currency":"EUR","counter":"PEN","target":Decimal("4.00"),
+            "company":"Ejemplo","observed_rate":Decimal("4.00"),"source_url":"https://example.invalid/",
+            "observed_at":self.now.isoformat()})
+        for part in ("EUR","4.00","Ejemplo","https://example.invalid/","referencial", "comisiones"):
+            self.assertIn(part,message)
 
 
 class RouterTest(unittest.TestCase):

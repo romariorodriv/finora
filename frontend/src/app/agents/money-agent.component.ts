@@ -12,7 +12,7 @@ type Channel = 'APP' | 'EMAIL';
 interface Quote { company: string; url: string; rate: string; counter_amount: string; observed_at: string; }
 interface Comparison { status: string; quotes: Quote[]; unavailable: string[]; sources_checked: number; }
 interface Alert { id: string; currency: string; counter: string; side: Side; condition: 'LTE' | 'GTE'; target: string;
- channel: Channel; state: 'ACTIVE' | 'TRIGGERED' | 'CANCELLED' | 'EXPIRED'; delivery: 'NONE' | 'PENDING' | 'SENT' | 'FAILED'; expires_at: string; observed_rate?: string; company?: string; source_url?: string; }
+ channel: Channel; state: 'ACTIVE' | 'TRIGGERED' | 'CANCELLED' | 'EXPIRED'; delivery: 'NONE' | 'PENDING' | 'SENT' | 'FAILED'; expires_at: string; observed_rate?: string; company?: string; source_url?: string; observed_at?: string; last_checked_at?: string; }
 interface Capabilities { enabled: boolean; alerts: boolean; email: boolean; discovery: boolean; whatsapp: boolean; }
 
 @Component({

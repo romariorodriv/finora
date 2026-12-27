@@ -5,6 +5,7 @@ from decimal import Decimal, InvalidOperation
 from html.parser import HTMLParser
 from threading import Lock
 from time import monotonic
+from zoneinfo import ZoneInfo
 import re
 
 import httpx
@@ -42,10 +43,31 @@ class VisibleText(HTMLParser):
             self.parts.append(data)
 
 
-def parse(name, html, currency, counter="PEN"):
+def visible_text(html):
     parser = VisibleText()
     parser.feed(html)
-    text = " ".join(" ".join(parser.parts).split())
+    return " ".join(" ".join(parser.parts).split())
+
+
+def source_availability(adapter, html, now=None):
+    """Only recognize an explicit, dated closure on the reviewed provider page.
+
+    Missing evidence stays UNKNOWN. The read time never proves a provider is open.
+    """
+    if adapter != "seguro":
+        return "UNKNOWN"
+    today = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo("America/Lima"))
+    months = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+              "agosto", "septiembre", "octubre", "noviembre", "diciembre")
+    match = re.search(r"\bhoy\s+(\d{1,2})\s+de\s+([a-z]+)[^.]{0,150}\bno habr[aá] atenci[oó]n",
+                      visible_text(html), re.I)
+    if match and int(match.group(1)) == today.day and match.group(2).lower() == months[today.month-1]:
+        return "CLOSED"
+    return "UNKNOWN"
+
+
+def parse(name, html, currency, counter="PEN"):
+    text = visible_text(html)
     pen = r"(?:S\s*/\s*\.?\s*|PEN\s*)?"
     if name == "labels" and currency == "USD" and counter == "PEN":
         pattern = r"\bCompra\s*:?\s*" + pen + RATE + r"\s*(?:Dólares a soles\s*)?\bVenta\s*:?\s*" + pen + RATE
@@ -99,11 +121,13 @@ def fetch(source, currency, counter):
                     chunks.extend(chunk)
                     if len(chunks) > 2_000_000 or monotonic()-started > 10:
                         return None
-                rates = parse(adapter, chunks.decode(response.encoding or "utf-8", errors="replace"), currency, counter)
+                html = chunks.decode(response.encoding or "utf-8", errors="replace")
+                rates = parse(adapter, html, currency, counter)
         if not rates or not any(rates):
             return None
         return {"company": name, "url": url, "buy": rates[0], "sell": rates[1],
-                "observed_at": datetime.now(timezone.utc).isoformat()}
+                "observed_at": datetime.now(timezone.utc).isoformat(),
+                "availability": source_availability(adapter, html)}
     except (httpx.HTTPError, ValueError, LookupError):
         return None
 

@@ -22,6 +22,25 @@ describe('MoneyCambio',()=>{
     expect(fixture.nativeElement.textContent).toContain('Recibes aprox.');
     http.verify();
   });
+  it('shows a triggered EUR alert with the company and reference price',()=>{
+    const fixture=TestBed.createComponent(MoneyAgentComponent);
+    fixture.detectChanges();
+    const http=TestBed.inject(HttpTestingController);
+    http.expectOne(base+'/capabilities').flush({enabled:true,alerts:true,email:false,discovery:false,whatsapp:false});
+    http.expectOne(base+'/alerts').flush([{id:'trigger',currency:'EUR',counter:'PEN',side:'BUY',
+      condition:'LTE',target:'4.00',channel:'APP',state:'TRIGGERED',delivery:'NONE',expires_at:'2027-01-23',
+      observed_rate:'3.99',company:'Casa de prueba',source_url:'https://example.invalid/',
+      observed_at:'2026-12-26T16:00:00Z'}]);
+    fixture.componentInstance.tab='ALERTS';
+    fixture.detectChanges();
+    const screen=fixture.nativeElement as HTMLElement;
+    expect(screen.textContent).toContain('Casa de prueba');
+    expect(screen.textContent).toContain('3.99');
+    expect(screen.textContent).toContain('Consultada:');
+    expect(screen.textContent).toContain('Precio referencial');
+    expect(screen.querySelector('a')?.getAttribute('href')).toBe('https://example.invalid/');
+    http.verify();
+  });
   it('creates and cancels a threshold owned by the signed-in user',()=>{
     const fixture=TestBed.createComponent(MoneyAgentComponent);
     fixture.detectChanges();

@@ -27,7 +27,7 @@
             <div class="fields"><label>Avísame cuando <select [(ngModel)]="condition"><option value="LTE">Sea menor o igual a</option><option value="GTE">Sea mayor o igual a</option></select></label>
             <label>Precio objetivo ({{counter}}) <input type="number" min="0.000001" max="100000" step="0.000001" [(ngModel)]="target" placeholder="Ej. 3.40"></label></div>
             <label>¿Dónde te avisamos?<select [(ngModel)]="channel"><option value="APP">En Sarela</option><option value="EMAIL" [disabled]="!caps?.email">Correo de mi cuenta {{caps?.email?'':'(por configurar)'}}</option></select></label>
-            <p class="hint">WhatsApp aún no disponible. Las alertas duran 30 días, se activan una vez y no realizan operaciones de cambio.</p>
+            <p class="hint">Sarela solo compara precios publicados; el seguimiento no predice el mercado ni consume tokens de IA. Las alertas duran 30 días, se activan una vez y no realizan operaciones de cambio. WhatsApp aún no disponible.</p>
             <button type="button" class="primary" (click)="createAlert()" [disabled]="!validPair || !validTarget || alertBusy">{{alertBusy?'Guardando…':'Crear alerta'}}</button>
           </ng-container>
         </ng-container>
@@ -55,7 +55,7 @@
       <p *ngIf="notice" role="status">{{notice}}</p><p *ngIf="alertError" role="alert" class="notice">{{alertError}}</p>
       <p *ngIf="loadingAlerts">Cargando alertas…</p>
       <p *ngIf="!loadingAlerts && !alerts.length">Aún no tienes alertas.</p>
-      <div class="quote" *ngFor="let a of alerts"><div><h3>{{a.side==='BUY'?'Comprar':'Vender'}} {{a.currency}} {{a.condition==='LTE'?'≤':'≥'}} {{a.target | number:'1.2-6'}} {{a.counter}}</h3><span>{{status(a)}} · {{a.channel==='EMAIL'?'Correo':'Sarela'}}</span><small>Vence {{a.expires_at | date:'shortDate'}}</small><p *ngIf="a.observed_rate">{{a.company}}: {{a.observed_rate | number:'1.2-6'}} <a [href]="a.source_url" target="_blank" rel="noopener noreferrer">Ver fuente</a></p></div><button type="button" *ngIf="a.state==='ACTIVE'" (click)="cancel(a.id)" [disabled]="alertBusy">Cancelar</button></div>
+      <div class="quote" *ngFor="let a of alerts"><div><h3>{{a.side==='BUY'?'Comprar':'Vender'}} {{a.currency}} {{a.condition==='LTE'?'≤':'≥'}} {{a.target | number:'1.2-6'}} {{a.counter}}</h3><span>{{status(a)}} · {{a.channel==='EMAIL'?'Correo':'Sarela'}}</span><small>Vence {{a.expires_at | date:'shortDate'}}</small><small *ngIf="a.last_checked_at && a.state==='ACTIVE'">Última revisión: {{a.last_checked_at | date:'short'}}</small><div *ngIf="a.observed_rate"><p><strong>{{a.company}}</strong> alcanzó tu objetivo: {{a.observed_rate | number:'1.2-6'}} {{a.counter}} / {{a.currency}}.</p><small *ngIf="a.observed_at">Consultada: {{a.observed_at | date:'short'}}</small><small>Precio referencial; confirma disponibilidad y comisiones.</small><a *ngIf="a.source_url" [href]="a.source_url" target="_blank" rel="noopener noreferrer">Ver fuente original ↗</a></div></div><button type="button" *ngIf="a.state==='ACTIVE'" (click)="cancel(a.id)" [disabled]="alertBusy">Cancelar</button></div>
     </section>
   </ng-container>
 </div>
