@@ -233,14 +233,38 @@ a {
 .hint {
   margin: 10px 0;
 }
-aside {
-  margin: 16px auto;
-  text-align: center;
-  max-width: 420px;
+.discovery {
+  margin-top: 16px;
 }
-aside button {
-  text-decoration: underline;
-  text-underline-offset: 4px;
+.discovery h2 {
+  margin-bottom: 6px;
+}
+.discovery p {
+  font-size: 14px;
+}
+.discovery-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 12px;
+  border: 1px solid #b8d8cb;
+  color: #047857;
+  background: #fff;
+}
+.discovery-results {
+  border-top: 1px solid #e6ece9;
+  margin-top: 14px;
+  padding-top: 12px;
+}
+.discovery-results h3 {
+  font-size: 15px;
+  margin-bottom: 6px;
+}
+.discovery-results ul {
+  padding-inline-start: 20px;
+  margin: 4px 0 0;
 }
 .alert-card {
   padding-top: 16px;
