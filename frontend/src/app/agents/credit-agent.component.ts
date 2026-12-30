@@ -1,4 +1,5 @@
 import { Component, DestroyRef, inject, Input } from '@angular/core';
+import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
@@ -11,7 +12,7 @@ import { ratingReasons, CreditDemo, CreditInspection, CreditObjective, CreditSea
 @Component({
   selector: 'app-credit-agent',
   standalone: true,
-  imports: [FormsModule],
+  imports: [CommonModule, FormsModule],
   templateUrl: './credit-agent.component.html',
   styleUrls: ['./credit-agent.component.css']
 })
@@ -29,7 +30,7 @@ export class CreditAgentComponent {
     if(value?.product!=='credit')return;
     this.previewContext=value;
     if(value.goal){ this.amount=value.goal.amount;this.term=value.goal.term_months;this.objective=value.goal; }
-    if(value.result){this.result=value.result;this.status='Recuperamos tu consulta gratuita. Puedes ampliar la investigación cuando quieras.';}
+    if(value.result){this.result=value.result;this.editing=false;this.closeReview();this.status=value.result.candidates.length ? '' : 'No encontramos páginas para esta consulta.';}
   }
   busy = false;
   status = '';
@@ -37,6 +38,8 @@ export class CreditAgentComponent {
   result: CreditSearchResult | null = null;
   inspection: CreditInspection | null = null;
   demo: CreditDemo | null = null;
+  editing = false;
+  reviewOpen = false;
   reviewed = false;
   testFill = false;
   demoAuthorized = false;
@@ -45,6 +48,39 @@ export class CreditAgentComponent {
   get valid(): boolean {
     return Number.isInteger(this.amount) && this.amount! > 0 && this.amount! <= 100000000 &&
       Number.isInteger(this.term) && this.term! > 0 && this.term! <= 360;
+  }
+
+  candidateTitle(title: string, domain: string): string {
+    const text = (title || '').trim();
+    if (!text || text.toLowerCase() === domain.toLowerCase()) return 'Canal de crédito';
+    const suffix = ' · ' + domain;
+    return text.toLowerCase().endsWith(suffix.toLowerCase()) ? text.slice(0, -suffix.length).trim() || 'Canal de crédito' : text;
+  }
+
+  edit() {
+    if (!this.result || this.busy) return;
+    this.editing = true;
+    this.closeReview();
+  }
+
+  cancelEdit() {
+    if (this.busy) return;
+    if (this.objective) {
+      this.amount = this.objective.amount;
+      this.term = this.objective.term_months;
+    }
+    this.editing = false;
+  }
+
+  openReview() {
+    if (this.busy || this.editing || !this.result?.search_id || !this.result.candidates.length) return;
+    this.reviewOpen = true;
+  }
+
+  closeReview() {
+    this.reviewOpen = false;
+    this.reviewed = false;
+    this.testFill = false;
   }
 
   sourceClicked() { countEvent('credit_source_clicked'); }
@@ -84,8 +120,8 @@ export class CreditAgentComponent {
     this.rated = this.saving = false;
     this.comment = this.ratingError = '';
     this.objective = {amount: this.amount!, term_months: this.term!};
-    this.result = null; this.inspection = null; this.reviewed = false; this.testFill = false;
-    this.begin('Buscando páginas públicas de crédito…');
+    this.result = null; this.inspection = null; this.editing = false; this.closeReview();
+    this.begin('Buscando opciones de crédito…');
     this.api.searchCredit(fresh ? {...this.objective, fresh: true} : this.objective).pipe(
       takeUntilDestroyed(this.destroy), finalize(() => this.busy = false)
     ).subscribe({
@@ -95,29 +131,27 @@ export class CreditAgentComponent {
         if(result.candidates.length)countPreviewEvent(this.previewContext,'advanced_action_completed');
         this.researchId = result.research_id ?? null;
         this.result = result; this.status = result.candidates.length
-        ? (result.discovery_source === 'MEMORY'
-          ? 'Encontré canales revisados anteriormente. Podemos volver a comprobarlos; ninguna entidad ha evaluado tu solicitud.'
-          : 'Encontré páginas para revisar. Ninguna entidad ha evaluado tu solicitud.')
+        ? ''
         : ['PROVIDER_INCOMPLETE','NO_COMPLETED_SEARCH'].includes(result.status)
-          ? 'El proveedor no completó la búsqueda. Inténtalo más tarde.'
-          : 'No encontré páginas utilizables en esta búsqueda.'; },
+          ? 'No pudimos completar la búsqueda. Inténtalo más tarde.'
+          : 'No encontramos páginas para esta consulta. Prueba con otro monto o plazo.'; },
       error: err => { countEvent('credit_search_failed'); this.researchId = err.error?.research_id ?? null; this.failed(err); }
     });
   }
 
   inspect() {
-    if (this.busy || !this.reviewed || !this.result?.search_id) return;
+    if (this.busy || this.editing || !this.reviewed || !this.result?.search_id) return;
     const id = this.result.search_id;
     // The ticket can only be used once, even if the request fails.
     this.result = {...this.result, search_id: null};
-    this.reviewed = false;
-    this.begin('Revisando las páginas públicas autorizadas…');
-    this.api.inspectCredit(id, this.localDemo && this.testFill).pipe(takeUntilDestroyed(this.destroy),
+    const testFill = this.localDemo && this.testFill;
+    this.closeReview();
+    this.begin('Revisando los requisitos…');
+    this.api.inspectCredit(id, testFill).pipe(takeUntilDestroyed(this.destroy),
       finalize(() => this.busy = false)).subscribe({
       next: result => { this.inspection = result; this.status = result.fill_test?.status === 'FILLED_PENDING_REVIEW'
         ? 'Formulario rellenado con datos ficticios y verificado sin conexión.'
-        : result.requirements ? 'Encontré campos para revisar. Puedes continuar en la página de la entidad.'
-        : 'No pude confirmar un formulario utilizable en esta revisión.'; },
+        : ''; },
       error: err => this.failed(err)
     });
   }
@@ -143,7 +177,7 @@ export class CreditAgentComponent {
     this.error = err.status === 429 ? 'Hay otra consulta en curso o acabas de buscar. Espera unos segundos.'
       : code === 'CREDIT_SEARCH_DISABLED' ? 'La búsqueda aún no está habilitada en este servidor.'
       : code === 'CREDIT_SEARCH_EXPIRED' ? 'La revisión venció. Realiza una nueva búsqueda.'
-      : code === 'CREDIT_RESEARCH_DISABLED' ? 'La inspección de páginas aún no está habilitada en este servidor.'
+      : code === 'CREDIT_RESEARCH_DISABLED' ? 'La revisión de requisitos no está disponible por ahora.'
       : code === 'LOCAL_RESEARCH_DISABLED' ? 'Esta prueba solo está disponible en el servidor local habilitado.'
       : code === 'CREDIT_BROWSER_UNAVAILABLE' ? 'No se pudo iniciar el navegador. Puedes abrir las páginas encontradas directamente.'
       : 'No se pudo completar la operación. No se ha enviado ninguna solicitud real.';
