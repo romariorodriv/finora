@@ -138,6 +138,7 @@ export class MoneyAgentComponent implements OnInit {
     this.result = undefined;
     this.error = '';
     this.discoveryError = '';
+    this.sources = [];
   }
   difference(q: Quote, best: Quote) {
     return (
@@ -216,7 +217,7 @@ export class MoneyAgentComponent implements OnInit {
       });
   }
   discover() {
-    if (!this.caps?.discovery || !this.validPair || this.busy) return;
+    if (this.tab !== 'COMPARE' || !this.result || !this.caps?.discovery || !this.validPair || this.busy) return;
     this.busy = true;
     this.discovering = true;
     this.discoveryError = '';
