@@ -4,7 +4,7 @@ import { map, Observable } from 'rxjs';
 import { normalizeDashboard } from '../dashboard.utils';
 import { environment } from '../../../environments/environment';
 import {
-  AssistantAnswer, ResearchMetrics,
+  AssistantAnswer, ResearchMetrics, PilotReport, AdminUsers, AdminCreditFeedback,
   CreditObjective, CreditSearchResult, CreditInspection, CreditDemo,
   CategoryDetailResponse,
   DashboardResponse,
@@ -31,6 +31,18 @@ export class ApiService {
 
   creditMetrics() {
     return this.http.get<ResearchMetrics>(this.baseUrl + '/credit/metrics');
+  }
+
+  adminPilot(params: Record<string,string>) {
+    return this.http.get<PilotReport>(this.baseUrl + '/admin/pilot', {params});
+  }
+
+  adminCreditFeedback(offset = 0) {
+    return this.http.get<AdminCreditFeedback>(this.baseUrl + '/admin/credit-feedback', {params:{offset}});
+  }
+
+  adminUsers(offset = 0) {
+    return this.http.get<AdminUsers>(this.baseUrl + '/admin/users', {params: {offset}});
   }
 
   searchCredit(body: CreditObjective): Observable<CreditSearchResult> {
@@ -138,3 +150,4 @@ export class ApiService {
     return this.http.delete<void>(`${this.baseUrl}/integrations/gmail`);
   }
 }
+

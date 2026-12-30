@@ -180,3 +180,26 @@ export interface ResearchMetrics {
   reasons:{reason:string; hits:number}[];
   events:{event:string; hits:number}[];
 }
+
+
+export type PilotProduct = 'credit' | 'fx' | 'home';
+export interface PilotEvent {
+  product: PilotProduct; utm_source: string; utm_medium: string; utm_campaign: string;
+  event: string; hits: number;
+}
+export interface PilotFeedback {
+  created_at: string; product: PilotProduct; utm_source: string; utm_medium: string;
+  utm_campaign: string; utm_content: string; helpful: boolean; reason: string|null; comment: string|null;
+}
+export interface PilotReport {
+  start: string; end: string; events: PilotEvent[]; feedback: PilotFeedback[];
+  has_more_feedback: boolean; options: {utm_source:string;utm_campaign:string}[];
+}
+export interface AdminUsers {
+  total: number; users: {email:string;role:string;created_at:string}[]; has_more:boolean;
+}
+export interface AdminCreditFeedback {
+  start:string; end:string;
+  feedback:{created_at:string;helpful:boolean;reason:string|null;comment:string|null}[];
+  has_more:boolean;
+}

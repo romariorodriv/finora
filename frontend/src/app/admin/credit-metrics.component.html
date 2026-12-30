@@ -1,0 +1,120 @@
+<div class="admin-shell">
+  <header class="page-head">
+    <div><p class="eyebrow">SARELA ADMIN</p><h1>Administración</h1><p class="muted">Actividad y feedback del MVP</p></div>
+    <button type="button" class="secondary" (click)="refresh()" [disabled]="loading">Actualizar</button>
+  </header>
+  <nav class="tabs" aria-label="Administración">
+    @for(item of tabs; track item.id){
+      <button type="button" [class.active]="tab===item.id" [attr.aria-current]="tab===item.id?'page':null" (click)="selectTab(item.id)">{{item.label}}</button>
+    }
+  </nav>
+  @if(tab!=='users' && tab!=='history'){
+    <form class="surface filters" (ngSubmit)="apply()">
+      <label>Desde<input type="date" name="start" [(ngModel)]="start"></label>
+      <label>Hasta<input type="date" name="end" [(ngModel)]="end"></label>
+      <label>Agente<select name="product" [(ngModel)]="product"><option value="">Todos</option><option value="credit">Credit</option><option value="fx">FX</option><option value="home">Inicio</option></select></label>
+      <label>Tráfico<select name="traffic" [(ngModel)]="traffic"><option value="external">Sin pruebas etiquetadas</option><option value="qa">Solo pruebas etiquetadas</option><option value="all">Todo el tráfico</option></select></label>
+      <label>Origen<select name="source" [(ngModel)]="source"><option value="*">Todos</option><option value="">Sin etiqueta</option>@if(source!=='*' && source!=='' && !sourceOptions.includes(source)){<option [value]="source">{{source}}</option>}@for(s of sourceOptions;track s){<option [value]="s">{{s}}</option>}</select></label>
+      <label>Campaña<select name="campaign" [(ngModel)]="campaign"><option value="*">Todas</option><option value="">Sin campaña</option>@if(campaign!=='*' && campaign!=='' && !campaignOptions.includes(campaign)){<option [value]="campaign">{{campaign}}</option>}@for(c of campaignOptions;track c){<option [value]="c">{{c}}</option>}</select></label>
+      <div class="filter-actions"><button class="primary" type="submit" [disabled]="loading">Aplicar filtros</button><button type="button" class="text-button" (click)="clearFilters()">Limpiar</button></div>
+    </form>
+  }
+  @if(loading){<p role="status" class="surface muted">Cargando información…</p>}
+  @if(error){<div class="surface" role="alert"><p>{{error}}</p><button class="secondary" (click)="refresh()">Reintentar</button></div>}
+  @if(report;as d){
+    @if(tab==='overview' || tab==='campaigns' || tab==='feedback'){
+      <p class="scope">{{d.start}} a {{d.end}} · Hora de Lima · {{activeFilters}}</p>
+    }
+    @if(tab==='overview'){
+      <div class="kpis">
+        <article class="surface kpi"><span>Visitas a agentes</span><strong>{{visits}}</strong><small>Sesiones de producto</small></article>
+        <article class="surface kpi"><span>Iniciaron consulta</span><strong>{{queries}}</strong><small>{{rate(queries,visits)}} de visitas</small></article>
+        <article class="surface kpi"><span>Obtuvieron resultado</span><strong>{{results}}</strong><small>{{rate(results,visits)}} de visitas</small></article>
+        <article class="surface kpi"><span>Nuevos registros atribuidos</span><strong>{{hits('signup_completed')}}</strong><small>OAuth confirmado</small></article>
+      </div>
+      <div class="overview-grid">
+        <section class="surface">
+          <h2>Embudo por agente</h2>
+          @for(p of selectedProducts;track p){
+            <div class="funnel"><h3>{{names[p]}}</h3>
+              @for(stage of stages;track stage.key){
+                <div class="funnel-line"><span>{{stage.label}}</span><b>{{hits(stage.key,p)}}</b></div>
+                <div class="track"><div class="fill" [style.width.%]="barWidth(hits(stage.key,p),hits('product_view',p))"></div></div>
+              }
+            </div>
+          }@empty{<p class="muted">Inicio no tiene un embudo de consultas.</p>}
+          <p class="muted note">Recuentos por sesión, no personas únicas. Las etapas son agregados, no cohortes individuales. Las pruebas sin etiqueta pueden estar incluidas.</p>
+        </section>
+        <section class="surface">
+          <h2>Calidad de la experiencia</h2>
+          <div class="detail"><span>FX con precios comparables</span><b>{{hits('comparable_result','fx')}}</b></div>
+          <div class="detail"><span>Consultas sin resultados</span><b>{{hits('preview_empty')}}</b></div>
+          <div class="detail"><span>Errores o límites</span><b>{{hits('preview_failed')}}</b></div>
+          <div class="detail"><span>Fuentes abiertas</span><b>{{hits('result_source_clicked')}}</b></div>
+          <div class="detail"><span>Opiniones positivas / negativas</span><b>{{hits('feedback_yes')}} / {{hits('feedback_no')}}</b></div>
+          <div class="detail"><span>Accesos a cuentas existentes</span><b>{{hits('login_completed')}}</b></div>
+          <div class="detail"><span>Acciones avanzadas</span><b>{{hits('advanced_action_completed')}}</b></div>
+        </section>
+      </div>
+    }
+    @if(tab==='campaigns'){
+      <section class="surface"><h2>Rendimiento por campaña</h2><p class="muted">Sesiones atribuidas a etiquetas UTM. Sin datos de inversión publicitaria.</p>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Campañas"><table>
+          <thead><tr><th>Agente</th><th>Origen / medio</th><th>Campaña</th><th>Visitas</th><th>Consultaron</th><th>Resultado</th><th>Registros</th><th>Opiniones + / −</th></tr></thead>
+          <tbody>@for(row of campaigns;track row.product+'|'+row.source+'|'+row.medium+'|'+row.campaign){
+            <tr><td>{{names[row.product]}}</td><td>{{row.source||'Sin etiqueta'}} / {{row.medium||'—'}}</td><td>{{row.campaign||'Sin campaña'}}</td><td>{{row.visits}}</td><td>{{row.queries}}</td><td>{{row.results}}</td><td>{{row.signups}}</td><td>{{row.positive}} / {{row.negative}}</td></tr>
+          }@empty{<tr><td colspan="8">No hay actividad con estos filtros.</td></tr>}</tbody>
+        </table></div>
+      </section>
+    }
+    @if(tab==='feedback'){
+      <div class="kpis feedback-kpis">
+        <article class="surface kpi"><span>Opiniones positivas</span><strong>{{hits('feedback_yes')}}</strong></article>
+        <article class="surface kpi"><span>Opiniones negativas</span><strong>{{hits('feedback_no')}}</strong></article>
+      </div>
+      <section class="surface"><h2>Comentarios del piloto</h2><p class="muted">Opiniones asociadas a consultas públicas verificadas.</p>
+        @for(item of d.feedback;track $index){
+          <article class="feedback-item">
+            <div class="feedback-head"><b>{{names[item.product]}}</b><span class="rating" [class.negative]="!item.helpful">{{item.helpful?'Útil':'No fue útil'}}</span></div>
+            <p class="muted note">{{item.created_at | date:'dd/MM/yyyy HH:mm':'-0500'}} · {{item.utm_campaign||'Sin campaña'}} · {{item.utm_source||'Sin etiqueta'}}</p>
+            @if(item.reason){<b>{{reasons[item.reason]||item.reason}}</b>}
+            <p class="comment">{{item.comment||'Sin comentario adicional.'}}</p>
+          </article>
+        }@empty{<p class="empty">Todavía no hay opiniones con estos filtros.</p>}
+        <div class="pagination"><button class="secondary" [disabled]="offset===0" (click)="loadReport(offset-50)">Anterior</button><span>Página {{offset/50+1}}</span><button class="secondary" [disabled]="!d.has_more_feedback" (click)="loadReport(offset+50)">Siguiente</button></div>
+      </section>
+    }
+  }
+  @if(tab==='users' && users;as d){
+    <section class="surface"><div class="section-head"><h2>Usuarios registrados</h2><span class="total">{{d.total}} cuentas</span></div>
+      <p class="muted">Todas las cuentas existentes. Este listado no está atribuido a las campañas y es exclusivo de administración.</p>
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Usuarios"><table><thead><tr><th>Correo</th><th>Rol</th><th>Registro (Lima)</th></tr></thead>
+      <tbody>@for(user of d.users;track user.email){<tr><td>{{user.email}}</td><td>{{user.role}}</td><td>{{user.created_at | date:'dd/MM/yyyy HH:mm':'-0500'}}</td></tr>}@empty{<tr><td colspan="3">Sin cuentas.</td></tr>}</tbody></table></div>
+      <div class="pagination"><button class="secondary" [disabled]="userOffset===0" (click)="loadUsers(userOffset-50)">Anterior</button><span>Página {{userOffset/50+1}}</span><button class="secondary" [disabled]="!d.has_more" (click)="loadUsers(userOffset+50)">Siguiente</button></div>
+    </section>
+  }
+  @if(tab==='history' && history;as d){
+    <section class="surface"><h2>Investigaciones históricas de Credit</h2><p class="muted">Datos acumulados anteriores y actuales; no se filtran por campaña.</p>
+      <div class="detail"><span>Investigaciones</span><b>{{d.summary.total}}</b></div>
+      <div class="detail"><span>Fallidas</span><b>{{d.summary.failed}}</b></div>
+      <div class="detail"><span>Opiniones positivas / negativas</span><b>{{d.summary.positive}} / {{d.summary.negative}}</b></div>
+      <div class="detail"><span>Tiempo promedio</span><b>{{d.summary.average_ms ?? '—'}} ms</b></div>
+      <h3>Motivos de insatisfacción</h3>
+      @for(item of d.reasons;track item.reason){<div class="detail"><span>{{legacyReasons[item.reason]||item.reason}}</span><b>{{item.hits}}</b></div>}@empty{<p class="muted">Sin opiniones negativas.</p>}
+      <h3>Últimos 30 días con actividad</h3>
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Histórico Credit"><table><thead><tr><th>Fecha</th><th>Consultas</th><th>Fallidas</th><th>Positivas</th><th>Negativas</th><th>Media (ms)</th></tr></thead><tbody>
+      @for(day of d.days;track day.day){<tr><td>{{day.day}}</td><td>{{day.total}}</td><td>{{day.failed}}</td><td>{{day.positive}}</td><td>{{day.negative}}</td><td>{{day.average_ms??'—'}}</td></tr>}@empty{<tr><td colspan="6">Sin actividad.</td></tr>}</tbody></table></div>
+      @if(creditFeedback;as ratings){
+        <h3>Comentarios de Credit registrado</h3>
+        <p class="muted">Del {{ratings.start}} al {{ratings.end}} · Sin atribución de campaña ni exclusión de pruebas.</p>
+        @for(item of ratings.feedback;track $index){
+          <article class="feedback-item"><div class="feedback-head"><b>{{item.created_at | date:'dd/MM/yyyy HH:mm':'-0500'}}</b><span class="rating" [class.negative]="!item.helpful">{{item.helpful?'Útil':'No fue útil'}}</span></div>
+            @if(item.reason){<b>{{legacyReasons[item.reason]||item.reason}}</b>}
+            <p class="comment">{{item.comment||'Sin comentario adicional.'}}</p></article>
+        }@empty{<p class="muted">Sin opiniones registradas en el período.</p>}
+        <div class="pagination"><button class="secondary" [disabled]="creditOffset===0" (click)="loadHistory(creditOffset-50)">Anterior</button><span>Página {{creditOffset/50+1}}</span><button class="secondary" [disabled]="!ratings.has_more" (click)="loadHistory(creditOffset+50)">Siguiente</button></div>
+      }
+      <details><summary>Eventos históricos sin filtro</summary>@for(item of d.events;track item.event){<div class="detail"><span>{{item.event}}</span><b>{{item.hits}}</b></div>}</details>
+    </section>
+  }
+</div>

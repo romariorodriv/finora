@@ -1,59 +1,115 @@
-import {Component, inject} from '@angular/core';
+import {Component, inject, OnDestroy} from '@angular/core';
+import {CommonModule} from '@angular/common';
+import {FormsModule} from '@angular/forms';
+import {Subscription, forkJoin} from 'rxjs';
 import {ApiService} from '../core/services/api.service';
-import {ResearchMetrics, ratingReasons} from '../core/models/api.models';
+import {eventHits,percentage,campaignRows} from './pilot-dashboard.utils';
+import {AdminUsers, AdminCreditFeedback, PilotProduct, PilotReport, ResearchMetrics, ratingReasons} from '../core/models/api.models';
+
+type Tab = 'overview' | 'campaigns' | 'feedback' | 'users' | 'history';
+export const productNames: Record<PilotProduct,string> = {credit:'Sarela Credit',fx:'Sarela FX',home:'Inicio'};
+export const pilotReasons: Record<string,string> = {
+  coverage:'Faltaron opciones', incorrect:'Información incorrecta', unclear:'Difícil de entender',
+  slow:'Demoró demasiado', irrelevant:'No era lo que buscaba', other:'Otro motivo'
+};
 
 @Component({
   selector:'app-credit-metrics', standalone:true,
-  styles:[`
-    :host{display:block;min-width:0;max-width:100%;padding:16px;color:#0c1a30}
-    .stats{display:flex;gap:16px;flex-wrap:wrap}.stats b{padding:16px;background:#ecf7f2;border-radius:12px}
-    .scroll{overflow:auto}table{width:100%;text-align:left}th,td{padding:10px;border-bottom:1px solid #ccc}
-    li{overflow-wrap:anywhere}button{padding:10px}
-  `],
-  template:`
-    <h1>Métricas de Sarela</h1>
-    @if (data; as d) {
-      <p>Búsquedas iniciadas tras los controles de acceso. Incluye búsquedas completas sin resultados. La inspección opcional se contabiliza aparte del tiempo de búsqueda.</p>
-      <div class="stats">
-        <b>Investigaciones · {{d.summary.total}}</b><b>Fallidas · {{d.summary.failed}}</b>
-        <b>Completadas · {{d.summary.total ? ((1-d.summary.failed/d.summary.total)*100).toFixed(1)+'%' : '—'}}</b>
-        <b>Positivas · {{d.summary.positive}}</b><b>Negativas · {{d.summary.negative}}</b>
-        <b>Promedio · {{d.summary.average_ms ?? '—'}} ms</b><b>Coste · Sin datos de facturación</b>
-      </div>
-      <h2>Motivos de insatisfacción</h2>
-      <ul>@for (item of d.reasons; track item.reason) {<li>{{labels[item.reason] || 'Sin motivo'}} · {{item.hits}}</li>} @empty {<li>Sin opiniones negativas.</li>}</ul>
-      <h2>Últimos 30 días con actividad · Lima</h2>
-      <div class="scroll" tabindex="0" role="region" aria-label="Evolución de investigaciones">
-        <table><thead><tr><th>Fecha</th><th>Total</th><th>Fallidas</th><th>Positivas</th><th>Negativas</th><th>Media (ms)</th></tr></thead>
-        <tbody>@for (day of d.days; track day.day) {
-          <tr><td>{{day.day}}</td><td>{{day.total}}</td><td>{{day.failed}}</td><td>{{day.positive}}</td><td>{{day.negative}}</td><td>{{day.average_ms}}</td></tr>
-        } @empty {<tr><td colspan="6">Todavía no hay búsquedas.</td></tr>}</tbody></table>
-      </div>
-      <h2>Embudo de acceso público</h2>
-      <p>Las consultas se cuentan por intento y las visitas por sesión de producto. La deduplicación se realiza en memoria. No son usuarios únicos; reinicios y nuevas sesiones pueden generar recuentos adicionales.</p>
-      <div class="scroll" tabindex="0" role="region" aria-label="Embudo de acceso público"><table>
-      <thead><tr><th>Etapa</th><th>Credit</th><th>FX</th></tr></thead><tbody>
-      @for(stage of stages;track stage[0]){<tr><td>{{stage[1]}}</td><td>{{hits('credit',stage[0])}}</td><td>{{hits('fx',stage[0])}}</td></tr>}
-      </tbody></table></div>
-      <h2>Eventos históricos y detalle</h2><p>Recuentos agregados del navegador. Pueden incluir visitas repetidas.</p>
-      <ul>@for(item of d.events; track item.event){<li>{{item.event}} · {{item.hits}}</li>}</ul>
-    } @else { <p role="status">{{message}}</p> }
-    <button (click)="load()">Actualizar</button>`
+  imports:[CommonModule,FormsModule],
+  templateUrl:'./credit-metrics.component.html',
+  styleUrl:'./credit-metrics.component.css'
 })
-export class CreditMetricsComponent {
+export class CreditMetricsComponent implements OnDestroy {
   private api = inject(ApiService);
-  labels: Record<string,string> = ratingReasons;
-  data?: ResearchMetrics;
-  message = '';
-  stages = [['product_view','Visitas'],['preview_started','Consultas iniciadas'],['preview_completed','Con resultados'],['result_viewed','Resultados mostrados'],['comparable_result','FX con dos o más precios'],['preview_empty','Sin resultados'],['preview_failed','Errores o límites'],['result_source_clicked','Fuentes abiertas'],['signup_cta_clicked','Interés en registro'],['signup_started','OAuth iniciado'],['signup_completed','Nuevas cuentas'],['login_completed','Accesos a cuentas existentes'],['advanced_action_completed','Acción avanzada'],['feedback_yes','Opinión positiva'],['feedback_no','Opinión negativa']];
-  hits(product:string,event:string){return this.data?.events.find(x=>x.event===product+':'+event)?.hits??0;}
-  ngOnInit() { this.load(); }
-  load() {
-    this.data = undefined;
-    this.message = 'Cargando métricas…';
-    this.api.creditMetrics().subscribe({
-      next: data => this.data = data,
-      error: () => this.message = 'No se pudieron consultar las métricas.'
+  private request?:Subscription;
+  tab:Tab = 'overview';
+  tabs:{id:Tab;label:string}[] = [
+    {id:'overview',label:'Resumen'},{id:'campaigns',label:'Campañas'},
+    {id:'feedback',label:'Feedback'},{id:'users',label:'Usuarios'},{id:'history',label:'Histórico'}
+  ];
+  product = '';
+  traffic = 'external';
+  campaign = '*';
+  source = '*';
+  start = '';
+  end = '';
+  offset = 0;
+  userOffset = 0;
+  report?:PilotReport;
+  users?:AdminUsers;
+  history?:ResearchMetrics;
+  creditFeedback?:AdminCreditFeedback;
+  creditOffset=0;
+  loading = false;
+  error = '';
+  applied:Record<string,string> = {};
+  names = productNames;
+  reasons = pilotReasons;
+  legacyReasons:Record<string,string> = ratingReasons;
+  rate = percentage;
+  stages = [
+    {key:'product_view',label:'Visitas de producto'},
+    {key:'visit_started_query',label:'Visitas que iniciaron consulta'},
+    {key:'visit_got_result',label:'Visitas que obtuvieron resultado'},
+    {key:'signup_after_result',label:'Registros después del resultado'}
+  ];
+  products:PilotProduct[] = ['credit','fx'];
+  ngOnInit(){ this.apply(); }
+  ngOnDestroy(){ this.request?.unsubscribe(); }
+  selectTab(tab:Tab) {
+    this.tab = tab;
+    if(tab==='users') this.loadUsers(0);
+    else if(tab==='history') this.loadHistory();
+    else this.apply();
+  }
+  private startRequest() {this.request?.unsubscribe();this.loading=true;this.error='';}
+  private failed() {this.loading=false;this.error='No pudimos cargar los datos. Intenta actualizar.';}
+  apply() {
+    const params:Record<string,string>={traffic:this.traffic};
+    if(this.product) params['product']=this.product;
+    if(this.campaign!=='*') params['campaign']=this.campaign;
+    if(this.source!=='*') params['source']=this.source;
+    if(this.start) params['start']=this.start;
+    if(this.end) params['end']=this.end;
+    this.applied=params;
+    this.loadReport(0);
+  }
+  clearFilters(){
+    this.product='';this.traffic='external';this.campaign='*';this.source='*';this.start='';this.end='';
+    this.apply();
+  }
+  loadReport(offset:number) {
+    this.startRequest();this.offset=offset;this.report=undefined;
+    this.request=this.api.adminPilot({...this.applied,offset:String(offset)}).subscribe({
+      next:data=>{this.report=data;this.loading=false;this.start=data.start;this.end=data.end;},
+      error:()=>this.failed()
     });
   }
+  loadUsers(offset:number) {
+    this.startRequest();this.userOffset=offset;this.users=undefined;
+    this.request=this.api.adminUsers(offset).subscribe({
+      next:data=>{this.users=data;this.loading=false;}, error:()=>this.failed()
+    });
+  }
+  loadHistory(offset=0){
+    this.startRequest();this.history=undefined;this.creditFeedback=undefined;this.creditOffset=offset;
+    this.request=forkJoin({history:this.api.creditMetrics(),feedback:this.api.adminCreditFeedback(offset)}).subscribe({
+      next:data=>{this.history=data.history;this.creditFeedback=data.feedback;this.loading=false;},error:()=>this.failed()
+    });
+  }
+  refresh(){
+    if(this.tab==='users') this.loadUsers(this.userOffset);
+    else if(this.tab==='history') this.loadHistory();
+    else this.apply();
+  }
+  hits(event:string,product?:PilotProduct) {return eventHits(this.report?.events??[],event,product);}
+  get selectedProducts(){return this.applied['product'] ? this.products.filter(p=>p===this.applied['product']) : this.products;}
+  get visits(){return this.selectedProducts.reduce((sum,p)=>sum+this.hits('product_view',p),0);}
+  get queries(){return this.selectedProducts.reduce((sum,p)=>sum+this.hits('visit_started_query',p),0);}
+  get results(){return this.selectedProducts.reduce((sum,p)=>sum+this.hits('visit_got_result',p),0);}
+  get campaigns(){return campaignRows(this.report?.events??[]);}
+  get campaignOptions(){return [...new Set(this.report?.options.map(o=>o.utm_campaign)??[])].filter(Boolean).sort();}
+  get sourceOptions(){return [...new Set(this.report?.options.map(o=>o.utm_source)??[])].filter(Boolean).sort();}
+  get activeFilters(){return this.applied['traffic']==='qa'?'Solo pruebas etiquetadas':this.applied['traffic']==='all'?'Incluye pruebas':'Excluye pruebas etiquetadas';}
+  barWidth(value:number,total:number){return total?Math.min(100,100*value/total):0;}
 }

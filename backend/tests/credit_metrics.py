@@ -94,6 +94,20 @@ def exercise_pilot(db):
             "preview_started":2, "feedback_no":1, "signup_completed":1, "signup_after_result":1, "login_completed":1}, data
         assert all(all(e[k] == v for k,v in tags.items()) for e in data["events"])
         assert len(data["feedback"]) == 1 and data["feedback"][0]["comment"] == "fixture"
+        qa_tags = dict(tags, utm_campaign="qa_pre_pauta_fx")
+        assert client.post("public/events", json=dict(event,visit=str(uuid4()),attempt=str(uuid4()),tags=qa_tags)).status_code == 204
+        report = "/api/v1/admin/pilot?product=fx"
+        data = client.get(report).json()
+        assert all(row["utm_campaign"] == "fx_piloto_01" for row in data["events"]), data
+        assert data["feedback"][0]["comment"] == "fixture"
+        qa = client.get(report+"&traffic=qa").json()
+        assert qa["events"][0]["utm_campaign"] == "qa_pre_pauta_fx"
+        assert not qa["feedback"]
+        assert not client.get(report+"&campaign=unknown").json()["events"]
+        assert len(client.get(report+"&traffic=all").json()["options"]) == 2
+        users = client.get("/api/v1/admin/users").json()
+        assert users["total"] == 2 and set(users["users"][0]) == {"email","role","created_at"}
+        assert client.get("/api/v1/admin/credit-feedback").json()["feedback"] == []
         with patch.dict(os.environ, SARELA_CREDIT_METRICS="0"):
             assert client.post("public/feedback", json=vote).status_code == 503
         client.close()
@@ -122,7 +136,9 @@ def main():
             db.open()
             try:
                 with db.tx() as conn:
-                    conn.execute("CREATE TABLE app_users(id bigint primary key); INSERT INTO app_users VALUES (7),(8)")
+                    conn.execute("""CREATE TABLE app_users(id bigint primary key,
+                        email text NOT NULL, role text NOT NULL DEFAULT 'USER', created_at timestamptz DEFAULT now());
+                        INSERT INTO app_users(id,email) VALUES (7,'one@example.test'),(8,'two@example.test')""")
                 with db.tx() as conn:
                     conn.execute(Path("backend/sql/V2_7__credit_research.sql").read_text())
                 with db.tx() as conn:
@@ -140,3 +156,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

@@ -153,6 +153,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   startCredit() { this.go('credit'); }
 
   go(view: typeof this.view): void {
+    if (view === 'metrics' && !this.auth.isAdmin) return;
     if (view === 'credit') this.creditOpened = true;
     if (view === 'import' && !this.gmailEnabled) return;
     if (!this.otherProductsEnabled && view === 'movements') view = 'dashboard';
@@ -665,4 +666,5 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   }
 
 }
+
 

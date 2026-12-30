@@ -138,6 +138,7 @@ def finish(settings, db, request, event):
 
 
 def register(app, db, current):
+    register_admin(app, db, current)
     @app.get("/api/v1/credit/metrics/pilot")
     def report(product: Product, campaign: Tag | None = None, start: date | None = None,
                end: date | None = None, offset: int = Query(0, ge=0), profile=Depends(current)):
@@ -156,3 +157,88 @@ def register(app, db, current):
                 (created_at AT TIME ZONE 'America/Lima')::date AS day FROM pilot_feedback) f
                 WHERE {filters} ORDER BY created_at DESC,query_id LIMIT 100 OFFSET %s""", (*args, offset)).fetchall()
         return {"events": events, "feedback": feedback}
+
+
+
+def _admin_only(profile):
+    if profile["role"] != "ADMIN":
+        raise HTTPException(403, "ADMIN_REQUIRED")
+
+
+def _report_dates(start, end):
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    today = datetime.now(ZoneInfo("America/Lima")).date()
+    end = end or today
+    start = start or end - timedelta(days=29)
+    if start > end or (end - start).days > 365:
+        raise HTTPException(422, "INVALID_DATE_RANGE")
+    return start, end
+
+
+def _report_filters(product, campaign, source, traffic, start, end):
+    filters = ["day BETWEEN %s AND %s"]
+    args = [start, end]
+    for column, value in (("product", product), ("utm_campaign", campaign), ("utm_source", source)):
+        if value is not None:
+            filters.append(f"{column}=%s")
+            args.append(value)
+    # Explicit tags only: untagged manual tests cannot be identified.
+    qa = "(utm_campaign ~ '^(qa|test|internal)(_|-|$)' OR utm_source IN ('qa','test','internal'))"
+    if traffic != "all":
+        filters.append(qa if traffic == "qa" else f"NOT {qa}")
+    return " AND ".join(filters), tuple(args)
+
+
+def register_admin(app, db, current):
+    """Read-only pilot dashboard, separate from legacy lifetime metrics."""
+    @app.get("/api/v1/admin/pilot")
+    def admin_pilot(product: Product | None = None, campaign: Tag | None = None,
+                    source: Tag | None = None,
+                    traffic: Literal["external", "qa", "all"] = "external",
+                    start: date | None = None, end: date | None = None,
+                    offset: int = Query(0, ge=0, le=100000), profile=Depends(current)):
+        _admin_only(profile)
+        if not enabled():
+            raise HTTPException(503, "METRICS_UNAVAILABLE")
+        start, end = _report_dates(start, end)
+        filters, args = _report_filters(product, campaign, source, traffic, start, end)
+        options_filter, options_args = _report_filters(product, None, None, traffic, start, end)
+        with transaction(db) as conn:
+            events = conn.execute(f"""SELECT product,utm_source,utm_medium,utm_campaign,
+                event,sum(hits)::bigint AS hits
+                FROM pilot_counts WHERE {filters} GROUP BY 1,2,3,4,5 ORDER BY 1,2,3,4,5
+                LIMIT 10001""", args).fetchall()
+            if len(events) > 10000:
+                raise HTTPException(422, "REPORT_TOO_LARGE")
+            feedback = conn.execute(f"""SELECT created_at,product,utm_source,utm_medium,
+                utm_campaign,utm_content,helpful,reason,comment FROM
+                (SELECT *, (created_at AT TIME ZONE 'America/Lima')::date AS day FROM pilot_feedback) f
+                WHERE {filters} ORDER BY created_at DESC,query_id LIMIT 51 OFFSET %s""",
+                (*args, offset)).fetchall()
+            options = conn.execute(f"""SELECT DISTINCT utm_source,utm_campaign
+                FROM pilot_counts WHERE {options_filter} ORDER BY 1,2 LIMIT 200""", options_args).fetchall()
+        return {"start": start, "end": end, "events": events, "feedback": feedback[:50],
+                "has_more_feedback": len(feedback) > 50, "options": options}
+
+    @app.get("/api/v1/admin/users")
+    def admin_users(offset: int = Query(0, ge=0, le=100000), profile=Depends(current)):
+        _admin_only(profile)
+        with transaction(db) as conn:
+            total = conn.execute("SELECT count(*) AS total FROM app_users").fetchone()["total"]
+            users = conn.execute("""SELECT email,role,created_at
+                FROM app_users ORDER BY created_at DESC,id DESC LIMIT 51 OFFSET %s""",
+                (offset,)).fetchall()
+        return {"total": total, "users": users[:50], "has_more": len(users) > 50}
+
+    @app.get("/api/v1/admin/credit-feedback")
+    def admin_credit_feedback(start: date | None = None, end: date | None = None,
+                              offset: int = Query(0, ge=0, le=100000), profile=Depends(current)):
+        _admin_only(profile)
+        start, end = _report_dates(start, end)
+        with transaction(db) as conn:
+            rows = conn.execute("""SELECT rated_at AS created_at,helpful,reason,comment
+                FROM credit_research WHERE rated_at IS NOT NULL
+                AND (rated_at AT TIME ZONE 'America/Lima')::date BETWEEN %s AND %s
+                ORDER BY rated_at DESC,id LIMIT 51 OFFSET %s""", (start, end, offset)).fetchall()
+        return {"start": start, "end": end, "feedback": rows[:50], "has_more": len(rows)>50}
