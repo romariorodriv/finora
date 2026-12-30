@@ -209,6 +209,44 @@ describe('Sarela FX results', () => {
     expect(screen.textContent).toContain('Anita');
     expect(screen.textContent).not.toContain('Podrías');
   });
+  it('offers discovery only after comparison, on demand, and clears it when editing', () => {
+    const { fixture, c, http, screen } = setup();
+    expect(screen.querySelector('.discovery')).toBeNull();
+    c.discover();
+    http.expectNone(base + '/discover');
+
+    c.compare();
+    http.expectOne(base + '/compare').flush({
+      quotes: [quote('Anita', '351')],
+      sources_checked: 1,
+      unavailable: [],
+    });
+    fixture.detectChanges();
+    expect(screen.querySelector('.discovery h2')?.textContent).toContain('¿Quieres explorar más opciones?');
+    expect(screen.textContent).not.toContain('Estas fuentes no incluyen cotizaciones');
+    http.expectNone(base + '/discover');
+
+    screen.querySelector<HTMLButtonElement>('.discovery-button')!.click();
+    const request = http.expectOne(base + '/discover');
+    expect(request.request.body).toEqual({ currency: 'USD', counter: 'PEN' });
+    request.flush({ sources: [{ url: 'https://example.org/', domain: 'example.org', title: 'Otra casa' }] });
+    fixture.detectChanges();
+    expect(screen.querySelector('.discovery-results a')?.textContent).toContain('Otra casa');
+    expect(screen.textContent).toContain('Estas fuentes no incluyen cotizaciones ni se usan para alertas.');
+
+    c.edit();
+    fixture.detectChanges();
+    expect(screen.querySelector('.discovery')).toBeNull();
+    expect(c.sources).toEqual([]);
+  });
+  it('offers discovery when a completed comparison returns no quotes', () => {
+    const { fixture, c, http, screen } = setup();
+    c.compare();
+    http.expectOne(base + '/compare').flush({ quotes: [], sources_checked: 1, unavailable: ['Anita'] });
+    fixture.detectChanges();
+    expect(screen.querySelector('.discovery-button')).not.toBeNull();
+    http.expectNone(base + '/discover');
+  });
   it('rejects invalid input and handles empty results and failed retries', () => {
     const { fixture, c, http, screen } = setup();
     c.amount = 0;
