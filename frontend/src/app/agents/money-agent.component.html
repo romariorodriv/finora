@@ -235,20 +235,23 @@
           Crear alerta de precio
         </button>
       </section>
-      <aside *ngIf="caps?.discovery">
-        <button (click)="discover()" [disabled]="!validPair || busy">
-          {{ discovering ? 'Investigando…' : 'Investigar otras casas de cambio' }}
+      <aside *ngIf="result && caps?.discovery" class="panel discovery" aria-labelledby="fx-discovery-title">
+        <h2 id="fx-discovery-title">¿Quieres explorar más opciones?</h2>
+        <p>Encuentra otras casas de cambio y consulta sus precios en sus sitios web.</p>
+        <button type="button" class="discovery-button" (click)="discover()" [disabled]="!validPair || busy">
+          <app-icon name="search" [size]="18" />
+          {{ discovering ? 'Buscando…' : 'Buscar más casas de cambio' }}
         </button>
-        <small
-          >La investigación con IA ofrece enlaces adicionales, sin cotizaciones verificadas. No se usan para
-          alertas.</small
-        >
         <p *ngIf="discoveryError" class="notice" role="alert">{{ discoveryError }}</p>
-        <ul *ngIf="sources.length">
-          <li *ngFor="let p of sources">
-            <a [href]="p.url" target="_blank" rel="noopener noreferrer">{{ p.title || p.domain }} ↗</a>
-          </li>
-        </ul>
+        <div *ngIf="sources.length" aria-live="polite" class="discovery-results">
+          <h3>Fuentes adicionales</h3>
+          <small>Consulta los precios en cada sitio. Estas fuentes no incluyen cotizaciones ni se usan para alertas.</small>
+          <ul>
+            <li *ngFor="let p of sources">
+              <a [href]="p.url" target="_blank" rel="noopener noreferrer">{{ p.title || p.domain }} ↗</a>
+            </li>
+          </ul>
+        </div>
       </aside>
     </ng-container>
     <section *ngIf="tab === 'ALERTS' && caps?.alerts" class="panel">
