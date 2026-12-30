@@ -45,7 +45,9 @@ describe('Credit MVP', () => {
     component.search();
     fixture.detectChanges();
     expect(api.searchCredit).toHaveBeenCalledOnceWith({amount:3000,term_months:12});
-    expect(fixture.nativeElement.textContent).toContain('Ninguna entidad ha evaluado');
+    expect(fixture.nativeElement.textContent).toContain('no indican aprobación ni condiciones confirmadas');
+    expect(fixture.nativeElement.textContent).not.toContain('tokens reportados');
+    expect(fixture.nativeElement.querySelector('.credit-consent')).toBeNull();
     expect(fixture.nativeElement.querySelector('a').href).toBe('https://example.invalid/');
     component.inspect();
     expect(api.inspectCredit).not.toHaveBeenCalled();
@@ -66,10 +68,44 @@ describe('Credit MVP', () => {
     component.amount = 3000; component.term = 12;
     component.search();
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('revisados anteriormente');
+    expect(fixture.nativeElement.textContent).toContain('Buscar más opciones');
     component.search(true);
     expect(api.searchCredit).toHaveBeenCalledWith({amount:3000,term_months:12,fresh:true});
     expect(api.inspectCredit).not.toHaveBeenCalled();
+  });
+
+  it('keeps editing and review explicit without changing the original search or triggering AI', () => {
+    api.searchCredit.and.returnValue(of({status:'CANDIDATES_FOUND',candidates:[
+      {domain:'example.invalid',title:'Canal de crédito · example.invalid',url:'https://example.invalid/'}
+    ], search_id:'ticket',api_requests:0,total_tokens:0,submitted:false,discovery_source:'MEMORY'}));
+    const fixture = TestBed.createComponent(CreditAgentComponent);
+    const c = fixture.componentInstance;
+    const screen = fixture.nativeElement as HTMLElement;
+    c.goal = {amount:1000,term:2};
+    c.search();
+    fixture.detectChanges();
+    expect(screen.querySelector('.credit-intake')).toBeNull();
+    expect(screen.querySelector('.credit-source-header strong')?.textContent).toBe('Canal de crédito');
+    expect(screen.querySelector('.credit-consent')).toBeNull();
+    screen.querySelector<HTMLButtonElement>('.credit-approval .credit-primary')!.click();
+    fixture.detectChanges();
+    expect(screen.querySelector('.credit-consent input[type=checkbox]')).not.toBeNull();
+    expect(screen.querySelector<HTMLButtonElement>('.credit-consent .credit-primary')?.disabled).toBeTrue();
+    expect(api.inspectCredit).not.toHaveBeenCalled();
+    c.reviewed = true;
+    c.closeReview();
+    expect(c.reviewed).toBeFalse();
+    c.edit();
+    fixture.detectChanges();
+    expect(screen.querySelector('.credit-intake')).not.toBeNull();
+    expect(screen.querySelector('.credit-results')).toBeNull();
+    c.amount = 2000;
+    c.cancelEdit();
+    fixture.detectChanges();
+    expect(c.amount).toBe(1000);
+    expect(c.term).toBe(2);
+    expect(screen.querySelector('.credit-results')).not.toBeNull();
+    expect(api.searchCredit).toHaveBeenCalledTimes(1);
   });
 
   it('never invokes the fixture submission without user authorization', () => {
